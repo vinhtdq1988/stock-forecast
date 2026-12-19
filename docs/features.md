@@ -3,8 +3,8 @@
 
 | Mục | Nội dung |
 |---|---|
-| Tài liệu nguồn | [requirements.md](requirements.md) v0.3 |
-| Phiên bản | 0.2 |
+| Tài liệu nguồn | [requirements.md](requirements.md) v0.5 |
+| Phiên bản | 0.4 |
 | Ngày | 2026-12-19 |
 | Mục đích | Chuyển các yêu cầu (FR/NFR) thành **tính năng phát triển được**, mỗi tính năng có: input, output, hành động xử lý, tiêu chí chấp nhận, phụ thuộc |
 
@@ -13,6 +13,8 @@
 |---|---|
 | 0.1 | Bản phân rã đầu tiên theo requirements v0.2. |
 | 0.2 | Theo requirements v0.3: thêm Epic **E11 – Vòng lặp tự đánh giá & cải tiến** (F11.01–F11.06) và F6.08; viết lại F7.09 và chuyển về Phase 2; version kép ở F0.03, F0.07, F2.03; bổ sung bước pipeline, lệnh CLI, mục báo cáo; cập nhật ma trận truy vết và mục 5. Bản cũ: `archive/features-v0.1.md`. |
+| 0.3 | Áp dụng trả lời câu 4–11 (requirements v0.4): dashboard thành kênh chính ở Phase 2 (F8.05, F8.03); thông báo đẩy thành tùy chọn (F8.04); thêm F8.06 cổng phát hành; triển khai qua SSH bằng biến môi trường (F10.01, F0.06); song ngữ (F6.05, F8.02); F7.07 dời sang Phase 4; trạng thái học chờ duyệt (F11.03, E11). Bản trước: `archive/features-v0.2.md`. |
+| 0.4 | Áp dụng trả lời câu 2 và câu 12 (requirements v0.5): chốt h5 + h20, ngưỡng ATR k = 0,5 (F6.01, F5.10); cảnh báo chỉ trên dashboard, thông báo đẩy mặc định tắt (F8.04, F10.03, E11); banner dashboard liệt kê phiên bị lỡ (F8.05). Bản trước: `archive/features-v0.3.md`. |
 
 ---
 
@@ -43,21 +45,21 @@
 - [ ] Log có cấu trúc với `run_id`, `step`, `symbol` (khi áp dụng) (FR-1003).
 - [ ] Cập nhật tài liệu liên quan (README / hướng dẫn plugin / CHANGELOG).
 
-### 0.4 Giả định tạm cho các điểm mở (mục 13.2) – cần chủ dự án xác nhận
-Để không chặn phát triển, các tính năng dùng **giá trị mặc định cấu hình được** sau; thay đổi chỉ cần sửa YAML.
+### 0.4 Quyết định & giả định cho các điểm mở (mục 13.2)
+Mọi câu hỏi 13.2 đã chốt (v0.5). Các tính năng dùng **giá trị mặc định cấu hình được** sau; thay đổi chỉ cần sửa YAML. Giả định còn lại duy nhất là hệ điều hành VPS (câu 7), được kiểm tra tự động khi triển khai.
 
-| Câu hỏi 13.2 | Giả định mặc định dùng khi phát triển |
+| Câu hỏi 13.2 | Quyết định (v0.4–v0.5) hoặc giả định tạm |
 |---|---|
-| (2) Khung & ngưỡng nhãn | Hai khung `h5` (5 phiên) và `h20` (20 phiên); ngưỡng theo ATR: `thr = k × ATR14/close × √N`, `k = 0.5` (xem F6.01) |
-| (4) Mục đích đầu ra | Chỉ tham khảo cá nhân; disclaimer bắt buộc ở mọi đầu ra |
-| (5) Kênh nhận | Phase 1–2: file báo cáo + CLI; Phase 3: Telegram (Email tùy chọn) |
-| (6) Ngôn ngữ báo cáo | Tiếng Việt, khung i18n sẵn để thêm tiếng Anh |
-| (7) Hạ tầng | Ubuntu LTS, Docker + docker-compose |
-| (8) Công nghệ | Python 3.11+, theo bảng mục 10 |
-| (9) Mô phỏng giao dịch | Phase 1 chỉ đánh giá độ chính xác dự báo; mô phỏng giao dịch ở Phase 2 (F7.07) |
-| (10) Tự áp dụng trạng thái học | Có, khi qua mọi rào chắn (F11.03); đặt `learning.auto_apply: false` để chuyển sang chờ duyệt. Tái học mỗi 20 phiên |
-| (11) Shadow & promotion | Tối đa 3 challenger; shadow tối thiểu 60 phiên; promotion luôn cần người duyệt (F11.04) |
-| (12) Cảnh báo chất lượng mô hình | Ngưỡng mặc định trong `monitoring` (F11.02); Phase 2 cảnh báo qua `sa health`, mã thoát và báo cáo ngày; Phase 3 qua Telegram |
+| (2) Khung & ngưỡng nhãn | **Đã chốt (v0.5):** hai khung `h5` (5 phiên) và `h20` (20 phiên); ngưỡng theo ATR: `thr = k × ATR14/close × √N`, `k = 0.5` (xem F6.01). Không dùng h60 trong PoC |
+| (4) Mục đích đầu ra | **Đã chốt:** giai đoạn đầu dùng cá nhân; mục tiêu cuối cùng là phát hành, qua cổng F8.06. Disclaimer song ngữ ở mọi đầu ra |
+| (5) Kênh nhận | **Đã chốt:** dashboard (F8.05 – Phase 2 tối thiểu, Phase 3 đầy đủ). Báo cáo file vẫn được sinh để lưu trữ; Telegram/Email là tùy chọn (F8.04) |
+| (6) Ngôn ngữ | **Đã chốt:** song ngữ Việt – Anh; mặc định hiển thị tiếng Việt, chuyển được (F6.05, F8.02, F8.05) |
+| (7) Hạ tầng | **Đã chốt:** SSH cổng 22, thông tin từ `STOCK_IP`, `STOCK_USER`, `STOCK_PASS` (F10.01). **Giả định:** Ubuntu LTS + Docker, kiểm tra tự động ở lần triển khai đầu |
+| (8) Công nghệ | **Đã chốt:** Python 3.11+, theo bảng mục 10 |
+| (9) Mô phỏng giao dịch | **Đã chốt:** giai đoạn đầu chỉ đánh giá độ chính xác; F7.07 dời sang Phase 4 |
+| (10) Tự áp dụng trạng thái học | **Đã chốt:** chờ duyệt (`learning.auto_apply: false`, F11.03). Tái học mỗi 20 phiên |
+| (11) Shadow & promotion | **Đã chốt – giá trị mặc định, cấu hình được:** tối đa 3 challenger; shadow tối thiểu 60 phiên; người duyệt là chủ hệ thống (F11.04) |
+| (12) Cảnh báo chất lượng mô hình | **Đã chốt (v0.5):** chỉ hiển thị trên dashboard, ngưỡng mặc định trong `monitoring` (F11.02). Không bật thông báo đẩy: `alerting.push.enabled: false` (F8.04). Rủi ro phát hiện muộn (R-16) giảm bằng banner liệt kê phiên bị lỡ (F8.05) |
 
 ---
 
@@ -125,23 +127,24 @@
 | F7.04 | Báo cáo backtest tái lập & cảnh báo bias | FR-710, FR-711, mục 1.4 | M | 1 | F7.02, F7.03 |
 | F7.05 | Đánh giá từng Analyzer & ablation | FR-708 | M | 2 | F7.02 |
 | F7.06 | Kiểm định ý nghĩa thống kê | FR-707 | S | 2 | F7.02 |
-| F7.07 | Mô phỏng chiến lược & mô hình chi phí | FR-704, FR-705 | S | 2 | F7.01 |
+| F7.07 | Mô phỏng chiến lược & mô hình chi phí | FR-704, FR-705 | S | 4 | F7.01 |
 | F7.08 | Độ nhạy tham số & cảnh báo overfitting | FR-709 | S | 2 | F7.01 |
 | F7.09 | Chấm điểm dự báo đáo hạn (forward test) | FR-712, FR-1101, FR-1102 | M | 2 | F2.03, F6.01, F7.03 |
 | **E8 – Phân phối kết quả (M8)** |||||
 | F8.01 | CLI | FR-801 | M | 1 | (dần theo các tính năng) |
 | F8.02 | Báo cáo hằng ngày Markdown/HTML | FR-802, FR-806 | M | 2 | F6.05 |
-| F8.03 | REST API (chỉ đọc) | FR-803 | S | 3 | F2.01 |
-| F8.04 | Thông báo Telegram/Email | FR-804, FR-806 | S | 3 | F8.02 |
-| F8.05 | Dashboard web tối thiểu | FR-805 | C | 4 | F8.03 |
+| F8.03 | REST API (chỉ đọc) | FR-803 | M | 2 | F2.01, F11.01 |
+| F8.04 | Thông báo đẩy Telegram/Email (tùy chọn) | FR-804, FR-806 | C | 3 | F11.02, F10.03 |
+| F8.05 | Dashboard web (kênh chính) | FR-805, NFR-12 | M | 2 (tối thiểu), 3 (đầy đủ) | F8.03, F6.05, F11.01 |
+| F8.06 | Cổng điều kiện phát hành ra bên ngoài | FR-807, C-07 | C | 4+ | F8.05, F11.01 |
 | **E9 – Điều phối & lập lịch (M9)** |||||
 | F9.01 | Pipeline hằng ngày | FR-901, FR-903 | M | 2 | E1–E6 |
 | F9.02 | Lập lịch theo ngày giao dịch | FR-902 | M | 2 | F9.01, F3.01 |
 | F9.03 | Lệnh chạy lại / bù | FR-904 | S | 2 | F9.01 |
 | **E10 – Vận hành** |||||
-| F10.01 | Đóng gói & triển khai | NFR-07, NFR-08 | M | 2 | F9.02 |
+| F10.01 | Đóng gói & triển khai qua SSH | NFR-07, NFR-08, C-06 | M | 2 | F9.02, F0.06 |
 | F10.02 | Sao lưu & khôi phục | FR-204, R-08 | S | 2 | F2.01, F2.02 |
-| F10.03 | Giám sát & cảnh báo | FR-1004 | S | 2 (tối thiểu), 3 | F9.01 |
+| F10.03 | Giám sát & cảnh báo | FR-1004 | S | 2 (tối thiểu), 3 | F9.01, F8.05 |
 | F10.04 | Mở rộng toàn VN30 & tối ưu hiệu năng | NFR-01, NFR-05, G-04 | – | 4 | Tất cả |
 | **E11 – Vòng lặp tự đánh giá & cải tiến (M11)** |||||
 | F11.01 | Scorecard hiệu quả thực tế & dải kỳ vọng | FR-1103, G-07 | M | 2 | F7.09, F7.02 |
@@ -167,13 +170,13 @@
 **Cổng Phase 1 → 2** (mục 12.1): (a) dữ liệu ≥ 8 năm (hoặc ghi rõ) + đối chiếu ≥ 2 nguồn; (b) giá điều chỉnh đúng ≥ 3 sự kiện; (c) ≥ 3 Analyzer; (d) backtest tái lập + baseline; (e) test chống look-ahead đạt.
 
 ### Phase 2
-F3.04, F4.06, F5.05–F5.07, F6.04, F6.05, F6.08, F7.05–F7.09, F8.02, F9.01–F9.03, F10.01, F10.02, F10.03 (tối thiểu); vòng lặp Vòng 1–2: F11.01, F11.02 (chỉ báo sớm, safe mode), F11.03 (trọng số, calibrator), F11.05, F11.06.
+F3.04, F4.06, F5.05–F5.07, F6.04, F6.05, F6.08, F7.05, F7.06, F7.08, F7.09, F8.02, F8.03, F8.05 (tối thiểu), F9.01–F9.03, F10.01, F10.02, F10.03 (tối thiểu); vòng lặp Vòng 1–2: F11.01, F11.02 (chỉ báo sớm, safe mode), F11.03 (trọng số, calibrator), F11.05, F11.06.
 
 ### Phase 3
-F1.07, F5.08–F5.10, F6.06, F6.07, F8.03, F8.04, F10.03; Vòng 3 và phần còn lại của vòng lặp: F11.02 (cảnh báo tuần tự), F11.03 (model ML), F11.04.
+F1.07, F5.08–F5.10, F6.06, F6.07, F8.04 (tùy chọn), F8.05 (đầy đủ), F10.03; Vòng 3 và phần còn lại của vòng lặp: F11.02 (cảnh báo tuần tự), F11.03 (model ML), F11.04.
 
 ### Phase 4
-F5.11, F8.05, F10.04.
+F5.11, F7.07, F8.06, F10.04.
 
 ### Sơ đồ phụ thuộc chính
 
@@ -382,7 +385,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F0.06 – Quản lý bí mật
 **Truy vết:** FR-1005, NFR-07 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F0.03
 
-**Input:** Biến môi trường (`SA_VNSTOCK_API_KEY`, `SA_TELEGRAM_TOKEN`…) hoặc file `.env`/secret file (quyền 600) ngoài repo.
+**Input:** Biến môi trường (`SA_VNSTOCK_API_KEY`, `SA_TELEGRAM_TOKEN`…) hoặc file `.env`/secret file (quyền 600) ngoài repo. Biến triển khai `STOCK_IP`, `STOCK_USER`, `STOCK_PASS` (C-06) chỉ dùng cho công cụ triển khai F10.01 trên máy người vận hành; không đưa vào cấu hình ứng dụng, không chép lên VPS.
 
 **Hành động**
 1. Kiểu `SecretStr` cho mọi trường bí mật trong schema; không in ra khi `repr`/log/`config show`.
@@ -395,6 +398,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 - [ ] `sa config show` và mọi log không chứa giá trị secret (test).
 - [ ] Thiếu secret bắt buộc cho plugin đang bật → lỗi khởi động nêu tên biến cần đặt.
 - [ ] Commit thử file chứa token → pre-commit chặn.
+- [ ] Giá trị `STOCK_PASS` không xuất hiện trong log hay output của công cụ triển khai, kể cả khi lỗi (test).
 
 ---
 
@@ -1103,7 +1107,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 
 **Input:** `fundamentals_quarterly` (point-in-time theo `report_date`), giá.
 
-**Hành động:** P/E, P/B so với percentile lịch sử của chính mã (và ngành nếu có); tăng trưởng EPS YoY; ROE; chỉ sinh tín hiệu cho horizon **dài** (h60) hoặc đóng vai trò bộ lọc.
+**Hành động:** P/E, P/B so với percentile lịch sử của chính mã (và ngành nếu có); tăng trưởng EPS YoY; ROE; chỉ sinh tín hiệu cho horizon dài nhất đang bật (**h20** trong PoC; h60 nếu được thêm sau) hoặc đóng vai trò bộ lọc.
 
 **Tiêu chí chấp nhận:** chỉ dùng số liệu có `report_date ≤ as_of` (test); không sinh tín hiệu cho h5.
 
@@ -1121,17 +1125,17 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 ### EPIC E6 – TỔNG HỢP & DỰ BÁO (M6)
 
 #### F6.01 – Định nghĩa & sinh nhãn xu thế
-**Truy vết:** FR-602, 13.2-(2) | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F3.03, F4.04, F3.01
+**Truy vết:** FR-602, 13.2-(2) (đã chốt v0.5) | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F3.03, F4.04, F3.01
 
 **Mục tiêu:** Một định nghĩa nhãn duy nhất, cấu hình được, dùng chung cho đánh giá, học trọng số, ML.
 
 **Input**
-- `adj_close`, ATR14; cấu hình `labels`:
+- `adj_close`, ATR14; cấu hình `labels` (giá trị theo quyết định 13.2-2):
   ```yaml
   labels:
-    horizons: {h5: 5, h20: 20}
-    method: atr            # atr | fixed
-    k: 0.5                 # atr: thr = k * ATR14/close * sqrt(N)
+    horizons: {h5: 5, h20: 20}   # đã chốt: h5 + h20, không dùng h60 trong PoC
+    method: atr            # đã chốt: atr; fixed chỉ dùng để so sánh
+    k: 0.5                 # đã chốt: thr = k * ATR14/close * sqrt(N)
     fixed_pct: {h5: 0.03, h20: 0.06}   # khi method = fixed
   ```
 
@@ -1140,7 +1144,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 2. Ngưỡng `thr(t)`: theo `method` (ATR tính tại `t`, không dùng dữ liệu tương lai cho ngưỡng).
 3. Nhãn: `UP` nếu `r > thr`, `DOWN` nếu `r < −thr`, ngược lại `SIDEWAYS`.
 4. `N` phiên cuối chưa có tương lai → nhãn `null` (không được dùng để train/đánh giá).
-5. Báo cáo phân phối nhãn theo mã/horizon/năm (để chọn `k` sao cho các lớp không quá lệch – việc chọn `k` chỉ dùng dữ liệu phát triển, **không** dùng holdout).
+5. Báo cáo phân phối nhãn theo mã/horizon/năm với `k = 0.5`, để kiểm tra các lớp không quá lệch. Nếu lệch nhiều, đổi `k` là thay đổi model spec: đăng ký thí nghiệm (F11.05), chỉ đánh giá trên dữ liệu phát triển, **không** dùng holdout.
 
 **Output:** Hàm `make_labels(bars, horizon, cfg) -> Series`; báo cáo phân phối nhãn.
 
@@ -1148,7 +1152,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 - [ ] Unit test tính tay cho cả 2 phương pháp.
 - [ ] `N` dòng cuối là `null`.
 - [ ] Nhãn dùng giá điều chỉnh (ngày hưởng quyền không tạo nhãn DOWN giả).
-- [ ] Thay đổi `k` chỉ qua cấu hình.
+- [ ] Thay đổi `k` chỉ qua cấu hình; đổi `k` hoặc `horizons` → đổi `model_spec_version` (F0.03).
+- [ ] Cấu hình mặc định sinh đúng hai horizon `h5`, `h20` với `method: atr`, `k: 0.5`.
 
 ---
 
@@ -1222,7 +1227,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F6.05 – Giải thích bằng ngôn ngữ tự nhiên
 **Truy vết:** FR-608, G-05, NFR-12 | **Ưu tiên:** M | **Phase:** 2 | **Phụ thuộc:** F6.02
 
-**Input:** `Forecast` + các `Signal` (`rationale` dạng `Reason{code, values}`); file mẫu câu theo ngôn ngữ `locales/vi.yaml`, `locales/en.yaml`.
+**Input:** `Forecast` + các `Signal` (`rationale` dạng `Reason{code, values}`); file mẫu câu theo ngôn ngữ `locales/vi.yaml`, `locales/en.yaml`. Song ngữ: sinh giải thích cho **cả hai** ngôn ngữ và lưu cùng Forecast, để dashboard chuyển ngôn ngữ không cần tính lại và nội dung không đổi khi template được sửa sau này.
 
 **Hành động**
 1. Mỗi `Reason.code` có template, vd. `MA_CROSS_UP: "MA{fast} cắt lên MA{slow}"`, `RSI_LEVEL: "RSI={rsi:.0f}{state}"`.
@@ -1234,7 +1239,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 
 **Tiêu chí chấp nhận**
 - [ ] Mọi `Reason.code` do các Analyzer phát ra đều có template tiếng Việt (test liệt kê code ↔ template).
-- [ ] Đổi ngôn ngữ qua cấu hình.
+- [ ] Mọi `Reason.code` có template ở **cả** `vi.yaml` và `en.yaml`; thiếu một bản → test thất bại.
+- [ ] Mỗi Forecast có giải thích ở cả hai ngôn ngữ; ngôn ngữ hiển thị mặc định đổi được qua cấu hình.
 - [ ] Giải thích luôn nhất quán với `label` (không có câu “TĂNG” khi label là DOWN – test).
 
 ---
@@ -1368,7 +1374,7 @@ calibration:
 | `majority` | Luôn dự báo lớp phổ biến nhất trong tập train tại mốc refit |
 | `persistence` | Nhãn dự báo tại `t` = nhãn thực **đã biết gần nhất** (tức nhãn của `t − N`, vì nhãn của các ngày sau chưa biết tại `t`) |
 | `buy_hold` | Luôn dự báo `UP` (tương ứng nắm giữ) |
-| `vn30_hold` | Luôn `UP` theo xu thế chỉ số VN30 – dùng cho so sánh chiến lược ở F7.07 |
+| `vn30_hold` | Luôn `UP` theo xu thế chỉ số VN30 – dùng cho so sánh chiến lược ở F7.07 (Phase 4) |
 
 **Tiêu chí chấp nhận**
 - [ ] Baseline dùng đúng cùng khoảng thời gian/mã/nhãn như mô hình.
@@ -1438,7 +1444,7 @@ calibration:
 ---
 
 #### F7.07 – Mô phỏng chiến lược & mô hình chi phí
-**Truy vết:** FR-704, FR-705, C-05, 13.2-(9) | **Ưu tiên:** S | **Phase:** 2 | **Phụ thuộc:** F7.01
+**Truy vết:** FR-704, FR-705, C-05, 13.2-(9) | **Ưu tiên:** S | **Phase:** 4 (dời theo quyết định 13.2-9) | **Phụ thuộc:** F7.01
 
 **Input:** Forecast backtest; quy tắc chiến lược cấu hình (vd. mua khi `UP` và `confidence ≥ c`, bán khi `DOWN` hoặc hết horizon); vốn ban đầu; `market_rules` (phí mua/bán, thuế bán 0,1%, slippage, lô 100, biên độ ±7%, T+2.5 về hàng).
 
@@ -1528,8 +1534,10 @@ calibration:
 | `sa refit` / `sa state list\|rollback` | F11.03 | `--kind`, `--to`, `--dry-run` |
 | `sa experiment new\|list\|show\|close` | F11.05 | `--hypothesis`, `--spec-diff`, `--criteria` |
 | `sa promote` | F11.04 | `--spec`, `--dry-run` |
+| `sa state approve\|reject` | F11.03 | `--kind`, `--version`, `--note` |
+| `sa serve` | F8.03 / F8.05 | `--host` (mặc định 127.0.0.1), `--port` |
 
-**Quy ước chung:** `--symbols` nhận danh sách phân cách dấu phẩy hoặc `all`; `--json` để in kết quả máy đọc được; mã thoát thống nhất (0 OK / 1 một phần / 2 lỗi cấu hình / 3 thất bại); `--help` tiếng Việt.
+**Quy ước chung:** `--symbols` nhận danh sách phân cách dấu phẩy hoặc `all`; `--json` để in kết quả máy đọc được; mã thoát thống nhất (0 OK / 1 một phần / 2 lỗi cấu hình / 3 thất bại); `--help` tiếng Việt và tiếng Anh.
 
 **Tiêu chí chấp nhận**
 - [ ] Mỗi lệnh có test tích hợp (CliRunner) với DB tạm và dữ liệu fixture.
@@ -1551,9 +1559,9 @@ calibration:
    - **Trạng thái dữ liệu**: ngày dữ liệu mới nhất, mã bị chặn/bỏ qua và lý do.
    - **Hiệu quả thực tế** (từ Phase 2, F11.06): dự báo đáo hạn hôm nay, scorecard so với baseline sống và dải kỳ vọng, trạng thái giám sát và safe mode.
    - **Disclaimer** mục 1.4 (bắt buộc, đầu hoặc cuối báo cáo).
-3. Template (Jinja2) theo ngôn ngữ; biểu đồ matplotlib (PNG) hoặc plotly (HTML tương tác).
+3. Template (Jinja2) theo ngôn ngữ, sinh **cả hai** bản `vi` và `en`; biểu đồ matplotlib (PNG) hoặc plotly (HTML tương tác).
 
-**Output:** `reports/daily/YYYY-MM-DD/report.{md,html}` + ảnh.
+**Output:** `reports/daily/YYYY-MM-DD/{vi,en}/report.{md,html}` + ảnh; dashboard (F8.05) hiển thị cùng nội dung.
 
 **Tiêu chí chấp nhận**
 - [ ] Báo cáo thiếu disclaimer → test thất bại.
@@ -1565,47 +1573,89 @@ calibration:
 ---
 
 #### F8.03 – REST API (chỉ đọc)
-**Truy vết:** FR-803, NFR-07 | **Ưu tiên:** S | **Phase:** 3 | **Phụ thuộc:** F2.01
+**Truy vết:** FR-803, NFR-07, NFR-12 | **Ưu tiên:** M | **Phase:** 2 | **Phụ thuộc:** F2.01, F11.01
 
-**Endpoint (FastAPI, OpenAPI tự sinh):**
+**Mục tiêu:** Nguồn dữ liệu cho dashboard (F8.05); dùng được cho công cụ khác.
+
+**Endpoint** (FastAPI, OpenAPI tự sinh; tham số `lang=vi|en` cho mọi nội dung văn bản):
 
 | Method & path | Output |
 |---|---|
-| `GET /health` | trạng thái, độ tươi dữ liệu |
+| `GET /health` | trạng thái, độ tươi dữ liệu **tính tại thời điểm gọi** |
 | `GET /symbols` | danh sách mã đang theo dõi |
 | `GET /forecasts/latest?symbol=&horizon=` | Forecast mới nhất (+ giải thích, contributions) |
-| `GET /forecasts?symbol=&from=&to=&config_version=` | lịch sử (phân trang) |
-| `GET /forecasts/{id}` | chi tiết + Signals |
+| `GET /forecasts?symbol=&from=&to=&model_spec_version=` | lịch sử (phân trang) |
+| `GET /forecasts/{id}` | chi tiết + Signals + outcome nếu đã đáo hạn |
+| `GET /scorecard?window=&horizon=&by=` | scorecard thực tế, dải kỳ vọng (F11.01) |
+| `GET /monitor` | trạng thái giám sát, safe mode, cảnh báo đang mở (F11.02) |
+| `GET /approvals` | trạng thái học chờ duyệt, đề xuất promotion (F11.03, F11.04) |
+| `GET /experiments` | danh sách thí nghiệm (F11.05) |
 | `GET /backtests`, `GET /backtests/{run_id}` | danh sách / metrics |
 | `GET /data-status` | ngày mới nhất, issue chất lượng theo mã |
 
-**Yêu cầu:** xác thực API key (header), chỉ bind localhost; truy cập ngoài qua reverse proxy + TLS; rate limit; mọi response có trường `disclaimer`.
+**Yêu cầu:** xác thực (API key cho máy, phiên đăng nhập cho dashboard); chỉ bind localhost; truy cập ngoài qua reverse proxy + TLS; rate limit; mọi response có trường `disclaimer` theo ngôn ngữ yêu cầu; không có endpoint ghi (thao tác duyệt làm qua CLI).
 
-**Tiêu chí chấp nhận:** test từng endpoint; không có key → 401; không có endpoint ghi dữ liệu; schema response khớp OpenAPI.
+**Tiêu chí chấp nhận:** test từng endpoint; không xác thực → 401; không có endpoint ghi dữ liệu; schema response khớp OpenAPI; `lang=en` trả về văn bản tiếng Anh; `/health` báo dữ liệu cũ khi pipeline không chạy (test với clock giả).
 
 ---
 
-#### F8.04 – Thông báo Telegram/Email
-**Truy vết:** FR-804, FR-806 | **Ưu tiên:** S | **Phase:** 3 | **Phụ thuộc:** F8.02
+#### F8.04 – Thông báo đẩy Telegram/Email (tùy chọn)
+**Truy vết:** FR-804, FR-806, FR-1004 | **Ưu tiên:** C | **Phase:** 3 | **Phụ thuộc:** F11.02, F10.03
 
-**Input:** Báo cáo ngày; sự kiện “đổi trạng thái” (label thay đổi so với forecast trước cùng mã/horizon và `confidence ≥` ngưỡng); cảnh báo vận hành (F10.03); cấu hình notifier (token, chat_id, SMTP – qua secret).
+**Input:** cảnh báo từ F10.03 và F11.02; việc chờ duyệt quá hạn; tùy chọn tóm tắt ngày hoặc đổi trạng thái xu thế; cấu hình `alerting.push` (mặc định tắt theo quyết định 13.2-12: cảnh báo chỉ trên dashboard); token/SMTP qua secret.
+
+**Ghi chú:** Tính năng giữ ở mức Could, Phase 3, để có thể bật bằng cấu hình nếu việc phát hiện sự cố muộn (R-16) gây mất nhiều phiên. Khi chưa bật, không cần cấu hình token hay SMTP.
 
 **Hành động**
 1. Notifier là plugin (`telegram`, `email`).
-2. Tin nhắn ngày: tóm tắt ngắn (bảng xu thế) + link/đính kèm báo cáo + disclaimer.
-3. Tin đổi trạng thái: gửi ngay sau pipeline.
-4. Retry khi gửi lỗi; không gửi trùng (khóa idempotent theo `date + type`).
+2. Chỉ gửi từ mức cấu hình trở lên (mặc định `alert`); nội dung ngắn, theo ngôn ngữ cấu hình, kèm link dashboard và disclaimer.
+3. Retry khi lỗi; không gửi trùng (khóa idempotent theo `date + type + scope`); gom tin.
 
-**Tiêu chí chấp nhận:** test với mock API; token không xuất hiện trong log; lỗi gửi không làm pipeline thất bại (chỉ cảnh báo); chạy lại pipeline không gửi trùng.
+**Tiêu chí chấp nhận:** test với mock API; token không xuất hiện trong log; lỗi gửi không làm pipeline thất bại; `alerting.push.enabled: false` → không gửi gì; chạy lại pipeline không gửi trùng.
 
 ---
 
-#### F8.05 – Dashboard web tối thiểu
-**Truy vết:** FR-805 | **Ưu tiên:** C | **Phase:** 4 | **Phụ thuộc:** F8.03
+#### F8.05 – Dashboard web (kênh nhận kết quả chính)
+**Truy vết:** FR-805, NFR-12, NFR-07, G-05, G-07 | **Ưu tiên:** M | **Phase:** 2 (tối thiểu), 3 (đầy đủ) | **Phụ thuộc:** F8.03, F6.05, F11.01, F11.02
 
-**Phạm vi:** trang danh sách mã + forecast mới nhất; trang chi tiết mã (biểu đồ tương tác, lịch sử forecast vs thực tế); trang hiệu quả (forward-test, backtest). Đọc dữ liệu qua REST API, xác thực, disclaimer trên mọi trang.
+**Mục tiêu:** Một nơi để chủ hệ thống xem toàn bộ kết quả mỗi ngày, trên máy tính hoặc điện thoại, bằng tiếng Việt hoặc tiếng Anh.
 
-**Tiêu chí chấp nhận:** chỉ đọc; tải trang < 2 giây với dữ liệu 30 mã; hoạt động trên mobile.
+**Input:** dữ liệu qua F8.03; cấu hình `delivery.dashboard` (ngôn ngữ mặc định; tài khoản đăng nhập qua secret).
+
+**Hành động**
+1. Công nghệ: FastAPI + Jinja2, biểu đồ Plotly, render phía máy chủ, ít JavaScript (nhẹ cho VPS 4 GB). Chạy cùng tiến trình với F8.03 (`sa serve`), bind localhost, ra ngoài qua reverse proxy + TLS + đăng nhập.
+2. **Phase 2 – tối thiểu:**
+   - Trang tổng quan: bảng 5 mã × horizon – xu thế, xác suất hoặc “điểm tin cậy” (F6.08), độ tin cậy, đổi trạng thái so với hôm trước.
+   - Trang chi tiết mã: giải thích (F6.05), xác suất 3 lớp, mức hỗ trợ/kháng cự, đóng góp Analyzer, biểu đồ giá + MA + Bollinger + volume + RSI.
+   - Trang **Hiệu quả thực tế**: scorecard so với baseline sống và dải kỳ vọng, số mẫu hiệu dụng (F11.01).
+   - **Banner sức khỏe** trên mọi trang: độ tươi dữ liệu và trạng thái pipeline **tính tại thời điểm xem**, cảnh báo đang mở, safe mode (F10.03, F11.02); danh sách phiên giao dịch bị lỡ hoặc lỗi kể từ lần chạy thành công gần nhất (theo lịch F3.01 và `pipeline_runs`). Dashboard là nơi duy nhất hiện cảnh báo (13.2-12, R-16).
+   - Trang **Chờ duyệt**: trạng thái học `pending` kèm so sánh trước/sau và lệnh CLI để duyệt (F11.03).
+3. **Phase 3 – đầy đủ:** lịch sử dự báo so với thực tế, so sánh champion–challenger, diễn biến trọng số, báo cáo tuần/tháng, kết quả backtest.
+4. Chuyển ngôn ngữ vi/en trên mọi trang; disclaimer song ngữ trên mọi trang.
+5. Chỉ đọc; duyệt, rollback, promote làm qua CLI để giảm bề mặt tấn công.
+
+**Output:** Dashboard web; lệnh `sa serve`.
+
+**Tiêu chí chấp nhận**
+- [ ] Pipeline không chạy một ngày giao dịch → banner báo dữ liệu cũ, dù không tiến trình nào cập nhật trang (test với clock giả).
+- [ ] Pipeline lỡ 3 phiên liên tiếp → banner liệt kê đúng 3 phiên đó, bỏ qua cuối tuần và ngày nghỉ lễ (test với clock giả).
+- [ ] Mọi trang có disclaimer song ngữ; chuyển ngôn ngữ không còn chuỗi chưa dịch (test quét template).
+- [ ] Chưa đăng nhập → không xem được trang nào ngoài trang đăng nhập.
+- [ ] Tải trang < 2 giây với 5 mã trên VPS tối thiểu; hiển thị tốt trên điện thoại.
+- [ ] Không có thao tác ghi dữ liệu qua web.
+
+---
+
+#### F8.06 – Cổng điều kiện phát hành ra bên ngoài
+**Truy vết:** FR-807, C-07, R-14, mục 1.4 | **Ưu tiên:** C | **Phase:** 4+ | **Phụ thuộc:** F8.05, F11.01
+
+**Mục tiêu:** Không phát hành kết quả cho người khác trước khi đủ điều kiện pháp lý, dữ liệu, bảo mật và bằng chứng.
+
+**Hành động**
+1. Danh sách kiểm tra có người ký xác nhận, lưu trong `docs/release-gate.md`: (a) kết luận rà soát pháp lý; (b) nguồn dữ liệu có quyền tái phân phối kết quả phái sinh (đổi adapter nguồn nếu cần, không sửa lõi); (c) xác thực, phân quyền nhiều người dùng, giới hạn truy cập; (d) disclaimer và điều khoản sử dụng song ngữ đã duyệt; (e) forward test đủ dài, phần hiệu quả chỉ trình bày kết quả thực tế.
+2. Cờ cấu hình `delivery.public` mặc định `false`. Ứng dụng từ chối khởi động ở chế độ công khai khi danh sách kiểm tra chưa đủ xác nhận.
+
+**Tiêu chí chấp nhận:** `delivery.public: true` khi danh sách chưa đủ → ứng dụng từ chối khởi động và nêu mục còn thiếu.
 
 ---
 
@@ -1629,8 +1679,8 @@ calibration:
 | 7 | `evaluate` | F7.09 (Phase 2) | theo mã |
 | 8 | `monitor` | F11.01 scorecard + F11.02 giám sát / safe mode (Phase 2) | toàn bộ |
 | 9 | `learn` | F11.03 – chỉ chạy khi đến mốc tái học | theo horizon |
-| 10 | `report` | F8.02 | toàn bộ |
-| 11 | `notify` | F8.04 (Phase 3) | toàn bộ |
+| 10 | `report` | F8.02 (song ngữ; dashboard đọc trực tiếp từ DB) | toàn bộ |
+| 11 | `notify` | F8.04 (Phase 3, tùy chọn, mặc định tắt) | toàn bộ |
 
 Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học mới chỉ áp dụng từ phiên kế tiếp (`as_of > T`). Quyết định safe mode ở `monitor` cũng áp dụng từ phiên kế tiếp; báo cáo ngày `D` hiển thị cảnh báo.
 
@@ -1685,18 +1735,28 @@ Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học
 
 ### EPIC E10 – VẬN HÀNH
 
-#### F10.01 – Đóng gói & triển khai
-**Truy vết:** NFR-07, NFR-08, C-01 | **Ưu tiên:** M | **Phase:** 2 | **Phụ thuộc:** F9.02
+#### F10.01 – Đóng gói & triển khai qua SSH
+**Truy vết:** NFR-07, NFR-08, C-01, C-06, R-15 | **Ưu tiên:** M | **Phase:** 2 | **Phụ thuộc:** F9.02, F0.06
 
-**Input:** VPS Linux (2 vCPU / 4 GB / 40 GB), Docker.
+**Input:** biến môi trường trên máy triển khai: `STOCK_IP`, `STOCK_USER`, `STOCK_PASS` (SSH cổng 22, C-06); mã nguồn/image của dự án.
 
 **Hành động**
-1. `Dockerfile` (multi-stage, image gọn, user không phải root), `docker-compose.yml` (service `app` + scheduler; `api` ở Phase 3), volume cho `data/`, `config/`, secret qua `.env`/docker secrets.
-2. Script triển khai một lệnh (`make deploy` hoặc `scripts/deploy.sh`): pull/build, migrate DB, restart.
-3. Tài liệu `docs/operations.md`: cài đặt VPS, firewall (chỉ SSH key; API sau reverse proxy + TLS), cập nhật bản vá, xem log, chạy tay, xử lý sự cố thường gặp.
-4. Giới hạn tài nguyên container (memory limit < 4 GB).
+1. `Dockerfile` (multi-stage, image gọn, user không phải root); `docker-compose.yml` gồm `app` (pipeline + scheduler), `web` (`sa serve`: API + dashboard, bind localhost) và reverse proxy (TLS); volume cho `data/`, `config/`; secret ứng dụng qua `.env`/docker secrets trên VPS.
+2. Script triển khai một lệnh (`scripts/deploy.py` hoặc `make deploy`) chạy trên máy người vận hành:
+   - Đọc `STOCK_IP`, `STOCK_USER`, `STOCK_PASS`; thiếu biến → dừng và nêu tên biến.
+   - Kết nối SSH cổng 22 (vd. Paramiko/Fabric). Mật khẩu chỉ nằm trong bộ nhớ, không ghi ra log, file hay lịch sử lệnh. Xác minh host key: lần đầu ghi nhận và cảnh báo, các lần sau sai khóa → dừng.
+   - **Kiểm tra trước (preflight):** hệ điều hành, CPU/RAM/đĩa so với C-01, Docker và docker-compose (chưa có → dừng kèm hướng dẫn, hoặc cài khi có cờ `--install-docker`), cổng đang mở, múi giờ. Ghi kết quả vào mục “Thông tin VPS” của `docs/operations.md`, không ghi thông tin đăng nhập.
+   - Đồng bộ mã/image, migrate DB, khởi động lại, kiểm tra `GET /health`.
+3. **Gia cố sau lần đầu** (`deploy --harden`, hỏi xác nhận trước khi chạy): cài SSH public key của người vận hành, tắt đăng nhập mật khẩu, bật firewall (chỉ 22 và 443), cài fail2ban. Sau bước này script dùng SSH key và không cần `STOCK_PASS` nữa.
+4. Tài liệu `docs/operations.md`: cài đặt, firewall, cập nhật bản vá, xem log, chạy tay, xử lý sự cố thường gặp.
+5. Giới hạn tài nguyên container (tổng memory < 4 GB).
 
-**Tiêu chí chấp nhận:** VPS mới → làm theo tài liệu → hệ thống chạy trong ≤ 30 phút; dữ liệu còn nguyên sau khi rebuild container; container không chạy bằng root.
+**Tiêu chí chấp nhận**
+- [ ] VPS mới → làm theo tài liệu → hệ thống chạy trong ≤ 30 phút.
+- [ ] `STOCK_PASS` không xuất hiện trong log, output hay file nào, kể cả khi lỗi kết nối (test).
+- [ ] Preflight phát hiện VPS thiếu RAM/đĩa hoặc thiếu Docker → dừng với thông báo rõ.
+- [ ] Sau `--harden`: đăng nhập bằng mật khẩu bị từ chối, SSH key hoạt động (kiểm tra theo checklist).
+- [ ] Dữ liệu còn nguyên sau khi rebuild container; container không chạy bằng root.
 
 ---
 
@@ -1716,18 +1776,18 @@ Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học
 ---
 
 #### F10.03 – Giám sát & cảnh báo
-**Truy vết:** FR-1004, R-08, nghiệm thu Phase 3 (d) | **Ưu tiên:** S | **Phase:** 3 (phần tối thiểu ở Phase 2) | **Phụ thuộc:** F9.01, F8.04
+**Truy vết:** FR-1004, R-08, nghiệm thu Phase 3 (d) | **Ưu tiên:** S | **Phase:** 3 (phần tối thiểu ở Phase 2) | **Phụ thuộc:** F9.01, F8.05
 
 **Input:** `pipeline_runs`, thông tin hệ thống (dung lượng đĩa), ngưỡng cấu hình.
 
 **Hành động**
 1. Metric: thời gian từng bước, số mã ok/lỗi/bị chặn, độ tươi dữ liệu (ngày mới nhất so với phiên gần nhất), dung lượng đĩa, kích thước DB/raw.
 2. Lệnh `sa health` (và `GET /health`) trả trạng thái tổng hợp.
-3. Cảnh báo (qua Notifier) khi: pipeline thất bại/không chạy trong ngày giao dịch (dead-man switch), dữ liệu cũ > 1 phiên, đĩa > 80%, sao lưu thất bại, tỷ lệ lỗi tăng.
+3. Cảnh báo (trên dashboard; qua Notifier chỉ khi bật F8.04, mặc định tắt) khi: pipeline thất bại/không chạy trong ngày giao dịch (dead-man switch), dữ liệu cũ > 1 phiên, đĩa > 80%, sao lưu thất bại, tỷ lệ lỗi tăng.
 
 **Tiêu chí chấp nhận:** giả lập từng điều kiện → có cảnh báo; không gửi cảnh báo trùng liên tục (gom/giới hạn tần suất).
 
-**Ghi chú:** Phần tối thiểu – dead-man switch và cảnh báo dữ liệu cũ – cần có từ Phase 2 (FR-1004), vì cổng Phase 2 yêu cầu chạy 14 phiên không can thiệp. Khi chưa có Telegram/Email, cảnh báo thể hiện qua `sa health`, mã thoát và báo cáo ngày. Giám sát chất lượng mô hình (drift, suy giảm) thuộc F11.02.
+**Ghi chú:** Phần tối thiểu – dead-man switch và cảnh báo dữ liệu cũ – cần có từ Phase 2 (FR-1004), vì cổng Phase 2 yêu cầu chạy 14 phiên không can thiệp. Cảnh báo hiển thị trên dashboard (F8.05); độ tươi dữ liệu được tính tại thời điểm xem nên vẫn báo được khi pipeline không chạy. Ngoài ra có `sa health` và mã thoát. Theo quyết định 13.2-12, không có thông báo đẩy (F8.04 mặc định tắt), nên sự cố chỉ được thấy khi có người mở dashboard (R-16). Giám sát chất lượng mô hình (drift, suy giảm) thuộc F11.02.
 
 ---
 
@@ -1754,16 +1814,17 @@ Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học
 | Nhịp | Việc | Mức tự động | Tính năng |
 |---|---|---|---|
 | Mỗi phiên | Chấm điểm dự báo đáo hạn, baseline sống, cập nhật scorecard, chỉ báo sớm, safe mode, mục “Hiệu quả thực tế” | Tự động | F7.09, F11.01, F11.02, F8.02 |
-| Mỗi `refit_every` phiên (mặc định 20) | Tái học trọng số, calibrator (Phase 3 thêm model ML); kiểm tra rào chắn; áp dụng hoặc giữ nguyên | Tự động, có rào chắn | F11.03 |
+| Mỗi `refit_every` phiên (mặc định 20) | Tái học trọng số, calibrator (Phase 3 thêm model ML); kiểm tra rào chắn; tạo trạng thái chờ duyệt | Tự động tạo, người duyệt áp dụng | F11.03 |
 | Hằng tuần | Scorecard theo Analyzer, calibration, champion so với challenger, cảnh báo | Tự động sinh, người đọc | F11.06 |
 | Hằng tháng / quý | Loại/thêm Analyzer, mở thí nghiệm, quyết định promotion | Người quyết | F11.05, F11.04, F11.06 |
 | Cuối phase | Dùng holdout một lần (Phase 1–2); sau go-live bằng chứng OOS đến từ forward test | Người quyết | F7.01, F7.04, F11.05 |
 
-**Cấu hình mặc định** (thuộc F0.03):
+**Cấu hình mặc định** (thuộc F0.03; giá trị đề xuất, cấu hình được theo quyết định 13.2-11):
 ```yaml
 learning:
   refit_every: 20               # phiên giao dịch
-  auto_apply: true              # false = trạng thái học mới chờ duyệt
+  auto_apply: false             # quyết định 13.2-10: trạng thái học mới chờ duyệt
+  approval_reminder_sessions: 5 # chờ duyệt quá số phiên này → nhắc trên dashboard
   min_samples: 250              # cặp (signal, nhãn) / Analyzer / horizon
   shrinkage: 0.5                # co về trọng số đều
   weight_bounds: [0.02, 0.6]
@@ -1780,6 +1841,10 @@ monitoring:
 champion_challenger:
   max_challengers: 3
   min_shadow_sessions: 60
+  noninferiority_margin: 0.005  # Brier challenger được phép kém champion tối đa
+  approver: owner               # người duyệt promotion
+alerting:
+  push: {enabled: false, min_severity: alert, channels: [telegram]}   # quyết định 13.2-12: chỉ dashboard
 ```
 
 ---
@@ -1826,7 +1891,7 @@ champion_challenger:
 4. **Safe mode** (Phase 2): khi có `alert` thuộc nhóm cấu hình (drift nghiêm trọng, dữ liệu nghi vấn, CUSUM vượt ngưỡng), từ phiên kế tiếp dùng trạng thái học dự phòng (`fallback`), gắn `safe_mode = true` vào Forecast, báo cáo nêu lý do. Chỉ thoát bằng `sa monitor resume --reason` (người xác nhận).
 5. Không bao giờ tự đổi model spec hay tham số Analyzer.
 
-**Output:** `monitor_events`; `sa monitor status`; mục cảnh báo trong báo cáo; tích hợp `sa health` (F10.03).
+**Output:** `monitor_events`; `sa monitor status`; banner cảnh báo trên dashboard và mục cảnh báo trong báo cáo; tích hợp `sa health` (F10.03).
 
 **Tiêu chí chấp nhận**
 - [ ] Chuỗi đặc trưng tổng hợp có dịch chuyển phân phối → PSI vượt ngưỡng → `warn`/`alert`.
@@ -1848,7 +1913,7 @@ champion_challenger:
 1. Bước `learn` chỉ chạy khi đến mốc `T`. Dữ liệu học: cặp (Signal, nhãn) có `as_of + N ≤ T − embargo`.
 2. Học ứng viên trên dữ liệu đến `T − W` (`W = noninferiority_window`), so với trạng thái hiện hành trên W (cùng ngày, cùng mã). Trạng thái hiện hành có thể đã thấy một phần W nên phép so thiên về giữ nguyên – chấp nhận được.
 3. **Rào chắn** (phải đạt tất cả): đủ `min_samples` mỗi Analyzer/horizon (thiếu → Analyzer đó giữ trọng số cũ); co về đều theo `shrinkage`; trọng số trong `weight_bounds`; |Δw| ≤ `max_weight_delta` (cắt bớt nếu vượt); Brier ứng viên ≤ hiện hành + `noninferiority_margin`; calibrator không làm ECE tăng; không có NaN.
-4. Đạt → học lại trên toàn bộ dữ liệu đến `T` với cùng siêu tham số → `LearnedState` mới (`active` nếu `auto_apply`, ngược lại `pending`), áp dụng cho Forecast có `as_of > T`. Không đạt → `rejected`, giữ trạng thái cũ, `MonitorEvent` mức `warn`.
+4. Đạt → học lại trên toàn bộ dữ liệu đến `T` với cùng siêu tham số → `LearnedState` mới ở trạng thái `pending` (mặc định, vì `auto_apply: false`), hoặc `active` nếu bật tự áp dụng. Người duyệt xem so sánh trước/sau trên dashboard rồi chạy `sa state approve`; trạng thái áp dụng cho Forecast tạo sau thời điểm duyệt. Trong lúc chờ, trạng thái đã duyệt trước đó vẫn được dùng; quá `approval_reminder_sessions` phiên → nhắc trên dashboard. Có bản `pending` mới hơn → bản cũ chuyển `superseded`. Không đạt → `rejected`, giữ trạng thái cũ, `MonitorEvent` mức `warn`.
 5. Lineage: cửa sổ dữ liệu, checksum dữ liệu, code version, seed, chỉ số trước/sau, kết quả từng rào chắn, `parent_version`.
 6. Rollback: `sa state rollback --kind weights --to <version>` đặt lại trạng thái active và ghi lý do; Forecast đã tạo không bị sửa.
 7. Đang safe mode → không tự áp dụng trạng thái mới, chỉ tạo `pending`.
@@ -1862,6 +1927,7 @@ champion_challenger:
 - [ ] Ứng viên kém hơn ngưỡng → bị từ chối, trạng thái cũ giữ nguyên, có cảnh báo.
 - [ ] Rollback khôi phục đúng trạng thái; Forecast phiên sau dùng version đã rollback.
 - [ ] Tái học tại cùng mốc `T` bằng engine backtest và bằng pipeline vận hành → cùng hash trạng thái học.
+- [ ] Mặc định (`auto_apply: false`): trạng thái mới không được dùng cho tới khi `sa state approve`; lần duyệt ghi lại người duyệt, thời điểm, ghi chú.
 - [ ] Tái học không tạo `model_spec_version` mới.
 
 ---
@@ -1876,7 +1942,7 @@ champion_challenger:
 **Hành động**
 1. Bước `analyze`/`aggregate` chạy thêm từng challenger trên cùng dữ liệu ngày `D` (tái dùng chỉ báo và Signal chung). Forecast lưu với `role = challenger` và `model_spec_version` riêng, không vào báo cáo chính hay thông báo. Challenger lỗi không ảnh hưởng champion.
 2. Chấm điểm qua F7.09; scorecard riêng; so sánh cặp theo (mã, ngày) bằng chênh lệch Brier, khoảng tin cậy block bootstrap. Chỉ dùng các ngày **sau** `registered_at` của thí nghiệm.
-3. `sa promote --spec <version>` kiểm tra tự động: (a) backtest vùng phát triển tốt hơn có ý nghĩa sau hiệu chỉnh đa kiểm định theo `n_variants` của thí nghiệm (F7.06); (b) shadow ≥ `min_shadow_sessions` phiên và không kém hơn champion; (c) không có `alert` đang mở. Sau đó người duyệt xác nhận; báo cáo quyết định được ghi vào thí nghiệm.
+3. `sa promote --spec <version>` kiểm tra tự động: (a) backtest vùng phát triển tốt hơn có ý nghĩa sau hiệu chỉnh đa kiểm định theo `n_variants` của thí nghiệm (F7.06); (b) shadow ≥ `min_shadow_sessions` phiên và không kém hơn champion; (c) không có `alert` đang mở. Sau đó người duyệt (`champion_challenger.approver`, mặc định chủ hệ thống) xác nhận; báo cáo quyết định được ghi vào thí nghiệm.
 4. Promotion → challenger thành champion từ phiên kế tiếp; champion cũ có thể giữ làm challenger một thời gian để so sánh ngược.
 5. Với h20, 60 phiên shadow chỉ có ≈ 3 mẫu hiệu dụng mỗi mã, nên (b) chỉ là kiểm tra “không hỏng” và cổng dựa chủ yếu vào (a). Báo cáo quyết định phải ghi rõ điều này.
 
@@ -1920,8 +1986,8 @@ champion_challenger:
 **Mục tiêu:** Đưa kết quả tự đánh giá tới người vận hành đúng nhịp, và biến chúng thành quyết định cải tiến có kiểm soát.
 
 **Hành động**
-1. Báo cáo ngày (F8.02) thêm mục **Hiệu quả thực tế**: dự báo đáo hạn hôm nay (đúng/sai theo mã, horizon), scorecard 60/120/250 phiên kèm trạng thái so với dải, trạng thái giám sát và safe mode.
-2. Báo cáo tuần (`sa report --type weekly`): scorecard theo Analyzer (hit-rate, Brier, đóng góp); reliability diagram live; diễn biến trọng số qua các lần tái học; champion so với challenger; cảnh báo trong tuần; sự kiện dữ liệu (revision, `suspect`).
+1. Dashboard (F8.05) và báo cáo ngày (F8.02) có mục **Hiệu quả thực tế**: dự báo đáo hạn hôm nay (đúng/sai theo mã, horizon), scorecard 60/120/250 phiên kèm trạng thái so với dải, trạng thái giám sát và safe mode.
+2. Báo cáo tuần (`sa report --type weekly`, cũng hiển thị trên dashboard): scorecard theo Analyzer (hit-rate, Brier, đóng góp); reliability diagram live; diễn biến trọng số qua các lần tái học; champion so với challenger; cảnh báo trong tuần; sự kiện dữ liệu (revision, `suspect`).
 3. Gói review tháng (`sa report --type review`): danh sách đề xuất tự động (Analyzer ứng viên loại: trọng số ở mức tối thiểu ≥ 3 lần tái học liên tiếp và ablation Δ ≤ 0; Analyzer drift kéo dài; thí nghiệm mở quá hạn), checklist quyết định cho người, lệnh mở thí nghiệm.
 4. Mọi báo cáo có disclaimer, số mẫu hiệu dụng và cảnh báo không suy rộng.
 
@@ -1983,6 +2049,8 @@ champion_challenger:
 | FR-804 | F8.04 |
 | FR-805 | F8.05 |
 | FR-806 | F8.02, F8.04 |
+| FR-807, C-07 | F8.06 |
+| C-06 | F0.06, F10.01 |
 | FR-901, FR-903 | F9.01 |
 | FR-902 | F9.02 |
 | FR-904 | F9.03 |
@@ -2005,12 +2073,12 @@ champion_challenger:
 | NFR-04 | F0.02, F0.03, F7.01 |
 | NFR-05 | F0.04, F10.04 |
 | NFR-06 | F0.02, F4.01, F5.01, Definition of Done |
-| NFR-07 | F0.06, F8.03, F10.01 |
+| NFR-07 | F0.06, F8.03, F8.05, F10.01 |
 | NFR-08 | F10.01 |
 | NFR-09 | F0.05, F2.03 |
 | NFR-10 | F0.02, Definition of Done |
 | NFR-11 | F1.01, F2.02 |
-| NFR-12 | F0.05, F6.05, F8.02 |
+| NFR-12 | F0.05, F6.05, F8.02, F8.03, F8.05 |
 | A-01, A-02 | F0.01 |
 | G-07 | F7.09, F11.01–F11.06, F6.04, F6.08 |
 
@@ -2033,3 +2101,20 @@ champion_challenger:
 | 11 | Báo cáo hiển thị “xác suất” chưa được hiệu chỉnh | Thêm F6.08 |
 
 **Trạng thái:** đề xuất 1–7 đã được đưa vào `requirements.md` v0.3 (mục 16). Đề xuất 8–11 được xử lý trong bản này, cùng với M11 của requirements.
+
+**Bổ sung v0.3 (theo quyết định mục 13.2):**
+
+| # | Vấn đề | Đề xuất |
+|---|---|---|
+| 12 | Dashboard thành kênh chính nhưng trước đây phụ thuộc REST API ở Phase 3 | Đưa F8.03 cùng về Phase 2 |
+| 13 | Dashboard là kênh “kéo”: nếu trang trạng thái do pipeline sinh ra, pipeline chết thì trang vẫn hiện “bình thường” | Sức khỏe tính tại thời điểm xem (F8.03 `/health`, banner F8.05) |
+| 14 | Mục tiêu phát hành mâu thuẫn với điều khoản nguồn dữ liệu miễn phí (NFR-11) | Cổng F8.06; dự kiến đổi sang nguồn có giấy phép trước khi phát hành |
+| 15 | SSH bằng mật khẩu mâu thuẫn với khuyến nghị “chỉ SSH key” | Cho phép ở lần triển khai đầu; `deploy --harden` chuyển sang SSH key (F10.01) |
+| 16 | Trạng thái học chờ duyệt có thể tồn đọng, mô hình dùng trọng số cũ lâu | Nhắc trên dashboard sau `approval_reminder_sessions`; bản `pending` cũ chuyển `superseded` (F11.03) |
+
+**Bổ sung v0.4 (theo quyết định câu 2 và câu 12):**
+
+| # | Vấn đề | Đề xuất |
+|---|---|---|
+| 17 | Không có thông báo đẩy: pipeline lỡ nhiều phiên mà banner chỉ báo “dữ liệu cũ”, người xem không biết đã mất bao nhiêu phiên forward test | Banner liệt kê từng phiên bị lỡ (F8.05); R-16 trong requirements |
+| 18 | Đã chốt `k = 0.5` nhưng F6.01 cũ cho phép “chọn `k`” theo phân phối nhãn, dễ thành tinh chỉnh không kiểm soát | Đổi `k` là thay đổi model spec, phải qua sổ thí nghiệm (F6.01, F11.05) |
