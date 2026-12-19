@@ -1,0 +1,8 @@
+# state chạy của autoflow (mỗi lần chạy một thư mục)
+.autoflow/runs/
+
+# dữ liệu tải về (data/ ở thư mục gốc), không đưa vào git
+/data/
+
+# cache Python
+__pycache__/

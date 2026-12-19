@@ -1,0 +1,293 @@
+# Workflow mặc định cho kit Spec Kit (cài bởi `autoflow init-kit --template speckit`).
+#
+# Dựng từ workflow pilot `011-fix-frontend` (docs/pilot-speckit/) và đã sửa các điểm gây lặp vô ích:
+# - Gate review biết phạm vi sửa của step (`fixable_in_scope`): issue cần sửa file khác / artifact của
+#   step sau (vd. biện minh ngoại lệ hiến pháp nằm ở plan.md) được chuyển người quyết định ngay, không lặp.
+# - `checklist_loop` khai đủ `checklists/*.md` + input spec/plan để reviewer thấy checklist thật.
+# - `tasks` không ép heading chính xác (`Phase 1` lệch `## Phase 1: Setup ...` của template).
+#
+# Đây chỉ là ĐỀ XUẤT: soát lại, chỉnh cho dự án rồi `autoflow validate` -> `autoflow approve`.
+# Việc nên làm trước khi duyệt:
+# 1. Khai thư mục mã nguồn vào `[paths] allowed_paths` của `.autoflow/autoflow.toml` (implement ghi code).
+# 2. Thêm gate `command` (typecheck/test) cho `implement_loop` — xem khối mẫu ở cuối step đó.
+# 3. (Tùy chọn) đặt `agent: codex` cho các gate `ai_review` để reviewer độc lập với agent viết.
+# 4. Nên thêm gate `command` kiểm PR/CI cho `pr_verify` (vd. `gh pr checks <nhánh>`): runner không tự biết PR có xanh không.
+version: 1
+name: sdd-speckit
+defaults:
+  agent: claude
+  max_iterations: 3
+  timeout_sec: 900
+  review:
+    block_on: high
+    block_on_questions: critical
+    on_questions: escalate
+vars:
+  feature_dir: "specs/${feature_id}"
+guardrails:
+  # Cache công cụ do agent chạy `pnpm`/`npm` sinh ra (không phải mã nguồn): khai ở đây để không bị tính là vi phạm.
+  # ignore_paths: [".pnpm-store", ".dev-data/npm-cache"]
+  max_ai_calls: 80
+  max_cost_usd: 40
+  max_duration_sec: 21600
+  enforce_paths: true
+  git_checkpoints: true
+steps:
+  # ---- specify (vòng tự kiểm tối đa 3) ----
+  - id: specify_loop
+    type: loop
+    max_iterations: 3
+    on_exceed: escalate_human
+    outputs:
+      - "${feature_dir}/spec.md"
+      - "${feature_dir}/checklists/requirements.md"
+    body:
+      - id: specify
+        type: agent
+        timeout_sec: 1200
+        inputs:
+          - "${feature_dir}/brief.md"
+          - ".specify/memory/constitution.md"
+          - ".specify/templates/spec-template.md"
+        outputs:
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/checklists/requirements.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/checklists/requirements.md"
+        must_not_match:
+          - '^\s*- \[ \](?!.*(N/A|Chấp nhận):)'
+      - type: file
+        path: "${feature_dir}/spec.md"
+        must_not_contain:
+          - "[NEEDS CLARIFICATION"
+
+  # ---- clarify + review-spec (mỗi vòng xử lý một câu, tối đa 5) ----
+  - id: clarify_loop
+    type: loop
+    needs: [specify_loop]
+    max_iterations: 5
+    on_exceed: escalate_human
+    outputs:
+      - "${feature_dir}/spec.md"
+      - "${feature_dir}/checklists/requirements.md"
+    body:
+      - id: clarify
+        type: agent
+        allow_unchanged: true
+        timeout_sec: 1200
+        inputs:
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/checklists/requirements.md"
+          - ".specify/memory/constitution.md"
+        outputs:
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/checklists/requirements.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/checklists/requirements.md"
+        must_not_match:
+          - '^\s*- \[ \](?!.*(N/A|Chấp nhận):)'
+      - type: ai_review
+        prompt: .autoflow/prompts/steps/review_spec.md
+        inputs_mode: diff
+      - type: human
+        message: "Duyệt spec.md: kiểm tra các câu làm rõ trong mục Clarifications (AI đã chọn đáp án đề xuất) và các ngoại lệ hiến pháp được chuyển cho plan; sửa trực tiếp spec.md nếu cần; từ chối kèm nhận xét để AI làm rõ/sửa lại."
+
+  # ---- plan + review-plan ----
+  - id: plan
+    type: agent
+    needs: [clarify_loop]
+    max_iterations: 3
+    timeout_sec: 1800
+    inputs:
+      - "${feature_dir}/spec.md"
+      - ".specify/memory/constitution.md"
+      - ".specify/templates/plan-template.md"
+    outputs:
+      - "${feature_dir}/plan.md"
+      - "${feature_dir}/research.md"
+      - "${feature_dir}/data-model.md"
+      - "${feature_dir}/quickstart.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/plan.md"
+        must_have_sections: [Technical Context, Constitution Check]
+      - type: ai_review
+        prompt: .autoflow/prompts/steps/review_plan.md
+        inputs_mode: diff
+
+  # ---- checklist (người chọn lĩnh vực, tối đa 3 lượt) ----
+  - id: checklist_request
+    type: human
+    needs: [plan]
+    inputs:
+      - "${feature_dir}/plan.md"
+    outputs:
+      - "${feature_dir}/checklist-request.md"
+    message: "Tạo file checklist-request.md trong thư mục feature: liệt kê tối đa 3 lĩnh vực cần checklist chất lượng yêu cầu (mỗi dòng một lĩnh vực, vd: bảo mật, hợp đồng API, UX; kèm ngữ cảnh nếu có). Nếu không cần checklist, ghi duy nhất dòng 'Không cần'."
+  - id: checklist_loop
+    type: loop
+    needs: [checklist_request]
+    max_iterations: 3
+    on_exceed: escalate_human
+    # input cấp loop: ngữ cảnh cho reviewer (spec/plan là CHỈ ĐỌC với loop này)
+    inputs:
+      - "${feature_dir}/checklist-request.md"
+      - "${feature_dir}/spec.md"
+      - "${feature_dir}/plan.md"
+    outputs:
+      - "${feature_dir}/checklists/index.md"
+      - "${feature_dir}/checklists/*.md"
+    body:
+      - id: checklist_generate
+        type: agent
+        allow_unchanged: true
+        inputs:
+          - "${feature_dir}/checklist-request.md"
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/plan.md"
+          - ".specify/memory/constitution.md"
+          - ".specify/templates/checklist-template.md"
+        outputs:
+          - "${feature_dir}/checklists/index.md"
+          - "${feature_dir}/checklists/*.md"
+      - id: checklist_tick
+        type: agent
+        allow_unchanged: true
+        inputs:
+          - "${feature_dir}/checklists/index.md"
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/plan.md"
+        outputs:
+          - "${feature_dir}/checklists/index.md"
+          - "${feature_dir}/checklists/*.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/checklists/index.md"
+        must_have_sections: [Danh sách checklist, Tóm tắt trạng thái]
+      - type: ai_review
+        prompt: .autoflow/prompts/steps/review_checklist.md
+        inputs_mode: diff
+
+  # ---- tasks ----
+  - id: tasks
+    type: agent
+    needs: [checklist_loop]
+    max_iterations: 3
+    timeout_sec: 1800
+    inputs:
+      - "${feature_dir}/plan.md"
+      - "${feature_dir}/spec.md"
+      - "${feature_dir}/data-model.md"
+      - "${feature_dir}/research.md"
+      - "${feature_dir}/quickstart.md"
+      - ".specify/memory/constitution.md"
+      - ".specify/templates/tasks-template.md"
+    outputs:
+      - "${feature_dir}/tasks.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/tasks.md"
+        # chỉ kiểm định dạng task; cấu trúc phase do reviewer kiểm (heading template có hậu tố)
+        must_not_match:
+          - '^\s*- \[[ xX]\](?!\s+T\d{3})'
+      - type: ai_review
+        prompt: .autoflow/prompts/steps/review_tasks.md
+        inputs_mode: diff
+
+  # ---- analyze (chỉ đọc; báo cáo ghi file để gate kiểm) ----
+  - id: analyze
+    type: agent
+    needs: [tasks]
+    max_iterations: 2
+    inputs:
+      - "${feature_dir}/spec.md"
+      - "${feature_dir}/plan.md"
+      - "${feature_dir}/tasks.md"
+      - ".specify/memory/constitution.md"
+    outputs:
+      - "${feature_dir}/analysis.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/analysis.md"
+        must_have_sections: [Findings, Coverage, Kết luận]
+        must_not_match:
+          - '^CRITICAL_OPEN:\s*[1-9]'
+      - type: human
+        message: "Đọc analysis.md và xác nhận không còn finding CRITICAL chưa xử lý. Nếu còn CRITICAL: từ chối kèm nhận xét, sửa spec/plan/tasks (hoặc chạy lại từ step tương ứng) rồi chạy lại."
+
+  # ---- implement: người xác nhận checklist, rồi vòng implement <-> converge ----
+  - id: implement_go
+    type: human
+    needs: [analyze]
+    inputs:
+      - "${feature_dir}/checklists/index.md"
+    message: "Xác nhận bắt đầu implement. Mở checklists/*.md: nếu còn item chưa tick [ ], quyết định 'proceed anyway' (duyệt, ghi lý do bằng --comment) hay dừng chờ xử lý (từ chối)."
+  - id: implement_loop
+    type: loop
+    needs: [implement_go]
+    max_iterations: 3
+    on_exceed: escalate_human
+    convergence:
+      watch:
+        - "${feature_dir}/tasks.md"
+      max_growth_pct: 200
+    outputs:
+      - "${feature_dir}/tasks.md"
+      - "${feature_dir}/converge-report.md"
+    body:
+      - id: implement
+        type: agent
+        inputs_mode: paths
+        timeout_sec: 3600
+        inputs:
+          - "${feature_dir}/tasks.md"
+          - "${feature_dir}/plan.md"
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/data-model.md"
+          - "${feature_dir}/research.md"
+          - "${feature_dir}/quickstart.md"
+          - ".specify/memory/constitution.md"
+          - "${feature_dir}/checklists/index.md"
+        outputs:
+          - "${feature_dir}/tasks.md"
+          - "${feature_dir}/implement-report.md"
+      - id: converge
+        type: agent
+        allow_unchanged: true
+        inputs_mode: paths
+        timeout_sec: 1800
+        inputs:
+          - "${feature_dir}/spec.md"
+          - "${feature_dir}/plan.md"
+          - "${feature_dir}/tasks.md"
+          - "${feature_dir}/implement-report.md"
+          - ".specify/memory/constitution.md"
+        outputs:
+          - "${feature_dir}/tasks.md"
+          - "${feature_dir}/converge-report.md"
+    gates:
+      - type: file
+        path: "${feature_dir}/tasks.md"
+        must_not_match:
+          - '^\s*- \[ \]'
+      - type: file
+        path: "${feature_dir}/converge-report.md"
+        must_have_sections: [Findings]
+        must_not_match:
+          - '^Kết quả:\s*TASKS_APPENDED'
+      # Thêm gate lệnh kiểm chứng của dự án (runner tự chạy, không tin lời agent), ví dụ:
+      # - type: command
+      #   run: "npm run typecheck"
+      #   timeout_sec: 900
+      # - type: command
+      #   run: "npm test"
+      #   timeout_sec: 1800
+
+  # ---- PR + CI: do người làm ----
+  - id: pr_verify
+    type: human
+    needs: [implement_loop]
+    require_evidence: true  # approve bắt buộc kèm --comment (URL PR, kết quả CI)
+    message: "Mở PR từ nhánh làm việc, chờ CI xanh và reviewer duyệt. Chỉ duyệt step này khi PR đủ điều kiện merge/đã merge, và ghi bằng chứng bằng --comment (URL PR, kết quả CI). CI lỗi do code/test: từ chối kèm nhận xét, sửa trên nhánh PR rồi chạy lại."
