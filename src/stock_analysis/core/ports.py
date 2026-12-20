@@ -1,21 +1,31 @@
 """Giao diện mà lõi cần ở bên ngoài. Adapter cài đặt chúng; lõi không biết adapter nào."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import pandas as pd
+from pydantic import BaseModel
 
 from stock_analysis.core.bar_merge import BarChanges, UpsertCount
+from stock_analysis.core.context import AnalysisContext
 from stock_analysis.core.models import (
     ActionBatch,
     AdjustmentMismatch,
+    BacktestRun,
     BarBatch,
+    Combination,
     ConfigVersion,
     CorporateAction,
+    DataRequirements,
     Dataset,
+    Experiment,
     FetchResult,
+    Forecast,
+    HoldoutUsage,
     Instrument,
     Origin,
     QualityIssue,
@@ -23,6 +33,7 @@ from stock_analysis.core.models import (
     RawFileSet,
     RunRecord,
     RunStatus,
+    Signal,
 )
 
 
@@ -216,3 +227,201 @@ class ActionsRepository(IngestRepository, ActionRepository, Protocol):
 
 class QualityRunRepository(ActionsRepository, QualityRepository, Protocol):
     """Những gì bước kiểm tra chất lượng cần."""
+
+
+class Analyzer(Protocol):
+    """Phương pháp phân tích: hàm thuần của `AnalysisContext`."""
+
+    id: str
+    version: str
+    # Model tham số, dùng khi tạo plugin.
+    Params: type[BaseModel]
+    requires: DataRequirements
+
+    def analyze(self, ctx: AnalysisContext) -> Sequence[Signal]:
+        """Tối đa một tín hiệu cho mỗi khung. Vùng giá đặt trong `metadata["key_levels"]`."""
+        ...
+
+
+class Aggregator(Protocol):
+    """Cách tổng hợp tín hiệu. Nhãn, đồng thuận và đóng góp do khung chung tính."""
+
+    id: str
+    version: str
+    Params: type[BaseModel]
+
+    def combine(self, signals: Sequence[Signal], weights: Mapping[str, float]) -> Combination:
+        """`weights` là trọng số trong cấu hình, theo `id` phương pháp."""
+        ...
+
+
+class ForecastRepository(Protocol):
+    """Tín hiệu và dự báo. Chỉ thêm: không có hàm sửa hoặc xóa."""
+
+    def save_forecasts(
+        self, run_id: str, signals: Sequence[Signal], forecasts: Sequence[Forecast]
+    ) -> None:
+        """Lưu một lần chạy trong một transaction; lỗi thì không lưu gì.
+
+        Mọi tín hiệu và dự báo phải có `signal_id`, `forecast_id` và đủ nguồn gốc.
+        `Forecast.signals_ref` nối dự báo với các tín hiệu đã dùng.
+        """
+        ...
+
+    def load_signals(
+        self,
+        *,
+        symbol: str | None = None,
+        as_of: date | None = None,
+        run_id: str | None = None,
+        signal_ids: Sequence[str] | None = None,
+    ) -> list[Signal]:
+        """Các tín hiệu khớp điều kiện, cũ nhất trước."""
+        ...
+
+    def load_forecasts(
+        self,
+        *,
+        forecast_id: str | None = None,
+        symbol: str | None = None,
+        as_of: date | None = None,
+        run_id: str | None = None,
+    ) -> list[Forecast]:
+        """Các dự báo khớp điều kiện, tạo sớm nhất trước."""
+        ...
+
+    def scoring_forecasts(
+        self,
+        *,
+        model_spec_version: str | None = None,
+        symbol: str | None = None,
+        as_of: date | None = None,
+    ) -> list[Forecast]:
+        """Với mỗi (mã, ngày, khung, phiên bản mô hình, vai trò): dự báo thật tạo sớm nhất."""
+        ...
+
+    def forecast_sources(self, forecast_id: str) -> list[RawFile]:
+        """Các file gốc đã có tại lúc phân tích: `fetched_at` không sau `raw_files_until`."""
+        ...
+
+
+class AnalysisRepository(QualityRunRepository, ForecastRepository, Protocol):
+    """Những gì bước phân tích và chạy hằng ngày cần."""
+
+
+class ExperimentRepository(Protocol):
+    """Sổ thí nghiệm: thí nghiệm, lần backtest và lần mở cửa sổ khóa. Không có hàm xóa."""
+
+    def create_experiment(self, experiment: Experiment) -> None:
+        """Thêm mới; `experiment_id` đã có thì lỗi."""
+        ...
+
+    def get_experiment(self, experiment_id: str) -> Experiment | None: ...
+
+    def list_experiments(self) -> list[Experiment]:
+        """Theo thời điểm đăng ký."""
+        ...
+
+    def update_experiment(self, experiment: Experiment) -> None:
+        """Cập nhật nội dung và trạng thái. Ngưỡng đã đăng ký không đổi được."""
+        ...
+
+    def save_backtest_run(self, run: BacktestRun) -> None: ...
+
+    def get_backtest_run(self, run_id: str) -> BacktestRun | None: ...
+
+    def list_backtest_runs(self, *, experiment_id: str | None = None) -> list[BacktestRun]:
+        """Cũ nhất trước."""
+        ...
+
+    def count_variants(self, experiment_id: str, *, adding: str | None = None) -> tuple[int, int]:
+        """Số `model_spec_version` khác nhau đã chạy: của thí nghiệm và của toàn dự án.
+
+        `adding` là phiên bản của lần đang chạy, chưa được lưu.
+        """
+        ...
+
+    def record_holdout(self, usage: HoldoutUsage) -> HoldoutUsage:
+        """Ghi một lần mở; cửa sổ đã mở thì lỗi. Trả bản có `usage_id`."""
+        ...
+
+    def list_holdout_usage(self) -> list[HoldoutUsage]:
+        """Theo thứ tự mở."""
+        ...
+
+
+class ArtifactStore(Protocol):
+    """Kết quả đầy đủ của mỗi lần backtest, mỗi lần một thư mục; không bao giờ ghi đè."""
+
+    def result_hash(self, forecasts: pd.DataFrame, metrics: Mapping[str, Any]) -> str:
+        """Mã băm của đúng các phần trong `contracts/backtest-report.md`."""
+        ...
+
+    def backtest_dir(self, run_id: str) -> Path:
+        """Thư mục của một lần chạy, dù đã có hay chưa."""
+        ...
+
+    def save_backtest(
+        self,
+        run_id: str,
+        *,
+        forecasts: pd.DataFrame,
+        metrics: Mapping[str, Any],
+        config_yaml: str,
+        report: str,
+        figures: Mapping[str, bytes],
+    ) -> str:
+        """Ghi trọn thư mục hoặc không ghi gì. Trả đường dẫn thư mục."""
+        ...
+
+    def load_forecasts(self, run_id: str) -> pd.DataFrame: ...
+
+    def load_metrics(self, run_id: str) -> dict[str, Any] | None: ...
+
+    def load_report(self, run_id: str) -> str | None: ...
+
+
+class BacktestRepository(AnalysisRepository, ExperimentRepository, Protocol):
+    """Những gì một lần backtest cần."""
+
+
+class RunLock(Protocol):
+    """Khóa để hai lần chạy không đồng thời."""
+
+    def hold(self) -> AbstractContextManager[None]:
+        """Giữ khóa trong khối `with`. Đang có lần chạy khác thì báo `LockedError`.
+
+        Khóa của một tiến trình đã chết được giải phóng tự động.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    """Việc cần bộ lập lịch gọi định kỳ: chạy `program arguments` trong `working_dir`."""
+
+    program: Path
+    arguments: tuple[str, ...]
+    working_dir: Path
+    interval_minutes: int
+    wake_to_run: bool
+
+
+@dataclass(frozen=True)
+class JobStatus:
+    installed: bool
+    description: str = ""
+
+
+class JobScheduler(Protocol):
+    """Bộ lập lịch của hệ điều hành."""
+
+    def install(self, spec: JobSpec) -> None:
+        """Tạo tác vụ, hoặc thay tác vụ đã có."""
+        ...
+
+    def remove(self) -> bool:
+        """Gỡ tác vụ. Trả `False` khi không có tác vụ nào để gỡ."""
+        ...
+
+    def status(self) -> JobStatus: ...

@@ -258,7 +258,7 @@ Mẫu một task: `- [ ] T### [P] [US#] việc cần làm, kèm đường dẫn 
 - [X] T150 [US2] Ghép hai nguồn sự kiện vào `src/stock_analysis/cli/composition.py`
 - [X] T151 [P] [US2] Viết `src/stock_analysis/cli/commands/quality.py`: `sa quality`
 - [X] T152 [P] [US2] Viết `src/stock_analysis/cli/commands/adjust.py`: `sa adjust` và `--suggest`
-- [ ] T153 [US2] **Việc của người**: tra công bố chính thức của ít nhất 3 sự kiện (gồm 1 cổ tức cổ phiếu hoặc phát hành thêm), sửa số liệu nếu sai và điền `source_ref` trong `tests/fixtures/real_events.yaml`. Không chặn US3 và US4, chỉ cần cho nghiệm thu SC-003
+- [X] T153 [US2] **Việc của người**: tra công bố chính thức của ít nhất 3 sự kiện (gồm 1 cổ tức cổ phiếu hoặc phát hành thêm), sửa số liệu nếu sai và điền `source_ref` trong `tests/fixtures/real_events.yaml`. Không chặn US3 và US4, chỉ cần cho nghiệm thu SC-003
 
 **Điểm kiểm tra**: chạy bước 2 của `quickstart.md`. Khi chưa nhập sự kiện nào, `--suggest` liệt kê 77 ngày từ năm 2015 và `sa adjust` trả mã 0.
 
@@ -272,114 +272,114 @@ Mẫu một task: `- [ ] T### [P] [US#] việc cần làm, kèm đường dẫn 
 
 ### 5A. Chỉ báo
 
-- [ ] T154 [P] [US3] Viết `tests/lookahead/test_indicators.py`: tự áp dụng cho mọi chỉ báo đã đăng ký; dòng trước `min_lookback` là `NaN`; cắt tại *t* và sửa dữ liệu sau *t* không đổi giá trị tại *t*; báo lỗi nếu chưa có chỉ báo nào được đăng ký
-- [ ] T155 [P] [US3] Viết `tests/unit/test_indicator_engine.py`: gọi lặp lấy từ bộ nhớ đệm; tham số ghi đè từ cấu hình; chỉ báo lạ báo lỗi
-- [ ] T156 [P] [US3] Viết `tests/unit/test_indicators_trend.py`: so SMA, EMA, MACD, ADX/DMI, Parabolic SAR với TA-Lib, sai số ≤ 1e-6 hoặc ghi rõ khác biệt khi khởi động; Ichimoku so với tính tay
-- [ ] T157 [P] [US3] Viết `tests/unit/test_indicators_momentum.py`: so RSI, Stochastic, ROC, CCI, Williams %R với TA-Lib; đúng miền giá trị; giá không đổi không chia cho 0
-- [ ] T158 [P] [US3] Viết `tests/unit/test_indicators_volatility.py`: so Bollinger, ATR với TA-Lib; độ lệch chuẩn năm hóa, Keltner và Donchian (cả biến thể đến *t* − 1) so với tính tay
-- [ ] T159 [P] [US3] Viết `tests/unit/test_indicators_volume.py`: so OBV, MFI, Chaikin A/D với TA-Lib; VWAP và tỷ lệ khối lượng so với tính tay; khối lượng bằng 0 không gây lỗi
-- [ ] T160 [US3] Xác nhận test thất bại: `uv run pytest tests/lookahead/test_indicators.py tests/unit/test_indicator_engine.py tests/unit/test_indicators_trend.py tests/unit/test_indicators_momentum.py tests/unit/test_indicators_volatility.py tests/unit/test_indicators_volume.py`
-- [ ] T161 [US3] Viết `src/stock_analysis/indicators/smoothing.py`: EMA, làm mượt Wilder, true range và phép chia an toàn dùng chung
-- [ ] T162 [P] [US3] Viết `src/stock_analysis/indicators/engine.py`: gọi chỉ báo theo `id` và tham số, có bộ nhớ đệm theo mã, tham số và mã băm dữ liệu
-- [ ] T163 [P] [US3] Viết `src/stock_analysis/indicators/trend_moving_average.py`: SMA, EMA, MACD
-- [ ] T164 [P] [US3] Viết `src/stock_analysis/indicators/trend_parabolic_sar.py`: Parabolic SAR
-- [ ] T165 [P] [US3] Viết `src/stock_analysis/indicators/trend_ichimoku.py`: Ichimoku, không dịch mây về tương lai và không dùng đường chikou
-- [ ] T166 [P] [US3] Viết `src/stock_analysis/indicators/trend_adx.py`: ADX, +DI, −DI
-- [ ] T167 [P] [US3] Viết `src/stock_analysis/indicators/momentum_rsi.py`: RSI theo Wilder
-- [ ] T168 [P] [US3] Viết `src/stock_analysis/indicators/momentum_range.py`: Stochastic, Williams %R, CCI và ROC
-- [ ] T169 [P] [US3] Viết `src/stock_analysis/indicators/volatility_atr.py`: ATR và Keltner
-- [ ] T170 [P] [US3] Viết `src/stock_analysis/indicators/volatility_bands.py`: Bollinger (kèm bandwidth, %B), Donchian, độ lệch chuẩn lợi suất
-- [ ] T171 [P] [US3] Viết `src/stock_analysis/indicators/volume_flow.py`: OBV, MFI, Chaikin A/D
-- [ ] T172 [P] [US3] Viết `src/stock_analysis/indicators/volume_ratio.py`: VWAP theo kỳ và tỷ lệ khối lượng
+- [X] T154 [P] [US3] Viết `tests/lookahead/test_indicators.py`: tự áp dụng cho mọi chỉ báo đã đăng ký; dòng trước `min_lookback` là `NaN`; cắt tại *t* và sửa dữ liệu sau *t* không đổi giá trị tại *t*; báo lỗi nếu chưa có chỉ báo nào được đăng ký
+- [X] T155 [P] [US3] Viết `tests/unit/test_indicator_engine.py`: gọi lặp lấy từ bộ nhớ đệm; tham số ghi đè từ cấu hình; chỉ báo lạ báo lỗi
+- [X] T156 [P] [US3] Viết `tests/unit/test_indicators_trend.py`: so SMA, EMA, MACD, ADX/DMI, Parabolic SAR với TA-Lib, sai số ≤ 1e-6 hoặc ghi rõ khác biệt khi khởi động; Ichimoku so với tính tay
+- [X] T157 [P] [US3] Viết `tests/unit/test_indicators_momentum.py`: so RSI, Stochastic, ROC, CCI, Williams %R với TA-Lib; đúng miền giá trị; giá không đổi không chia cho 0
+- [X] T158 [P] [US3] Viết `tests/unit/test_indicators_volatility.py`: so Bollinger, ATR với TA-Lib; độ lệch chuẩn năm hóa, Keltner và Donchian (cả biến thể đến *t* − 1) so với tính tay
+- [X] T159 [P] [US3] Viết `tests/unit/test_indicators_volume.py`: so OBV, MFI, Chaikin A/D với TA-Lib; VWAP và tỷ lệ khối lượng so với tính tay; khối lượng bằng 0 không gây lỗi
+- [X] T160 [US3] Xác nhận test thất bại: `uv run pytest tests/lookahead/test_indicators.py tests/unit/test_indicator_engine.py tests/unit/test_indicators_trend.py tests/unit/test_indicators_momentum.py tests/unit/test_indicators_volatility.py tests/unit/test_indicators_volume.py`
+- [X] T161 [US3] Viết `src/stock_analysis/indicators/smoothing.py`: EMA, làm mượt Wilder, true range và phép chia an toàn dùng chung
+- [X] T162 [P] [US3] Viết `src/stock_analysis/indicators/engine.py`: gọi chỉ báo theo `id` và tham số, có bộ nhớ đệm theo mã, tham số và mã băm dữ liệu
+- [X] T163 [P] [US3] Viết `src/stock_analysis/indicators/trend_moving_average.py`: SMA, EMA, MACD
+- [X] T164 [P] [US3] Viết `src/stock_analysis/indicators/trend_parabolic_sar.py`: Parabolic SAR
+- [X] T165 [P] [US3] Viết `src/stock_analysis/indicators/trend_ichimoku.py`: Ichimoku, không dịch mây về tương lai và không dùng đường chikou
+- [X] T166 [P] [US3] Viết `src/stock_analysis/indicators/trend_adx.py`: ADX, +DI, −DI
+- [X] T167 [P] [US3] Viết `src/stock_analysis/indicators/momentum_rsi.py`: RSI theo Wilder
+- [X] T168 [P] [US3] Viết `src/stock_analysis/indicators/momentum_range.py`: Stochastic, Williams %R, CCI và ROC
+- [X] T169 [P] [US3] Viết `src/stock_analysis/indicators/volatility_atr.py`: ATR và Keltner
+- [X] T170 [P] [US3] Viết `src/stock_analysis/indicators/volatility_bands.py`: Bollinger (kèm bandwidth, %B), Donchian, độ lệch chuẩn lợi suất
+- [X] T171 [P] [US3] Viết `src/stock_analysis/indicators/volume_flow.py`: OBV, MFI, Chaikin A/D
+- [X] T172 [P] [US3] Viết `src/stock_analysis/indicators/volume_ratio.py`: VWAP theo kỳ và tỷ lệ khối lượng
 
 ### 5B. Khung phân tích đúng thời điểm
 
-- [ ] T173 [P] [US3] Viết `tests/unit/test_model_signal.py`: `Signal` ngoài miền giá trị bị từ chối; có hướng thì phải có lý do; nhận ra tín hiệu rỗng
-- [ ] T319 [P] [US3] Viết `tests/unit/test_model_forecast.py`: `Forecast` có điểm âm, tổng ba lớp khác 1, `confidence` hoặc `agreement` ngoài 0–1 bị từ chối; `role`, `calibrated`, `safe_mode` đúng giá trị của Phase 1
-- [ ] T174 [P] [US3] Viết `tests/unit/test_context.py`: đọc ngày sau `as_of` gây `LookAheadError`; giá chỉ điều chỉnh bằng sự kiện ≤ `as_of`
-- [ ] T175 [P] [US3] Viết `tests/unit/test_segments.py`: lịch sử được chia tại từng ngày sự kiện; kết quả từng đoạn trùng với cách tính riêng từng ngày; sự kiện sau *t* không đổi gì tại *t*
-- [ ] T176 [P] [US3] Viết `tests/unit/test_analyzer_runner.py`: một phương pháp lỗi thì các phương pháp khác vẫn ra tín hiệu và lỗi được ghi; chưa đủ dữ liệu thì không có tín hiệu kèm lý do; hai tín hiệu cùng khung bị từ chối
-- [ ] T177 [P] [US3] Viết `tests/unit/test_swings.py`: đỉnh, đáy chỉ dùng được sau `swing_window` phiên xác nhận
-- [ ] T178 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_model_signal.py tests/unit/test_model_forecast.py tests/unit/test_context.py tests/unit/test_segments.py tests/unit/test_analyzer_runner.py tests/unit/test_swings.py`
-- [ ] T179 [US3] Bổ sung `src/stock_analysis/core/models.py`: `Reason`, `Signal`, `DataRequirements`. Ràng buộc: `data-model.md` `signals.direction`, `signals.strength`, `signals.confidence`, `signals.probs`, `signals.rationale`
-- [ ] T180 [US3] Bổ sung `src/stock_analysis/core/models.py`: `KeyLevels`, `Contribution`, `Combination`, `Forecast`. Ràng buộc: `data-model.md` `forecasts.p_up`, `forecasts.p_side`, `forecasts.p_down`, `forecasts.label`, `forecasts.calibrated`, `forecasts.safe_mode`, `forecasts.role`, `forecasts.learned_state_version`, `forecasts.data_cutoff`, `forecasts.uncertain`, `forecasts.input_hash`, `forecasts.raw_files_until`
-- [ ] T181 [P] [US3] Viết `src/stock_analysis/core/context.py`: `AnalysisContext` chỉ đọc, theo `contracts/plugins.md`
-- [ ] T182 [P] [US3] Viết `src/stock_analysis/core/segments.py`: chia đoạn theo ngày sự kiện, điều chỉnh giá riêng cho từng đoạn (R5)
-- [ ] T183 [P] [US3] Viết `src/stock_analysis/analyzers/swings.py`: tìm đỉnh, đáy đã xác nhận
-- [ ] T184 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `Analyzer`, `Aggregator`
-- [ ] T185 [US3] Viết `src/stock_analysis/core/analyzer.py`: chạy các phương pháp cho một mã và một ngày, kiểm tra tín hiệu, cô lập lỗi
+- [X] T173 [P] [US3] Viết `tests/unit/test_model_signal.py`: `Signal` ngoài miền giá trị bị từ chối; có hướng thì phải có lý do; nhận ra tín hiệu rỗng
+- [X] T319 [P] [US3] Viết `tests/unit/test_model_forecast.py`: `Forecast` có điểm âm, tổng ba lớp khác 1, `confidence` hoặc `agreement` ngoài 0–1 bị từ chối; `role`, `calibrated`, `safe_mode` đúng giá trị của Phase 1
+- [X] T174 [P] [US3] Viết `tests/unit/test_context.py`: đọc ngày sau `as_of` gây `LookAheadError`; giá chỉ điều chỉnh bằng sự kiện ≤ `as_of`
+- [X] T175 [P] [US3] Viết `tests/unit/test_segments.py`: lịch sử được chia tại từng ngày sự kiện; kết quả từng đoạn trùng với cách tính riêng từng ngày; sự kiện sau *t* không đổi gì tại *t*
+- [X] T176 [P] [US3] Viết `tests/unit/test_analyzer_runner.py`: một phương pháp lỗi thì các phương pháp khác vẫn ra tín hiệu và lỗi được ghi; chưa đủ dữ liệu thì không có tín hiệu kèm lý do; hai tín hiệu cùng khung bị từ chối
+- [X] T177 [P] [US3] Viết `tests/unit/test_swings.py`: đỉnh, đáy chỉ dùng được sau `swing_window` phiên xác nhận
+- [X] T178 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_model_signal.py tests/unit/test_model_forecast.py tests/unit/test_context.py tests/unit/test_segments.py tests/unit/test_analyzer_runner.py tests/unit/test_swings.py`
+- [X] T179 [US3] Bổ sung `src/stock_analysis/core/models.py`: `Reason`, `Signal`, `DataRequirements`. Ràng buộc: `data-model.md` `signals.direction`, `signals.strength`, `signals.confidence`, `signals.probs`, `signals.rationale`
+- [X] T180 [US3] Bổ sung `src/stock_analysis/core/models.py`: `KeyLevels`, `Contribution`, `Combination`, `Forecast`. Ràng buộc: `data-model.md` `forecasts.p_up`, `forecasts.p_side`, `forecasts.p_down`, `forecasts.label`, `forecasts.calibrated`, `forecasts.safe_mode`, `forecasts.role`, `forecasts.learned_state_version`, `forecasts.data_cutoff`, `forecasts.uncertain`, `forecasts.input_hash`, `forecasts.raw_files_until`
+- [X] T181 [P] [US3] Viết `src/stock_analysis/core/context.py`: `AnalysisContext` chỉ đọc, theo `contracts/plugins.md`
+- [X] T182 [P] [US3] Viết `src/stock_analysis/core/segments.py`: chia đoạn theo ngày sự kiện, điều chỉnh giá riêng cho từng đoạn (R5)
+- [X] T183 [P] [US3] Viết `src/stock_analysis/analyzers/swings.py`: tìm đỉnh, đáy đã xác nhận
+- [X] T184 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `Analyzer`, `Aggregator`
+- [X] T185 [US3] Viết `src/stock_analysis/core/analyzer.py`: chạy các phương pháp cho một mã và một ngày, kiểm tra tín hiệu, cô lập lỗi
 
 ### 5C. Ba phương pháp phân tích
 
-- [ ] T186 [P] [US3] Viết `tests/lookahead/test_analyzers.py`: test 1–6 trong `contracts/plugins.md`, tự áp dụng cho mọi phương pháp đã đăng ký; báo lỗi nếu chưa có phương pháp nào
-- [ ] T187 [P] [US3] Viết `tests/unit/test_analyzer_trend.py`: tăng đều cho +1, giảm đều cho −1; đi ngang với ADX thấp cho hướng 0 và cường độ lớn hơn 0 (R11); không rõ hướng với ADX cao cho cường độ 0; cường độ và độ tin cậy khớp hai ví dụ tính tay ở F5.02; trọng số h5 và h20 khác nhau cho điểm khác nhau; `adx_flat` ≥ `adx_trend` bị từ chối
-- [ ] T188 [P] [US3] Viết `tests/unit/test_analyzer_momentum.py`: đi ngang và RSI dưới 30 cho +1; xu hướng tăng mạnh và RSI trên 70 không cho −1; tìm được phân kỳ trên chuỗi dựng sẵn; cường độ và độ tin cậy khớp hai ví dụ tính tay ở F5.03; đủ ba cách ghép phân kỳ: trạng thái không cho ý kiến, cùng hướng, ngược hướng
-- [ ] T189 [P] [US3] Viết `tests/unit/test_analyzer_breakout.py`: nén rồi vượt đỉnh cho +1; đang nén thì chưa có hướng; hỗ trợ < giá < kháng cự, hoặc ghi rõ khi giá vừa vượt; cường độ và độ tin cậy khớp ví dụ tính tay ở F5.04, có nén và không có nén; ATR bằng 0 thì không có ý kiến
-- [ ] T190 [US3] Xác nhận test thất bại: `uv run pytest tests/lookahead/test_analyzers.py tests/unit/test_analyzer_trend.py tests/unit/test_analyzer_momentum.py tests/unit/test_analyzer_breakout.py`
-- [ ] T191 [P] [US3] Viết `src/stock_analysis/analyzers/trend_components.py`: điểm của năm thành phần ở F5.02 (đường trung bình, MACD, ADX/DMI, Ichimoku, lý thuyết Dow), mỗi điểm từ −1 đến 1
-- [ ] T192 [P] [US3] Viết `src/stock_analysis/analyzers/divergence.py`: tìm phân kỳ giữa giá và RSI trên đỉnh, đáy đã xác nhận
-- [ ] T193 [P] [US3] Viết `src/stock_analysis/analyzers/levels.py`: vùng hỗ trợ, kháng cự từ pivot, đỉnh đáy gần nhất và Donchian
-- [ ] T194 [US3] Viết `src/stock_analysis/analyzers/trend.py`: gộp năm thành phần theo `component_weights` của từng khung, tính cường độ và độ tin cậy theo F5.02, đăng ký `trend`
-- [ ] T195 [P] [US3] Viết `src/stock_analysis/analyzers/volatility_breakout.py`: phương pháp biến động và phá vỡ, cường độ và độ tin cậy theo F5.04, đăng ký `volatility_breakout`
-- [ ] T196 [P] [US3] Viết `src/stock_analysis/analyzers/momentum.py`: phương pháp động lượng, gồm cường độ, độ tin cậy và cách ghép phân kỳ theo F5.03, đăng ký `momentum`
+- [X] T186 [P] [US3] Viết `tests/lookahead/test_analyzers.py`: test 1–6 trong `contracts/plugins.md`, tự áp dụng cho mọi phương pháp đã đăng ký; báo lỗi nếu chưa có phương pháp nào
+- [X] T187 [P] [US3] Viết `tests/unit/test_analyzer_trend.py`: tăng đều cho +1, giảm đều cho −1; đi ngang với ADX thấp cho hướng 0 và cường độ lớn hơn 0 (R11); không rõ hướng với ADX cao cho cường độ 0; cường độ và độ tin cậy khớp hai ví dụ tính tay ở F5.02; trọng số h5 và h20 khác nhau cho điểm khác nhau; `adx_flat` ≥ `adx_trend` bị từ chối
+- [X] T188 [P] [US3] Viết `tests/unit/test_analyzer_momentum.py`: đi ngang và RSI dưới 30 cho +1; xu hướng tăng mạnh và RSI trên 70 không cho −1; tìm được phân kỳ trên chuỗi dựng sẵn; cường độ và độ tin cậy khớp hai ví dụ tính tay ở F5.03; đủ ba cách ghép phân kỳ: trạng thái không cho ý kiến, cùng hướng, ngược hướng
+- [X] T189 [P] [US3] Viết `tests/unit/test_analyzer_breakout.py`: nén rồi vượt đỉnh cho +1; đang nén thì chưa có hướng; hỗ trợ < giá < kháng cự, hoặc ghi rõ khi giá vừa vượt; cường độ và độ tin cậy khớp ví dụ tính tay ở F5.04, có nén và không có nén; ATR bằng 0 thì không có ý kiến
+- [X] T190 [US3] Xác nhận test thất bại: `uv run pytest tests/lookahead/test_analyzers.py tests/unit/test_analyzer_trend.py tests/unit/test_analyzer_momentum.py tests/unit/test_analyzer_breakout.py`
+- [X] T191 [P] [US3] Viết `src/stock_analysis/analyzers/trend_components.py`: điểm của năm thành phần ở F5.02 (đường trung bình, MACD, ADX/DMI, Ichimoku, lý thuyết Dow), mỗi điểm từ −1 đến 1
+- [X] T192 [P] [US3] Viết `src/stock_analysis/analyzers/divergence.py`: tìm phân kỳ giữa giá và RSI trên đỉnh, đáy đã xác nhận
+- [X] T193 [P] [US3] Viết `src/stock_analysis/analyzers/levels.py`: vùng hỗ trợ, kháng cự từ pivot, đỉnh đáy gần nhất và Donchian
+- [X] T194 [US3] Viết `src/stock_analysis/analyzers/trend.py`: gộp năm thành phần theo `component_weights` của từng khung, tính cường độ và độ tin cậy theo F5.02, đăng ký `trend`
+- [X] T195 [P] [US3] Viết `src/stock_analysis/analyzers/volatility_breakout.py`: phương pháp biến động và phá vỡ, cường độ và độ tin cậy theo F5.04, đăng ký `volatility_breakout`
+- [X] T196 [P] [US3] Viết `src/stock_analysis/analyzers/momentum.py`: phương pháp động lượng, gồm cường độ, độ tin cậy và cách ghép phân kỳ theo F5.03, đăng ký `momentum`
 
 ### 5D. Tổng hợp thành dự báo
 
-- [ ] T197 [P] [US3] Viết `tests/unit/test_weighted_vote.py`: ba tín hiệu tính tay; trọng số 0 và tín hiệu rỗng không đổi kết quả; mọi tín hiệu rỗng cho điểm đều nhau, không chia cho 0
-- [ ] T198 [P] [US3] Viết `tests/unit/test_forecast_frame.py`: mâu thuẫn mạnh thì “không chắc chắn” nhưng giữ lớp có điểm cao nhất; bằng điểm thì đi ngang và không chắc chắn; thiếu tín hiệu không lỗi; chỉ một phương pháp có ý kiến, hai phương pháp kia im lặng, thì không chắc chắn, kể cả khi kết quả là đi ngang; phương pháp có trọng số 0 không được đếm; không chắc chắn vì bất kỳ lý do nào thì `confidence` ≤ `p_min` và điểm từng lớp không đổi; chắc chắn thì `confidence` bằng điểm cao nhất; tổng đóng góp khớp điểm lớp được chọn
-- [ ] T199 [P] [US3] Viết `tests/unit/test_key_levels.py`: gộp các mức gần nhau theo `key_level_merge_pct`, lấy tối đa `max_key_levels` mỗi phía, xếp theo khoảng cách tới giá
-- [ ] T200 [P] [US3] Viết `tests/unit/test_forecasting.py`: cùng một ngày, chạy riêng một ngày và chạy cả khoảng cho kết quả giống nhau; mỗi ngày đủ hai khung; mã bị bỏ qua có lý do
-- [ ] T201 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_weighted_vote.py tests/unit/test_forecast_frame.py tests/unit/test_key_levels.py tests/unit/test_forecasting.py`
-- [ ] T202 [P] [US3] Viết `src/stock_analysis/aggregators/weighted_vote.py`: theo F6.03, đăng ký `weighted_vote`
-- [ ] T203 [P] [US3] Viết `src/stock_analysis/aggregators/key_levels.py`: hợp nhất vùng giá từ các tín hiệu
-- [ ] T204 [US3] Viết `src/stock_analysis/aggregators/frame.py`: nhãn, mức đồng thuận, “không chắc chắn”, độ tin cậy, đóng góp, theo F6.02; khai báo `version` của khung dự báo. Ràng buộc: `data-model.md` `forecasts.label`, `forecasts.p_up`, `forecasts.p_side`, `forecasts.p_down`, `forecasts.uncertain`, `forecasts.confidence`
-- [ ] T205 [US3] Viết `src/stock_analysis/core/forecasting.py`: đường tính toán chung từ đoạn giá đến dự báo, cho một ngày hoặc một khoảng ngày. Chạy hằng ngày và backtest đều gọi file này
-- [ ] T206 [US3] Viết `tests/golden/test_golden.py`: so đầu ra của mọi chỉ báo và phương pháp đã đăng ký, cách tổng hợp, hàm nhãn, chuỗi giá sau điều chỉnh (gồm sự kiện suy ra và phiên quy đổi), và dự báo hoàn chỉnh từ `core/forecasting.py` với `tests/golden/expected.json`; khác nhau mà `version` tương ứng không đổi thì thất bại. Số thực được lệch tối đa 1e-9 (tương đối), vì test chạy trên cả Windows và Linux; nhãn, hướng và ngày phải trùng hẳn
-- [ ] T207 [US3] Chạy `tests/golden/test_golden.py`, xác nhận thất bại vì chưa có bản đã lưu
-- [ ] T208 [US3] Tạo `tests/golden/expected.json` từ dữ liệu mẫu, sau khi tự kiểm tra vài giá trị bằng tay
+- [X] T197 [P] [US3] Viết `tests/unit/test_weighted_vote.py`: ba tín hiệu tính tay; trọng số 0 và tín hiệu rỗng không đổi kết quả; mọi tín hiệu rỗng cho điểm đều nhau, không chia cho 0
+- [X] T198 [P] [US3] Viết `tests/unit/test_forecast_frame.py`: mâu thuẫn mạnh thì “không chắc chắn” nhưng giữ lớp có điểm cao nhất; bằng điểm thì đi ngang và không chắc chắn; thiếu tín hiệu không lỗi; chỉ một phương pháp có ý kiến, hai phương pháp kia im lặng, thì không chắc chắn, kể cả khi kết quả là đi ngang; phương pháp có trọng số 0 không được đếm; không chắc chắn vì bất kỳ lý do nào thì `confidence` ≤ `p_min` và điểm từng lớp không đổi; chắc chắn thì `confidence` bằng điểm cao nhất; tổng đóng góp khớp điểm lớp được chọn
+- [X] T199 [P] [US3] Viết `tests/unit/test_key_levels.py`: gộp các mức gần nhau theo `key_level_merge_pct`, lấy tối đa `max_key_levels` mỗi phía, xếp theo khoảng cách tới giá
+- [X] T200 [P] [US3] Viết `tests/unit/test_forecasting.py`: cùng một ngày, chạy riêng một ngày và chạy cả khoảng cho kết quả giống nhau; mỗi ngày đủ hai khung; mã bị bỏ qua có lý do
+- [X] T201 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_weighted_vote.py tests/unit/test_forecast_frame.py tests/unit/test_key_levels.py tests/unit/test_forecasting.py`
+- [X] T202 [P] [US3] Viết `src/stock_analysis/aggregators/weighted_vote.py`: theo F6.03, đăng ký `weighted_vote`
+- [X] T203 [P] [US3] Viết `src/stock_analysis/aggregators/key_levels.py`: hợp nhất vùng giá từ các tín hiệu
+- [X] T204 [US3] Viết `src/stock_analysis/aggregators/frame.py`: nhãn, mức đồng thuận, “không chắc chắn”, độ tin cậy, đóng góp, theo F6.02; khai báo `version` của khung dự báo. Ràng buộc: `data-model.md` `forecasts.label`, `forecasts.p_up`, `forecasts.p_side`, `forecasts.p_down`, `forecasts.uncertain`, `forecasts.confidence`
+- [X] T205 [US3] Viết `src/stock_analysis/core/forecasting.py`: đường tính toán chung từ đoạn giá đến dự báo, cho một ngày hoặc một khoảng ngày. Chạy hằng ngày và backtest đều gọi file này
+- [X] T206 [US3] Viết `tests/golden/test_golden.py`: so đầu ra của mọi chỉ báo và phương pháp đã đăng ký, cách tổng hợp, hàm nhãn, chuỗi giá sau điều chỉnh (gồm sự kiện suy ra và phiên quy đổi), và dự báo hoàn chỉnh từ `core/forecasting.py` với `tests/golden/expected.json`; khác nhau mà `version` tương ứng không đổi thì thất bại. Số thực được lệch tối đa 1e-9 (tương đối), vì test chạy trên cả Windows và Linux; nhãn, hướng và ngày phải trùng hẳn
+- [X] T207 [US3] Chạy `tests/golden/test_golden.py`, xác nhận thất bại vì chưa có bản đã lưu
+- [X] T208 [US3] Tạo `tests/golden/expected.json` từ dữ liệu mẫu, sau khi tự kiểm tra vài giá trị bằng tay
 
 ### 5E. Lưu dự báo và lệnh `sa analyze`
 
-- [ ] T209 [P] [US3] Viết `tests/unit/test_live_eligible.py`: dự báo cho thứ Hai tạo lúc 07:00 thứ Ba là thật, lúc 10:00 thì không; `data_cutoff` sau ngày dự báo thì không; xét đúng qua cuối tuần và ngày lễ
-- [ ] T210 [P] [US3] Viết `tests/contract/test_repository_forecasts.py`: sửa hoặc xóa dự báo, tín hiệu bị cơ sở dữ liệu từ chối; chạy lại lưu bản mới; `scoring_forecasts` lấy dự báo thật sớm nhất; từ một dự báo tra được tín hiệu, cấu hình và lần chạy; từ một dự báo tra được danh sách file gốc; tính lại `input_hash` từ dữ liệu đã lưu cho cùng giá trị
-- [ ] T211 [P] [US3] Viết `tests/unit/test_analyze_usecase.py`: mã chưa đủ lịch sử hoặc tạm ngừng bị bỏ qua kèm lý do; đổi cấu hình thì lưu thêm, bản cũ giữ nguyên; `--analyzers` tạo `model_spec_version` khác; một mã gây lỗi bất ngờ khi phân tích thì bốn mã kia vẫn có đủ dự báo, kết quả là `partial` và lỗi được ghi kèm mã, bước; mã có dữ liệu mới nạp chưa qua `quality` và `adjust` bị bỏ qua, lý do nêu lệnh cần chạy; sửa `config/corporate_actions.yaml` mà chưa chạy lại hai bước đó cũng bị bỏ qua
-- [ ] T212 [P] [US3] Viết `tests/integration/test_cli_analyze.py`: có 10 dự báo cho ngày 28/06/2024, mỗi dự báo có đóng góp từng phương pháp; chạy được khi chưa nhập sự kiện nào; gọi là “điểm tin cậy”, không gọi “xác suất”; có tuyên bố miễn trừ; một mã lỗi hoặc bị bỏ qua thì trả mã 1, mọi mã đều bị bỏ qua thì trả mã 3
-- [ ] T213 [P] [US3] Viết `tests/integration/test_point_in_time.py`: sửa giá và thêm sự kiện sau ngày *t*, phân tích lại ngày *t* cho tín hiệu, dự báo và vùng giá không đổi
-- [ ] T317 [P] [US3] Viết `tests/unit/test_fingerprint.py`: cùng dữ liệu khác thứ tự dòng cho cùng mã băm; đổi một giá, một dấu `derived`, một dòng VNINDEX hoặc một sự kiện trong khoảng thì đổi; đổi `file_id`, `ingested_at` hoặc dữ liệu sau `as_of` thì không đổi
-- [ ] T320 [P] [US3] Viết `tests/unit/test_code_version.py` với kho git tạm: trả đúng commit; có thay đổi chưa commit thì bật cờ; không có git hoặc không phải kho git thì báo lỗi rõ ràng
-- [ ] T214 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_live_eligible.py tests/contract/test_repository_forecasts.py tests/unit/test_analyze_usecase.py tests/integration/test_cli_analyze.py tests/integration/test_point_in_time.py tests/unit/test_fingerprint.py tests/unit/test_code_version.py`
-- [ ] T318 [P] [US3] Viết `src/stock_analysis/core/fingerprint.py`: tính dấu vân tay dữ liệu theo mục cùng tên trong `data-model.md`
-- [ ] T215 [P] [US3] Tạo `src/stock_analysis/adapters/storage/sqlite/migrations/0004_forecasts.sql`: `signals`, `forecasts`, `forecast_signals`, trigger chặn sửa và xóa, view `scoring_forecasts`. Ràng buộc: `data-model.md` `signals.signal_id`, `signals.run_id`, `forecasts.forecast_id`, `forecasts.role`, `forecasts.live_eligible`, `forecast_signals.forecast_id`, `forecast_signals.signal_id`, `forecasts.created_at`, `forecasts.input_hash`, `forecasts.raw_files_until`
-- [ ] T216 [P] [US3] Viết `src/stock_analysis/core/live.py`: xét dự báo thật. Ràng buộc: `data-model.md` `forecasts.live_eligible`, `forecasts.data_cutoff`, `forecasts.created_at`
-- [ ] T217 [P] [US3] Viết `src/stock_analysis/adapters/code_version.py`: git commit và cờ có thay đổi chưa commit
-- [ ] T218 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `ForecastRepository`, không có hàm sửa hoặc xóa
-- [ ] T219 [P] [US3] Viết `src/stock_analysis/adapters/storage/sqlite/forecasts.py`: cài `ForecastRepository`
-- [ ] T220 [P] [US3] Viết `src/stock_analysis/reporting/forecast_view.py`: trình bày dự báo, vùng giá, đóng góp và lý do cho màn hình và JSON
-- [ ] T221 [US3] Ghép `forecasts` vào `src/stock_analysis/adapters/storage/sqlite/repository.py`
-- [ ] T222 [US3] Viết `src/stock_analysis/pipeline/analyze.py`: xét điều kiện từng mã, gọi đường tính toán chung, cô lập lỗi theo từng mã, gắn các mã phiên bản, quy tắc nhãn và `data_cutoff`, rồi lưu. Ràng buộc: `data-model.md` `forecasts.data_cutoff`, `forecasts.live_eligible`, `forecasts.input_hash`, `forecasts.raw_files_until`
-- [ ] T223 [US3] Ghép engine chỉ báo, phương pháp, cách tổng hợp và phiên bản mã nguồn vào `src/stock_analysis/cli/composition.py`; lập danh sách `id@version` đầy đủ để tính `model_spec_version`
-- [ ] T224 [US3] Viết `src/stock_analysis/cli/commands/analyze.py`: `sa analyze`
+- [X] T209 [P] [US3] Viết `tests/unit/test_live_eligible.py`: dự báo cho thứ Hai tạo lúc 07:00 thứ Ba là thật, lúc 10:00 thì không; `data_cutoff` sau ngày dự báo thì không; xét đúng qua cuối tuần và ngày lễ
+- [X] T210 [P] [US3] Viết `tests/contract/test_repository_forecasts.py`: sửa hoặc xóa dự báo, tín hiệu bị cơ sở dữ liệu từ chối; chạy lại lưu bản mới; `scoring_forecasts` lấy dự báo thật sớm nhất; từ một dự báo tra được tín hiệu, cấu hình và lần chạy; từ một dự báo tra được danh sách file gốc; tính lại `input_hash` từ dữ liệu đã lưu cho cùng giá trị
+- [X] T211 [P] [US3] Viết `tests/unit/test_analyze_usecase.py`: mã chưa đủ lịch sử hoặc tạm ngừng bị bỏ qua kèm lý do; đổi cấu hình thì lưu thêm, bản cũ giữ nguyên; `--analyzers` tạo `model_spec_version` khác; một mã gây lỗi bất ngờ khi phân tích thì bốn mã kia vẫn có đủ dự báo, kết quả là `partial` và lỗi được ghi kèm mã, bước; mã có dữ liệu mới nạp chưa qua `quality` và `adjust` bị bỏ qua, lý do nêu lệnh cần chạy; sửa `config/corporate_actions.yaml` mà chưa chạy lại hai bước đó cũng bị bỏ qua
+- [X] T212 [P] [US3] Viết `tests/integration/test_cli_analyze.py`: có 10 dự báo cho ngày 28/06/2024, mỗi dự báo có đóng góp từng phương pháp; chạy được khi chưa nhập sự kiện nào; gọi là “điểm tin cậy”, không gọi “xác suất”; có tuyên bố miễn trừ; một mã lỗi hoặc bị bỏ qua thì trả mã 1, mọi mã đều bị bỏ qua thì trả mã 3
+- [X] T213 [P] [US3] Viết `tests/integration/test_point_in_time.py`: sửa giá và thêm sự kiện sau ngày *t*, phân tích lại ngày *t* cho tín hiệu, dự báo và vùng giá không đổi
+- [X] T317 [P] [US3] Viết `tests/unit/test_fingerprint.py`: cùng dữ liệu khác thứ tự dòng cho cùng mã băm; đổi một giá, một dấu `derived`, một dòng VNINDEX hoặc một sự kiện trong khoảng thì đổi; đổi `file_id`, `ingested_at` hoặc dữ liệu sau `as_of` thì không đổi
+- [X] T320 [P] [US3] Viết `tests/unit/test_code_version.py` với kho git tạm: trả đúng commit; có thay đổi chưa commit thì bật cờ; không có git hoặc không phải kho git thì báo lỗi rõ ràng
+- [X] T214 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_live_eligible.py tests/contract/test_repository_forecasts.py tests/unit/test_analyze_usecase.py tests/integration/test_cli_analyze.py tests/integration/test_point_in_time.py tests/unit/test_fingerprint.py tests/unit/test_code_version.py`
+- [X] T318 [P] [US3] Viết `src/stock_analysis/core/fingerprint.py`: tính dấu vân tay dữ liệu theo mục cùng tên trong `data-model.md`
+- [X] T215 [P] [US3] Tạo `src/stock_analysis/adapters/storage/sqlite/migrations/0004_forecasts.sql`: `signals`, `forecasts`, `forecast_signals`, trigger chặn sửa và xóa, view `scoring_forecasts`. Ràng buộc: `data-model.md` `signals.signal_id`, `signals.run_id`, `forecasts.forecast_id`, `forecasts.role`, `forecasts.live_eligible`, `forecast_signals.forecast_id`, `forecast_signals.signal_id`, `forecasts.created_at`, `forecasts.input_hash`, `forecasts.raw_files_until`
+- [X] T216 [P] [US3] Viết `src/stock_analysis/core/live.py`: xét dự báo thật. Ràng buộc: `data-model.md` `forecasts.live_eligible`, `forecasts.data_cutoff`, `forecasts.created_at`
+- [X] T217 [P] [US3] Viết `src/stock_analysis/adapters/code_version.py`: git commit và cờ có thay đổi chưa commit
+- [X] T218 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `ForecastRepository`, không có hàm sửa hoặc xóa
+- [X] T219 [P] [US3] Viết `src/stock_analysis/adapters/storage/sqlite/forecasts.py`: cài `ForecastRepository`
+- [X] T220 [P] [US3] Viết `src/stock_analysis/reporting/forecast_view.py`: trình bày dự báo, vùng giá, đóng góp và lý do cho màn hình và JSON
+- [X] T221 [US3] Ghép `forecasts` vào `src/stock_analysis/adapters/storage/sqlite/repository.py`
+- [X] T222 [US3] Viết `src/stock_analysis/pipeline/analyze.py`: xét điều kiện từng mã, gọi đường tính toán chung, cô lập lỗi theo từng mã, gắn các mã phiên bản, quy tắc nhãn và `data_cutoff`, rồi lưu. Ràng buộc: `data-model.md` `forecasts.data_cutoff`, `forecasts.live_eligible`, `forecasts.input_hash`, `forecasts.raw_files_until`
+- [X] T223 [US3] Ghép engine chỉ báo, phương pháp, cách tổng hợp và phiên bản mã nguồn vào `src/stock_analysis/cli/composition.py`; lập danh sách `id@version` đầy đủ để tính `model_spec_version`
+- [X] T224 [US3] Viết `src/stock_analysis/cli/commands/analyze.py`: `sa analyze`
 
 ### 5F. Chạy tự động
 
-- [ ] T225 [P] [US3] Viết `tests/unit/test_daily.py`: đủ các bước nạp, chất lượng, điều chỉnh, phân tích, đúng thứ tự; ngày sự kiện đã khai báo không bị báo nhảy giá; một mã lỗi ở bước nạp thì bốn mã còn lại vẫn có dự báo; chỉ phân tích các mã được yêu cầu; chạy lại cùng ngày không tạo giá trùng
-- [ ] T226 [P] [US3] Viết `tests/unit/test_auto.py` với đồng hồ giả: đủ năm tình huống trong bảng R8; cuối tuần và ngày lễ không tạo phiên mới, thoát ngay khi phiên trước đã xong; file của thứ Sáu ra trưa thứ Bảy thì vẫn chạy bù trong cuối tuần và ra dự báo thật; nguồn có dữ liệu ở lần gọi sau thì lấy được; máy tắt rồi bật lại trước 09:00 vẫn ra dự báo thật; mã tạm ngừng hoặc chưa đủ lịch sử không làm phiên bị coi là chưa xong; mã thiếu giá thì chỉ mã đó được chạy lại khi file đổi, không tạo thêm dự báo cho các mã đã xong; dự báo của `--analyzers` không được tính là xong
-- [ ] T227 [P] [US3] Viết `tests/contract/test_run_lock.py`: lần chạy thứ hai bị từ chối; khóa của tiến trình đã chết được giải phóng
-- [ ] T228 [P] [US3] Viết `tests/unit/test_health.py`: bốn trạng thái phiên trong `data-model.md`; phiên không có dòng nào là bị lỡ; lý do cho từng dự báo thiếu; mốc tính từ `schedule.active_from` hoặc lần cài lịch đầu tiên; đổi cấu hình hôm nay không làm phiên cũ thành thiếu dự báo
-- [ ] T229 [P] [US3] Viết `tests/contract/test_job_scheduler.py`: cài, xem, gỡ tác vụ với lệnh hệ thống giả; chạy mỗi `retry_minutes` phút, kể cả cuối tuần, và khi đăng nhập; `wake_to_run` theo cấu hình; tác vụ có thư mục làm việc là gốc dự án và gọi chương trình bằng đường dẫn tuyệt đối, kể cả khi đường dẫn có dấu cách; cài từ thư mục không có `config/default.yaml` thì bị từ chối
-- [ ] T230 [P] [US3] Viết `tests/integration/test_cli_run.py`: `sa run daily`, `sa run auto`, `sa schedule`, `sa health` với nguồn giả; chạy xong trước 09:00 thì có 10 dự báo thật; mã thoát đúng `contracts/cli.md`
-- [ ] T231 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_daily.py tests/unit/test_auto.py tests/contract/test_run_lock.py tests/unit/test_health.py tests/contract/test_job_scheduler.py tests/integration/test_cli_run.py`
-- [ ] T232 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `JobScheduler`, `RunLock`
-- [ ] T233 [P] [US3] Viết `src/stock_analysis/adapters/storage/run_lock.py`: khóa bằng file, chạy được trên Windows và Linux
-- [ ] T234 [P] [US3] Viết `src/stock_analysis/adapters/scheduler/windows_task.py`: cài, gỡ, xem tác vụ của Windows Task Scheduler; đặt thư mục làm việc và đường dẫn chương trình theo `contracts/cli.md`
-- [ ] T235 [P] [US3] Viết `src/stock_analysis/pipeline/daily.py`: chạy đủ các bước cho một phiên, ghi từng bước, từng mã và dòng tổng `daily`; nhận danh sách mã cần phân tích. Ràng buộc: `data-model.md` `pipeline_runs.step`, `pipeline_runs.status`, `pipeline_runs.symbol`
-- [ ] T236 [P] [US3] Viết `src/stock_analysis/pipeline/auto_decision.py`: hàm thuần chọn phiên đích và việc cần làm từ lịch, đồng hồ và trạng thái đã lưu (R8); ngày nghỉ không tạo phiên mới nhưng vẫn chạy bù phiên chưa xong; trả danh sách mã chưa xong theo mục “Khi nào một phiên đã xong” của `data-model.md`
-- [ ] T237 [P] [US3] Viết `src/stock_analysis/pipeline/health.py`: trạng thái từng phiên theo mục “Khi nào một phiên đã xong” của `data-model.md`, ngày dữ liệu mới nhất, dung lượng kho thô
-- [ ] T238 [US3] Viết `src/stock_analysis/pipeline/auto.py`: lấy quyết định, giữ khóa, gọi `daily`, ghi lý do khi chờ, lỗi hoặc lỡ phiên. Ràng buộc: `data-model.md` `pipeline_runs.trigger`, `pipeline_runs.target_session`, `pipeline_runs.message`
-- [ ] T239 [US3] Ghép khóa và bộ lập lịch vào `src/stock_analysis/cli/composition.py`
-- [ ] T240 [P] [US3] Viết `src/stock_analysis/cli/commands/run.py`: `sa run daily` và `sa run auto`
-- [ ] T241 [P] [US3] Viết `src/stock_analysis/cli/commands/schedule.py`: `sa schedule install`, `remove`, `status`; lần cài đầu ghi dòng `schedule_install`
-- [ ] T242 [P] [US3] Viết `src/stock_analysis/cli/commands/health.py`: `sa health` và `--since`
+- [X] T225 [P] [US3] Viết `tests/unit/test_daily.py`: đủ các bước nạp, chất lượng, điều chỉnh, phân tích, đúng thứ tự; ngày sự kiện đã khai báo không bị báo nhảy giá; một mã lỗi ở bước nạp thì bốn mã còn lại vẫn có dự báo; chỉ phân tích các mã được yêu cầu; chạy lại cùng ngày không tạo giá trùng
+- [X] T226 [P] [US3] Viết `tests/unit/test_auto.py` với đồng hồ giả: đủ năm tình huống trong bảng R8; cuối tuần và ngày lễ không tạo phiên mới, thoát ngay khi phiên trước đã xong; file của thứ Sáu ra trưa thứ Bảy thì vẫn chạy bù trong cuối tuần và ra dự báo thật; nguồn có dữ liệu ở lần gọi sau thì lấy được; máy tắt rồi bật lại trước 09:00 vẫn ra dự báo thật; mã tạm ngừng hoặc chưa đủ lịch sử không làm phiên bị coi là chưa xong; mã thiếu giá thì chỉ mã đó được chạy lại khi file đổi, không tạo thêm dự báo cho các mã đã xong; dự báo của `--analyzers` không được tính là xong
+- [X] T227 [P] [US3] Viết `tests/contract/test_run_lock.py`: lần chạy thứ hai bị từ chối; khóa của tiến trình đã chết được giải phóng
+- [X] T228 [P] [US3] Viết `tests/unit/test_health.py`: bốn trạng thái phiên trong `data-model.md`; phiên không có dòng nào là bị lỡ; lý do cho từng dự báo thiếu; mốc tính từ `schedule.active_from` hoặc lần cài lịch đầu tiên; đổi cấu hình hôm nay không làm phiên cũ thành thiếu dự báo
+- [X] T229 [P] [US3] Viết `tests/contract/test_job_scheduler.py`: cài, xem, gỡ tác vụ với lệnh hệ thống giả; chạy mỗi `retry_minutes` phút, kể cả cuối tuần, và khi đăng nhập; `wake_to_run` theo cấu hình; tác vụ có thư mục làm việc là gốc dự án và gọi chương trình bằng đường dẫn tuyệt đối, kể cả khi đường dẫn có dấu cách; cài từ thư mục không có `config/default.yaml` thì bị từ chối
+- [X] T230 [P] [US3] Viết `tests/integration/test_cli_run.py`: `sa run daily`, `sa run auto`, `sa schedule`, `sa health` với nguồn giả; chạy xong trước 09:00 thì có 10 dự báo thật; mã thoát đúng `contracts/cli.md`
+- [X] T231 [US3] Xác nhận test thất bại: `uv run pytest tests/unit/test_daily.py tests/unit/test_auto.py tests/contract/test_run_lock.py tests/unit/test_health.py tests/contract/test_job_scheduler.py tests/integration/test_cli_run.py`
+- [X] T232 [US3] Bổ sung `src/stock_analysis/core/ports.py`: `JobScheduler`, `RunLock`
+- [X] T233 [P] [US3] Viết `src/stock_analysis/adapters/storage/run_lock.py`: khóa bằng file, chạy được trên Windows và Linux
+- [X] T234 [P] [US3] Viết `src/stock_analysis/adapters/scheduler/windows_task.py`: cài, gỡ, xem tác vụ của Windows Task Scheduler; đặt thư mục làm việc và đường dẫn chương trình theo `contracts/cli.md`
+- [X] T235 [P] [US3] Viết `src/stock_analysis/pipeline/daily.py`: chạy đủ các bước cho một phiên, ghi từng bước, từng mã và dòng tổng `daily`; nhận danh sách mã cần phân tích. Ràng buộc: `data-model.md` `pipeline_runs.step`, `pipeline_runs.status`, `pipeline_runs.symbol`
+- [X] T236 [P] [US3] Viết `src/stock_analysis/pipeline/auto_decision.py`: hàm thuần chọn phiên đích và việc cần làm từ lịch, đồng hồ và trạng thái đã lưu (R8); ngày nghỉ không tạo phiên mới nhưng vẫn chạy bù phiên chưa xong; trả danh sách mã chưa xong theo mục “Khi nào một phiên đã xong” của `data-model.md`
+- [X] T237 [P] [US3] Viết `src/stock_analysis/pipeline/health.py`: trạng thái từng phiên theo mục “Khi nào một phiên đã xong” của `data-model.md`, ngày dữ liệu mới nhất, dung lượng kho thô
+- [X] T238 [US3] Viết `src/stock_analysis/pipeline/auto.py`: lấy quyết định, giữ khóa, gọi `daily`, ghi lý do khi chờ, lỗi hoặc lỡ phiên. Ràng buộc: `data-model.md` `pipeline_runs.trigger`, `pipeline_runs.target_session`, `pipeline_runs.message`
+- [X] T239 [US3] Ghép khóa và bộ lập lịch vào `src/stock_analysis/cli/composition.py`
+- [X] T240 [P] [US3] Viết `src/stock_analysis/cli/commands/run.py`: `sa run daily` và `sa run auto`
+- [X] T241 [P] [US3] Viết `src/stock_analysis/cli/commands/schedule.py`: `sa schedule install`, `remove`, `status`; lần cài đầu ghi dòng `schedule_install`
+- [X] T242 [P] [US3] Viết `src/stock_analysis/cli/commands/health.py`: `sa health` và `--since`
 
 **Điểm kiểm tra**: chạy bước 3 và bước 6 của `quickstart.md`. Nên cài lịch ngay tại đây để dự báo thật bắt đầu tích lũy trong lúc làm US4.
 
@@ -395,71 +395,71 @@ Mẫu một task: `- [ ] T### [P] [US#] việc cần làm, kèm đường dẫn 
 
 ### 6A. Sổ thí nghiệm
 
-- [ ] T243 [P] [US4] Viết `tests/contract/test_repository_experiments.py`: có sẵn `exploration`; đếm biến thể theo `model_spec_version` khác nhau, trả cả số của từng thí nghiệm và số của toàn dự án; một cửa sổ khóa chỉ mở được một lần
-- [ ] T244 [P] [US4] Viết `tests/unit/test_experiments.py`: sửa giả thuyết hoặc tiêu chí sau khi có kết quả bị từ chối; đăng ký chụp lại mọi ngưỡng và quy tắc chuyển phase; đóng cần một quyết định hợp lệ; so ngưỡng trả đúng danh sách khóa khác nhau; đổi `workers` không tính là khác; đổi `seed` không bị từ chối nhưng được trả riêng để báo cáo nêu; đổi `dead_zone` của `trend` tính là khác
-- [ ] T245 [P] [US4] Viết `tests/integration/test_cli_experiment.py`: `new`, `list`, `show`, `edit`, `close`; `edit` sau khi có kết quả trả mã 2; không ghi `--data-region` thì tự điền các cửa sổ đang không khóa; `--data-region` có cửa sổ đang khóa hoặc `--id` đã tồn tại thì trả mã 2 và không đổi gì
-- [ ] T246 [US4] Xác nhận test thất bại: `uv run pytest tests/contract/test_repository_experiments.py tests/unit/test_experiments.py tests/integration/test_cli_experiment.py`
-- [ ] T247 [P] [US4] Tạo `src/stock_analysis/adapters/storage/sqlite/migrations/0005_experiments.sql`: `experiments` (kèm dòng `exploration`), `backtest_runs`, `holdout_usage`. Ràng buộc: `data-model.md` `experiments.experiment_id`, `experiments.status`, `experiments.decision`, `backtest_runs.run_id`, `backtest_runs.status`, `backtest_runs.experiment_id`, `holdout_usage.usage_id`, `holdout_usage.window_id`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
-- [ ] T248 [P] [US4] Bổ sung `src/stock_analysis/core/models.py`: `Experiment`, `BacktestRun`, `HoldoutUsage`. Ràng buộc: `data-model.md` `experiments.hypothesis`, `experiments.spec_diff`, `experiments.success_criteria`, `experiments.data_region`, `experiments.registered_thresholds`, `backtest_runs.status`, `backtest_runs.result_hash`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
-- [ ] T249 [US4] Bổ sung `src/stock_analysis/core/ports.py`: `ExperimentRepository`
-- [ ] T250 [US4] Viết `src/stock_analysis/adapters/storage/sqlite/experiments.py`: cài `ExperimentRepository`
-- [ ] T251 [US4] Ghép `experiments` vào `src/stock_analysis/adapters/storage/sqlite/repository.py`
-- [ ] T252 [US4] Viết `src/stock_analysis/pipeline/experiments.py`: đăng ký, sửa, khóa, đóng; tự điền vùng dữ liệu khi không nhập; có hàm so ngưỡng đang dùng với bản đã đăng ký. Ràng buộc: `data-model.md` `experiments.data_region`, `experiments.registered_thresholds`, `experiments.status`, `experiments.decision`
-- [ ] T253 [US4] Viết `src/stock_analysis/cli/commands/experiment.py`: các lệnh `sa experiment`
+- [X] T243 [P] [US4] Viết `tests/contract/test_repository_experiments.py`: có sẵn `exploration`; đếm biến thể theo `model_spec_version` khác nhau, trả cả số của từng thí nghiệm và số của toàn dự án; một cửa sổ khóa chỉ mở được một lần
+- [X] T244 [P] [US4] Viết `tests/unit/test_experiments.py`: sửa giả thuyết hoặc tiêu chí sau khi có kết quả bị từ chối; đăng ký chụp lại mọi ngưỡng và quy tắc chuyển phase; đóng cần một quyết định hợp lệ; so ngưỡng trả đúng danh sách khóa khác nhau; đổi `workers` không tính là khác; đổi `seed` không bị từ chối nhưng được trả riêng để báo cáo nêu; đổi `dead_zone` của `trend` tính là khác
+- [X] T245 [P] [US4] Viết `tests/integration/test_cli_experiment.py`: `new`, `list`, `show`, `edit`, `close`; `edit` sau khi có kết quả trả mã 2; không ghi `--data-region` thì tự điền các cửa sổ đang không khóa; `--data-region` có cửa sổ đang khóa hoặc `--id` đã tồn tại thì trả mã 2 và không đổi gì
+- [X] T246 [US4] Xác nhận test thất bại: `uv run pytest tests/contract/test_repository_experiments.py tests/unit/test_experiments.py tests/integration/test_cli_experiment.py`
+- [X] T247 [P] [US4] Tạo `src/stock_analysis/adapters/storage/sqlite/migrations/0005_experiments.sql`: `experiments` (kèm dòng `exploration`), `backtest_runs`, `holdout_usage`. Ràng buộc: `data-model.md` `experiments.experiment_id`, `experiments.status`, `experiments.decision`, `backtest_runs.run_id`, `backtest_runs.status`, `backtest_runs.experiment_id`, `holdout_usage.usage_id`, `holdout_usage.window_id`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
+- [X] T248 [P] [US4] Bổ sung `src/stock_analysis/core/models.py`: `Experiment`, `BacktestRun`, `HoldoutUsage`. Ràng buộc: `data-model.md` `experiments.hypothesis`, `experiments.spec_diff`, `experiments.success_criteria`, `experiments.data_region`, `experiments.registered_thresholds`, `backtest_runs.status`, `backtest_runs.result_hash`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
+- [X] T249 [US4] Bổ sung `src/stock_analysis/core/ports.py`: `ExperimentRepository`
+- [X] T250 [US4] Viết `src/stock_analysis/adapters/storage/sqlite/experiments.py`: cài `ExperimentRepository`
+- [X] T251 [US4] Ghép `experiments` vào `src/stock_analysis/adapters/storage/sqlite/repository.py`
+- [X] T252 [US4] Viết `src/stock_analysis/pipeline/experiments.py`: đăng ký, sửa, khóa, đóng; tự điền vùng dữ liệu khi không nhập; có hàm so ngưỡng đang dùng với bản đã đăng ký. Ràng buộc: `data-model.md` `experiments.data_region`, `experiments.registered_thresholds`, `experiments.status`, `experiments.decision`
+- [X] T253 [US4] Viết `src/stock_analysis/cli/commands/experiment.py`: các lệnh `sa experiment`
 
 ### 6B. Cửa sổ, baseline và engine
 
-- [ ] T254 [P] [US4] Viết `tests/unit/test_windows.py`: cấu hình mặc định cho 16 cửa sổ dùng lại và 4 cửa sổ khóa; không chồng nhau; cửa sổ cuối thiếu ngày ghi độ dài thực; chọn cửa sổ theo `--from`, `--to`: mốc trùng biên được nhận, mốc giữa cửa sổ hoặc khoảng chứa cửa sổ khóa bị từ chối kèm danh sách mốc hợp lệ
-- [ ] T255 [P] [US4] Viết `tests/unit/test_holdout.py`: dữ liệu bị cắt tại ngày cuối của cửa sổ cuối cùng được chạy, trước khi vào engine, kể cả khi tính nhãn; mở đúng cửa sổ khóa sớm nhất; lần mở được ghi trước khi đọc dữ liệu; báo số còn lại; thêm một sự kiện doanh nghiệp sau ngày cắt thì dữ liệu đưa vào engine và nhãn không đổi
-- [ ] T256 [P] [US4] Viết `tests/unit/test_training.py`: chỉ dùng nhãn có phiên đích ≤ mốc học trừ `embargo`; mốc học lại mỗi `refit_every` phiên; thiếu `min_train_sessions` thì báo rõ
-- [ ] T257 [P] [US4] Viết `tests/unit/test_baselines.py`: năm baseline tính tay; `persistence` và `climatology` không dùng nhãn chưa biết tại *t*; `random` lặp lại được theo seed
-- [ ] T258 [P] [US4] Viết `tests/unit/test_backtest_engine.py`: dự báo tại một ngày trùng với `sa analyze` cùng ngày; kết quả không đổi theo số tiến trình; một mã lỗi thì các mã khác vẫn xong và lần chạy là `partial`
-- [ ] T259 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_windows.py tests/unit/test_holdout.py tests/unit/test_training.py tests/unit/test_baselines.py tests/unit/test_backtest_engine.py`
-- [ ] T260 [P] [US4] Viết `src/stock_analysis/backtest/windows.py`: `EvaluationWindow` và hàm tính các cửa sổ cùng trạng thái của chúng từ cấu hình và `holdout_usage`; hàm chọn cửa sổ theo `--from`, `--to`. Ràng buộc: `data-model.md` `Cửa sổ kiểm tra.window_id`, `Cửa sổ kiểm tra.start`, `Cửa sổ kiểm tra.end`, `Cửa sổ kiểm tra.actual_sessions`, `Cửa sổ kiểm tra.status`
-- [ ] T261 [P] [US4] Viết `src/stock_analysis/backtest/training.py`: chọn mốc học và nhãn được phép dùng
-- [ ] T262 [US4] Viết `src/stock_analysis/backtest/holdout.py`: cắt dữ liệu và mở một cửa sổ khóa. Ràng buộc: `data-model.md` `holdout_usage.window_id`, `holdout_usage.opened_at`
-- [ ] T263 [US4] Viết `src/stock_analysis/backtest/baselines.py`, phần 1: `majority`, `buy_hold`, `climatology`
-- [ ] T264 [US4] Bổ sung `src/stock_analysis/backtest/baselines.py`, phần 2: `persistence` và `random` (trung bình `random_baseline_draws` lượt)
-- [ ] T265 [US4] Viết `src/stock_analysis/backtest/engine.py`, phần 1: chạy một mã qua các cửa sổ bằng `core/forecasting.py`, ghép nhãn và baseline; chuỗi giá để tính nhãn do `core/adjustment/series.py` điều chỉnh đến ngày cắt, không đọc bảng `adjusted_bars`
-- [ ] T266 [US4] Bổ sung `src/stock_analysis/backtest/engine.py`, phần 2: chạy song song theo mã, sắp theo `(symbol, horizon, as_of_date)`, gom lỗi từng mã
+- [X] T254 [P] [US4] Viết `tests/unit/test_windows.py`: cấu hình mặc định cho 16 cửa sổ dùng lại và 4 cửa sổ khóa; không chồng nhau; cửa sổ cuối thiếu ngày ghi độ dài thực; chọn cửa sổ theo `--from`, `--to`: mốc trùng biên được nhận, mốc giữa cửa sổ hoặc khoảng chứa cửa sổ khóa bị từ chối kèm danh sách mốc hợp lệ
+- [X] T255 [P] [US4] Viết `tests/unit/test_holdout.py`: dữ liệu bị cắt tại ngày cuối của cửa sổ cuối cùng được chạy, trước khi vào engine, kể cả khi tính nhãn; mở đúng cửa sổ khóa sớm nhất; lần mở được ghi trước khi đọc dữ liệu; báo số còn lại; thêm một sự kiện doanh nghiệp sau ngày cắt thì dữ liệu đưa vào engine và nhãn không đổi
+- [X] T256 [P] [US4] Viết `tests/unit/test_training.py`: chỉ dùng nhãn có phiên đích ≤ mốc học trừ `embargo`; mốc học lại mỗi `refit_every` phiên; thiếu `min_train_sessions` thì báo rõ
+- [X] T257 [P] [US4] Viết `tests/unit/test_baselines.py`: năm baseline tính tay; `persistence` và `climatology` không dùng nhãn chưa biết tại *t*; `random` lặp lại được theo seed
+- [X] T258 [P] [US4] Viết `tests/unit/test_backtest_engine.py`: dự báo tại một ngày trùng với `sa analyze` cùng ngày; kết quả không đổi theo số tiến trình; một mã lỗi thì các mã khác vẫn xong và lần chạy là `partial`
+- [X] T259 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_windows.py tests/unit/test_holdout.py tests/unit/test_training.py tests/unit/test_baselines.py tests/unit/test_backtest_engine.py`
+- [X] T260 [P] [US4] Viết `src/stock_analysis/backtest/windows.py`: `EvaluationWindow` và hàm tính các cửa sổ cùng trạng thái của chúng từ cấu hình và `holdout_usage`; hàm chọn cửa sổ theo `--from`, `--to`. Ràng buộc: `data-model.md` `Cửa sổ kiểm tra.window_id`, `Cửa sổ kiểm tra.start`, `Cửa sổ kiểm tra.end`, `Cửa sổ kiểm tra.actual_sessions`, `Cửa sổ kiểm tra.status`
+- [X] T261 [P] [US4] Viết `src/stock_analysis/backtest/training.py`: chọn mốc học và nhãn được phép dùng
+- [X] T262 [US4] Viết `src/stock_analysis/backtest/holdout.py`: cắt dữ liệu và mở một cửa sổ khóa. Ràng buộc: `data-model.md` `holdout_usage.window_id`, `holdout_usage.opened_at`
+- [X] T263 [US4] Viết `src/stock_analysis/backtest/baselines.py`, phần 1: `majority`, `buy_hold`, `climatology`
+- [X] T264 [US4] Bổ sung `src/stock_analysis/backtest/baselines.py`, phần 2: `persistence` và `random` (trung bình `random_baseline_draws` lượt)
+- [X] T265 [US4] Viết `src/stock_analysis/backtest/engine.py`, phần 1: chạy một mã qua các cửa sổ bằng `core/forecasting.py`, ghép nhãn và baseline; chuỗi giá để tính nhãn do `core/adjustment/series.py` điều chỉnh đến ngày cắt, không đọc bảng `adjusted_bars`
+- [X] T266 [US4] Bổ sung `src/stock_analysis/backtest/engine.py`, phần 2: chạy song song theo mã, sắp theo `(symbol, horizon, as_of_date)`, gom lỗi từng mã
 
 ### 6C. Chỉ số và kết luận
 
-- [ ] T267 [P] [US4] Viết `tests/unit/test_metrics_classification.py`: độ chính xác ba lớp, độ chính xác cân bằng, precision, recall, F1, bảng nhầm lẫn, so với tính tay
-- [ ] T268 [P] [US4] Viết `tests/unit/test_metrics_directional.py`: tỷ lệ nền theo ví dụ F7.02 cho 23,8%; giá tăng chưa vượt ngưỡng là sai; không có dự báo có hướng thì “không tính được”
-- [ ] T269 [P] [US4] Viết `tests/unit/test_metrics_probability.py`: Brier, log-loss, ECE, dữ liệu biểu đồ độ tin cậy, tỷ lệ đúng theo mức tin cậy, so với tính tay; chia nhóm theo điểm của lớp cao nhất, nên dự báo “không chắc chắn” có điểm 0,51 nằm ở nhóm 0,5–0,6; lớp đúng có điểm 0 thì log-loss vẫn hữu hạn (R15)
-- [ ] T270 [P] [US4] Viết `tests/unit/test_bootstrap.py`: khối dài 4N lấy chung cho mọi mã; lặp lại được theo seed; số mẫu hiệu dụng đúng công thức R9; chuỗi phụ thuộc mạnh cho khoảng rộng hơn chuỗi độc lập
-- [ ] T271 [P] [US4] Viết `tests/unit/test_verdict.py`: ba loại kết luận với khoảng tin cậy cho trước; một chỉ số tốt còn chỉ số kia chưa rõ thì chưa đủ dữ liệu; kết luận chung và `next_step` theo h5; thiếu mã hoặc thiếu một cửa sổ trước `locked_from` thì `next_step` để trống kèm lý do
-- [ ] T272 [P] [US4] Viết `tests/unit/test_evaluate.py`: kết quả đúng khung `metrics.json`, có theo cửa sổ, theo năm, theo mã, gộp, nhóm chắc chắn và không chắc chắn, số cửa sổ tốt hơn; độ chính xác ba lớp và Brier có khoảng tin cậy theo từng mã và gộp; `label_distribution` theo mã và năm của từng khung khớp với ví dụ đếm tay, tổng bằng số nhãn đã chấm
-- [ ] T273 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_metrics_classification.py tests/unit/test_metrics_directional.py tests/unit/test_metrics_probability.py tests/unit/test_bootstrap.py tests/unit/test_verdict.py tests/unit/test_evaluate.py`
-- [ ] T274 [P] [US4] Viết `src/stock_analysis/backtest/metrics_classification.py`: các chỉ số phân lớp
-- [ ] T275 [P] [US4] Viết `src/stock_analysis/backtest/metrics_directional.py`: tỷ lệ đúng hướng, độ phủ, tỷ lệ nền
-- [ ] T276 [P] [US4] Viết `src/stock_analysis/backtest/metrics_probability.py`: Brier, log-loss (chặn điểm theo R15), ECE, biểu đồ độ tin cậy, nhóm theo mức tin cậy; dùng điểm của lớp cao nhất, không dùng `forecasts.confidence` đã bị chặn trên
-- [ ] T277 [P] [US4] Viết `src/stock_analysis/backtest/bootstrap.py`: block bootstrap theo ngày chung và số mẫu hiệu dụng
-- [ ] T278 [P] [US4] Viết `src/stock_analysis/backtest/verdict.py`: kết luận và bước tiếp theo theo `contracts/backtest-report.md`
-- [ ] T279 [US4] Viết `src/stock_analysis/backtest/evaluate.py`: ghép các chỉ số thành khung `metrics.json`, gồm kết quả theo năm và khoảng tin cậy theo mã, kèm phân phối nhãn theo mã, khung và năm (F6.01 bước 5)
+- [X] T267 [P] [US4] Viết `tests/unit/test_metrics_classification.py`: độ chính xác ba lớp, độ chính xác cân bằng, precision, recall, F1, bảng nhầm lẫn, so với tính tay
+- [X] T268 [P] [US4] Viết `tests/unit/test_metrics_directional.py`: tỷ lệ nền theo ví dụ F7.02 cho 23,8%; giá tăng chưa vượt ngưỡng là sai; không có dự báo có hướng thì “không tính được”
+- [X] T269 [P] [US4] Viết `tests/unit/test_metrics_probability.py`: Brier, log-loss, ECE, dữ liệu biểu đồ độ tin cậy, tỷ lệ đúng theo mức tin cậy, so với tính tay; chia nhóm theo điểm của lớp cao nhất, nên dự báo “không chắc chắn” có điểm 0,51 nằm ở nhóm 0,5–0,6; lớp đúng có điểm 0 thì log-loss vẫn hữu hạn (R15)
+- [X] T270 [P] [US4] Viết `tests/unit/test_bootstrap.py`: khối dài 4N lấy chung cho mọi mã; lặp lại được theo seed; số mẫu hiệu dụng đúng công thức R9; chuỗi phụ thuộc mạnh cho khoảng rộng hơn chuỗi độc lập
+- [X] T271 [P] [US4] Viết `tests/unit/test_verdict.py`: ba loại kết luận với khoảng tin cậy cho trước; một chỉ số tốt còn chỉ số kia chưa rõ thì chưa đủ dữ liệu; kết luận chung và `next_step` theo h5; thiếu mã hoặc thiếu một cửa sổ trước `locked_from` thì `next_step` để trống kèm lý do
+- [X] T272 [P] [US4] Viết `tests/unit/test_evaluate.py`: kết quả đúng khung `metrics.json`, có theo cửa sổ, theo năm, theo mã, gộp, nhóm chắc chắn và không chắc chắn, số cửa sổ tốt hơn; độ chính xác ba lớp và Brier có khoảng tin cậy theo từng mã và gộp; `label_distribution` theo mã và năm của từng khung khớp với ví dụ đếm tay, tổng bằng số nhãn đã chấm
+- [X] T273 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_metrics_classification.py tests/unit/test_metrics_directional.py tests/unit/test_metrics_probability.py tests/unit/test_bootstrap.py tests/unit/test_verdict.py tests/unit/test_evaluate.py`
+- [X] T274 [P] [US4] Viết `src/stock_analysis/backtest/metrics_classification.py`: các chỉ số phân lớp
+- [X] T275 [P] [US4] Viết `src/stock_analysis/backtest/metrics_directional.py`: tỷ lệ đúng hướng, độ phủ, tỷ lệ nền
+- [X] T276 [P] [US4] Viết `src/stock_analysis/backtest/metrics_probability.py`: Brier, log-loss (chặn điểm theo R15), ECE, biểu đồ độ tin cậy, nhóm theo mức tin cậy; dùng điểm của lớp cao nhất, không dùng `forecasts.confidence` đã bị chặn trên
+- [X] T277 [P] [US4] Viết `src/stock_analysis/backtest/bootstrap.py`: block bootstrap theo ngày chung và số mẫu hiệu dụng
+- [X] T278 [P] [US4] Viết `src/stock_analysis/backtest/verdict.py`: kết luận và bước tiếp theo theo `contracts/backtest-report.md`
+- [X] T279 [US4] Viết `src/stock_analysis/backtest/evaluate.py`: ghép các chỉ số thành khung `metrics.json`, gồm kết quả theo năm và khoảng tin cậy theo mã, kèm phân phối nhãn theo mã, khung và năm (F6.01 bước 5)
 
 ### 6D. Báo cáo và lệnh
 
-- [ ] T280 [P] [US4] Viết `tests/unit/test_backtest_warnings.py`: khối cảnh báo có đủ chín ý trong `contracts/backtest-report.md` và không tắt được bằng cấu hình
-- [ ] T281 [P] [US4] Viết `tests/unit/test_backtest_report.py`: thiếu bất kỳ mục nào trong chín mục bắt buộc là thất bại; tỷ lệ đúng hướng luôn kèm độ phủ và tỷ lệ nền; hình là file đi kèm, xem được khi không có mạng; mục chạy lại có `data_hash` và `raw_files_until`; lệnh chạy lại có `--from`, `--to` và không bao giờ có `--open-holdout`, kể cả khi lần gốc đã mở cửa sổ khóa
-- [ ] T282 [P] [US4] Viết `tests/contract/test_artifact_store.py`: ghi và đọc lại Parquet, JSON; `result_hash` không đổi khi chỉ khác `run_id`, thời điểm, đường dẫn, thí nghiệm, `n_variants`, `n_variants_total`, `next_step_reason`, `warnings` hoặc trạng thái cửa sổ; đổi một dự báo hoặc một chỉ số thì đổi
-- [ ] T283 [P] [US4] Viết `tests/integration/test_backtest_usecase.py` trên dữ liệu giả: hai lần chạy cùng `result_hash`, kể cả khi giữa hai lần có chạy một biến thể khác; chạy đúng lệnh chạy lại của một báo cáo đã mở holdout cho cùng `result_hash` và không mở thêm cửa sổ nào; chưa nhập sự kiện nào vẫn chạy xong và báo cáo nêu số sự kiện chưa xác minh; mã chưa qua `quality` và `adjust` sau lần nạp gần nhất bị bỏ qua kèm lý do; không mở holdout thì chỉ dùng cửa sổ không khóa; không gắn thí nghiệm thì ghi vào `exploration`; mở holdout mỗi lần một cửa sổ, và kết quả chỉ gồm cửa sổ vừa mở; sau khi mở, chạy lại thí nghiệm không có `--from`, `--to` vẫn đúng các cửa sổ trong `data_region`; thêm một sự kiện sau ngày cắt thì `result_hash` không đổi; ngắt giữa chừng thì cửa sổ vẫn tính là đã mở; sửa một giá trong khoảng kiểm tra thì `data_hash` đổi; một mã bị bỏ qua thì lần chạy là `partial`, `next_step` để trống và có cảnh báo nêu mã
-- [ ] T284 [P] [US4] Viết `tests/integration/test_cli_backtest.py`: chưa đăng ký ngưỡng trả mã 2; `--open-holdout` với `exploration` bị từ chối và hỏi xác nhận khi không có `--yes`; `sa report` in lại báo cáo; đổi `p_min` sau khi đăng ký thì thí nghiệm có tên trả mã 2, còn `exploration` vẫn chạy và báo cáo nêu khóa khác; `--from`, `--to` sai biên, chạm cửa sổ khóa hoặc đi cùng `--open-holdout` trả mã 2; khoảng nằm ngoài `data_region` của thí nghiệm có tên trả mã 2
-- [ ] T285 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_backtest_warnings.py tests/unit/test_backtest_report.py tests/contract/test_artifact_store.py tests/integration/test_backtest_usecase.py tests/integration/test_cli_backtest.py`
-- [ ] T286 [P] [US4] Viết `src/stock_analysis/reporting/backtest_warnings.py`: khối cảnh báo bắt buộc
-- [ ] T287 [P] [US4] Viết `src/stock_analysis/reporting/figures.py`: biểu đồ độ tin cậy, kết quả theo cửa sổ và theo năm dạng PNG
-- [ ] T288 [P] [US4] Tạo `src/stock_analysis/reporting/templates/backtest_report.md.j2`: đủ chín mục bắt buộc, viết dễ hiểu cho người đọc lần đầu
-- [ ] T289 [US4] Bổ sung `src/stock_analysis/core/ports.py`: `ArtifactStore`
-- [ ] T290 [P] [US4] Viết `src/stock_analysis/reporting/backtest_report.py`: ghép dữ liệu vào mẫu, gồm phần dữ liệu thiếu (VN30) và thông tin chạy lại; tạo lệnh chạy lại theo `contracts/backtest-report.md`
-- [ ] T291 [P] [US4] Viết `src/stock_analysis/adapters/storage/artifacts.py`: ghi `forecasts.parquet`, `metrics.json`, `config.yaml`, báo cáo và tính `result_hash` từ đúng các phần liệt kê trong `contracts/backtest-report.md`. Ràng buộc: `data-model.md` `backtest_runs.result_hash`, `backtest_runs.artifacts_path`
-- [ ] T292 [US4] Viết `src/stock_analysis/pipeline/backtest.py`: so ngưỡng và chọn cửa sổ theo `data_region` như `contracts/cli.md`, xét điều kiện từng mã bằng `core/quality/eligibility.py`, xử lý holdout, gọi engine, chỉ số, báo cáo, lưu lần chạy và khóa thí nghiệm. Ràng buộc: `data-model.md` `backtest_runs.status`, `backtest_runs.windows`, `backtest_runs.metrics`, `experiments.status`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
-- [ ] T293 [US4] Ghép kho kết quả vào `src/stock_analysis/cli/composition.py`
-- [ ] T294 [P] [US4] Viết `src/stock_analysis/cli/commands/backtest.py`: `sa backtest`
-- [ ] T295 [P] [US4] Viết `src/stock_analysis/cli/commands/report.py`: `sa report`
-- [ ] T326 [US4] Viết `tests/unit/test_benchmark_script.py`: nạp `scripts/benchmark_backtest.py` theo đường dẫn file, dùng backtest giả; cộng bộ nhớ của mọi tiến trình; so đúng với mốc 15 phút và 4 GB; vượt một trong hai mốc thì trả mã khác 0; chỉ dùng thí nghiệm `exploration` và không bao giờ mở cửa sổ khóa
-- [ ] T327 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_benchmark_script.py`
-- [ ] T296 [US4] Viết `scripts/benchmark_backtest.py`: đo thời gian và bộ nhớ lớn nhất (cộng mọi tiến trình) của backtest mặc định, gắn vào thí nghiệm `exploration`. Dữ liệu từ 2015 đến hết 2024 là đúng 10 năm và không chạm cửa sổ khóa. Nhận số tiến trình, in kết quả so với mốc 15 phút và 4 GB
+- [X] T280 [P] [US4] Viết `tests/unit/test_backtest_warnings.py`: khối cảnh báo có đủ chín ý trong `contracts/backtest-report.md` và không tắt được bằng cấu hình
+- [X] T281 [P] [US4] Viết `tests/unit/test_backtest_report.py`: thiếu bất kỳ mục nào trong chín mục bắt buộc là thất bại; tỷ lệ đúng hướng luôn kèm độ phủ và tỷ lệ nền; hình là file đi kèm, xem được khi không có mạng; mục chạy lại có `data_hash` và `raw_files_until`; lệnh chạy lại có `--from`, `--to` và không bao giờ có `--open-holdout`, kể cả khi lần gốc đã mở cửa sổ khóa
+- [X] T282 [P] [US4] Viết `tests/contract/test_artifact_store.py`: ghi và đọc lại Parquet, JSON; `result_hash` không đổi khi chỉ khác `run_id`, thời điểm, đường dẫn, thí nghiệm, `n_variants`, `n_variants_total`, `next_step_reason`, `warnings` hoặc trạng thái cửa sổ; đổi một dự báo hoặc một chỉ số thì đổi
+- [X] T283 [P] [US4] Viết `tests/integration/test_backtest_usecase.py` trên dữ liệu giả: hai lần chạy cùng `result_hash`, kể cả khi giữa hai lần có chạy một biến thể khác; chạy đúng lệnh chạy lại của một báo cáo đã mở holdout cho cùng `result_hash` và không mở thêm cửa sổ nào; chưa nhập sự kiện nào vẫn chạy xong và báo cáo nêu số sự kiện chưa xác minh; mã chưa qua `quality` và `adjust` sau lần nạp gần nhất bị bỏ qua kèm lý do; không mở holdout thì chỉ dùng cửa sổ không khóa; không gắn thí nghiệm thì ghi vào `exploration`; mở holdout mỗi lần một cửa sổ, và kết quả chỉ gồm cửa sổ vừa mở; sau khi mở, chạy lại thí nghiệm không có `--from`, `--to` vẫn đúng các cửa sổ trong `data_region`; thêm một sự kiện sau ngày cắt thì `result_hash` không đổi; ngắt giữa chừng thì cửa sổ vẫn tính là đã mở; sửa một giá trong khoảng kiểm tra thì `data_hash` đổi; một mã bị bỏ qua thì lần chạy là `partial`, `next_step` để trống và có cảnh báo nêu mã
+- [X] T284 [P] [US4] Viết `tests/integration/test_cli_backtest.py`: chưa đăng ký ngưỡng trả mã 2; `--open-holdout` với `exploration` bị từ chối và hỏi xác nhận khi không có `--yes`; `sa report` in lại báo cáo; đổi `p_min` sau khi đăng ký thì thí nghiệm có tên trả mã 2, còn `exploration` vẫn chạy và báo cáo nêu khóa khác; `--from`, `--to` sai biên, chạm cửa sổ khóa hoặc đi cùng `--open-holdout` trả mã 2; khoảng nằm ngoài `data_region` của thí nghiệm có tên trả mã 2
+- [X] T285 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_backtest_warnings.py tests/unit/test_backtest_report.py tests/contract/test_artifact_store.py tests/integration/test_backtest_usecase.py tests/integration/test_cli_backtest.py`
+- [X] T286 [P] [US4] Viết `src/stock_analysis/reporting/backtest_warnings.py`: khối cảnh báo bắt buộc
+- [X] T287 [P] [US4] Viết `src/stock_analysis/reporting/figures.py`: biểu đồ độ tin cậy, kết quả theo cửa sổ và theo năm dạng PNG
+- [X] T288 [P] [US4] Tạo `src/stock_analysis/reporting/templates/backtest_report.md.j2`: đủ chín mục bắt buộc, viết dễ hiểu cho người đọc lần đầu
+- [X] T289 [US4] Bổ sung `src/stock_analysis/core/ports.py`: `ArtifactStore`
+- [X] T290 [P] [US4] Viết `src/stock_analysis/reporting/backtest_report.py`: ghép dữ liệu vào mẫu, gồm phần dữ liệu thiếu (VN30) và thông tin chạy lại; tạo lệnh chạy lại theo `contracts/backtest-report.md`
+- [X] T291 [P] [US4] Viết `src/stock_analysis/adapters/storage/artifacts.py`: ghi `forecasts.parquet`, `metrics.json`, `config.yaml`, báo cáo và tính `result_hash` từ đúng các phần liệt kê trong `contracts/backtest-report.md`. Ràng buộc: `data-model.md` `backtest_runs.result_hash`, `backtest_runs.artifacts_path`
+- [X] T292 [US4] Viết `src/stock_analysis/pipeline/backtest.py`: so ngưỡng và chọn cửa sổ theo `data_region` như `contracts/cli.md`, xét điều kiện từng mã bằng `core/quality/eligibility.py`, xử lý holdout, gọi engine, chỉ số, báo cáo, lưu lần chạy và khóa thí nghiệm. Ràng buộc: `data-model.md` `backtest_runs.status`, `backtest_runs.windows`, `backtest_runs.metrics`, `experiments.status`, `backtest_runs.data_hash`, `backtest_runs.raw_files_until`
+- [X] T293 [US4] Ghép kho kết quả vào `src/stock_analysis/cli/composition.py`
+- [X] T294 [P] [US4] Viết `src/stock_analysis/cli/commands/backtest.py`: `sa backtest`
+- [X] T295 [P] [US4] Viết `src/stock_analysis/cli/commands/report.py`: `sa report`
+- [X] T326 [US4] Viết `tests/unit/test_benchmark_script.py`: nạp `scripts/benchmark_backtest.py` theo đường dẫn file, dùng backtest giả; cộng bộ nhớ của mọi tiến trình; so đúng với mốc 15 phút và 4 GB; vượt một trong hai mốc thì trả mã khác 0; chỉ dùng thí nghiệm `exploration` và không bao giờ mở cửa sổ khóa
+- [X] T327 [US4] Xác nhận test thất bại: `uv run pytest tests/unit/test_benchmark_script.py`
+- [X] T296 [US4] Viết `scripts/benchmark_backtest.py`: đo thời gian và bộ nhớ lớn nhất (cộng mọi tiến trình) của backtest mặc định, gắn vào thí nghiệm `exploration`. Dữ liệu từ 2015 đến hết 2024 là đúng 10 năm và không chạm cửa sổ khóa. Nhận số tiến trình, in kết quả so với mốc 15 phút và 4 GB
 
 **Điểm kiểm tra**: chạy bước 4 của `quickstart.md`. Báo cáo có 16 cửa sổ và ghi 4 cửa sổ khóa chưa mở. Cả ba loại kết luận đều hợp lệ.
 

@@ -1,0 +1,218 @@
+"""Phân tích một ngày trên pipeline thật: bỏ qua, cô lập lỗi, phiên bản và lưu."""
+
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from stock_analysis.analyzers.momentum import MomentumAnalyzer
+from stock_analysis.core import run_context
+from stock_analysis.core.errors import ConfigError
+from stock_analysis.core.fingerprint import data_fingerprint
+from stock_analysis.core.models import CorporateAction
+from stock_analysis.pipeline.analyze import AnalyzeResult, SymbolAnalysis, run_analyze
+from tests.helpers.analysis_world import app_context, build_template, copy_world
+from tests.helpers.pipeline_world import SYMBOLS, World
+
+AS_OF = date(2024, 6, 28)
+
+
+@pytest.fixture(scope="module")
+def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_template(tmp_path_factory.mktemp("analyze"))
+
+
+@pytest.fixture
+def world(template: Path, tmp_path: Path) -> World:
+    return copy_world(template, tmp_path / "world")
+
+
+def analyze(
+    world: World, *, analyzers: Sequence[str] | None = None, **changes: Any
+) -> AnalyzeResult:
+    arguments: dict[str, Any] = {
+        "repository": world.repository,
+        "calendar": world.calendar,
+        "clock": world.clock,
+        "manual": world.sources().manual,
+        "as_of": AS_OF,
+    }
+    run_context.start_run()  # như một lệnh mới; không dùng lại run_id của test trước
+    setup = app_context(world).analysis_setup(analyzers)
+    return run_analyze(setup, **{**arguments, **changes})
+
+
+def by_symbol(result: AnalyzeResult) -> dict[str, SymbolAnalysis]:
+    return {item.symbol: item for item in result.symbols}
+
+
+def test_every_symbol_gets_both_horizons_with_full_provenance(world: World) -> None:
+    result = analyze(world)
+
+    assert result.status == "ok"
+    saved = world.repository.load_forecasts()
+    assert sorted((f.symbol, f.horizon) for f in saved) == sorted(
+        (symbol, horizon) for symbol in SYMBOLS for horizon in ("h5", "h20")
+    )
+    latest = max(f.fetched_at for f in world.repository.load_raw_files())
+    for forecast in saved:
+        assert forecast.run_id == result.run_id
+        assert forecast.data_cutoff == AS_OF
+        assert forecast.raw_files_until == latest
+        assert forecast.code_version
+        assert forecast.model_spec_version
+        assert len(forecast.signals_ref) == 3
+        assert len(forecast.contributions) == 3
+        assert not forecast.live_eligible  # đồng hồ giả ở tháng 12/2026
+        assert forecast.input_hash == data_fingerprint(
+            bars=world.repository.load_bars(forecast.symbol),
+            actions=world.repository.load_actions(forecast.symbol),
+            index_bars=world.repository.load_index_bars("VNINDEX"),
+            history_start=world.config.analysis.history_start,
+            as_of=AS_OF,
+        )
+    runs = world.repository.list_runs(run_id=result.run_id, step="analyze")
+    assert sorted((r.symbol, r.status, r.target_session) for r in runs) == [
+        (symbol, "ok", AS_OF) for symbol in SYMBOLS
+    ]
+
+
+def test_the_latest_session_is_the_default_day(world: World) -> None:
+    result = analyze(world, as_of=None)
+
+    assert result.as_of == date(2026, 12, 18)
+
+
+@pytest.mark.parametrize("day", [date(2024, 6, 29), date(2030, 1, 2)])
+def test_a_day_without_trading_is_refused(world: World, day: date) -> None:
+    with pytest.raises(ConfigError):
+        analyze(world, as_of=day)
+
+
+def test_an_unknown_horizon_is_refused(world: World) -> None:
+    with pytest.raises(ConfigError, match="h99"):
+        analyze(world, horizons=["h99"])
+
+
+def test_only_the_requested_horizons_are_saved(world: World) -> None:
+    analyze(world, horizons=["h20"])
+
+    assert {f.horizon for f in world.repository.load_forecasts()} == {"h20"}
+
+
+def test_short_history_and_suspension_are_skipped_with_a_reason(world: World) -> None:
+    symbols = list(world.config.universe.symbols)
+    symbols[0] = symbols[0].model_copy(update={"suspended_from": date(2024, 6, 1)})
+    universe = world.config.universe.model_copy(update={"symbols": tuple(symbols)})
+    quality = world.config.quality.model_copy(update={"min_history_sessions": 100_000})
+
+    configured = world.config
+    world.config = configured.model_copy(update={"universe": universe})
+    suspended = analyze(world)
+    world.config = configured.model_copy(update={"quality": quality})
+    short = analyze(world)
+
+    assert suspended.status == "partial"
+    assert by_symbol(suspended)["MBB"].status == "skipped"
+    assert "tạm ngừng" in by_symbol(suspended)["MBB"].skip_reasons[0]
+    assert short.status == "failed"
+    assert all("Chưa đủ lịch sử" in i.skip_reasons[0] for i in short.symbols)
+    [run] = world.repository.list_runs(run_id=short.run_id, step="analyze", symbol="SSI")
+    assert run.status == "skipped"
+    assert "Chưa đủ lịch sử" in (run.message or "")
+
+
+def test_a_new_configuration_adds_copies_and_keeps_the_old(world: World) -> None:
+    analyze(world)
+    old = world.repository.load_forecasts()
+    aggregator = world.config.aggregator.model_copy(update={"p_min": 0.5})
+    world.config = world.config.model_copy(update={"aggregator": aggregator})
+
+    analyze(world)
+
+    saved = world.repository.load_forecasts()
+    assert len(saved) == 2 * len(old)
+    assert saved[: len(old)] == old
+    assert {f.config_version for f in saved[len(old) :]} != {f.config_version for f in old}
+    assert {f.model_spec_version for f in saved[len(old) :]} != {f.model_spec_version for f in old}
+
+
+def test_choosing_analyzers_changes_the_model_version(world: World) -> None:
+    full = analyze(world)
+    only = analyze(world, analyzers=["trend"])
+
+    saved = world.repository.load_forecasts()
+    first = [f for f in saved if f.run_id == full.run_id]
+    second = [f for f in saved if f.run_id == only.run_id]
+    assert {f.model_spec_version for f in first} != {f.model_spec_version for f in second}
+    assert {len(f.contributions) for f in second} == {1}
+
+
+def test_an_unknown_analyzer_is_refused(world: World) -> None:
+    with pytest.raises(ConfigError, match="khong_co"):
+        analyze(world, analyzers=["khong_co"])
+
+
+def test_one_broken_symbol_does_not_stop_the_others(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    load = world.repository.load_actions
+
+    def broken(symbol: str) -> list[CorporateAction]:
+        if symbol == "STB":
+            raise RuntimeError("hỏng dữ liệu")
+        return load(symbol)
+
+    monkeypatch.setattr(world.repository, "load_actions", broken)
+
+    result = analyze(world)
+
+    assert result.status == "partial"
+    assert by_symbol(result)["STB"].error == "RuntimeError: hỏng dữ liệu"
+    assert len(world.repository.load_forecasts()) == 8
+    [run] = world.repository.list_runs(run_id=result.run_id, symbol="STB")
+    assert (run.step, run.status) == ("analyze", "failed")
+    assert "hỏng dữ liệu" in (run.message or "")
+    assert "không phân tích được mã" in caplog.text
+
+
+def test_an_analyzer_error_is_partial_and_named(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(self: object, ctx: object) -> None:
+        raise RuntimeError("lỗi giả")
+
+    monkeypatch.setattr(MomentumAnalyzer, "analyze", broken)
+
+    result = analyze(world)
+
+    assert result.status == "partial"
+    assert len(world.repository.load_forecasts()) == 10
+    assert "lỗi giả" in by_symbol(result)["MBB"].analyzer_errors["momentum"]
+
+
+def test_new_data_must_be_checked_first(world: World) -> None:
+    world.ingest()
+
+    result = analyze(world)
+
+    assert result.status == "failed"
+    reasons = " ".join(result.symbols[0].skip_reasons)
+    assert "sa quality" in reasons
+    assert "sa adjust" in reasons
+    assert world.repository.load_forecasts() == []
+
+
+def test_an_edited_event_file_must_be_checked_first(world: World) -> None:
+    world.actions_file.write_text(
+        "- symbol: MBB\n  ex_date: 2024-05-02\n  type: cash_dividend\n  amount: 500\n",
+        encoding="utf-8",
+    )
+
+    result = analyze(world)
+
+    assert result.status == "partial"
+    assert [i.symbol for i in result.symbols if i.status == "skipped"] == ["MBB"]
+    assert "sự kiện đã đổi" in by_symbol(result)["MBB"].skip_reasons[0]

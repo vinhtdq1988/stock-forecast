@@ -61,6 +61,26 @@ ACTION_FIELDS: dict[str, tuple[str, ...]] = {
 # Nguồn của sự kiện người dùng nhập; các nguồn khác là id của nguồn giá.
 MANUAL_SOURCE = "manual"
 MismatchKind = Literal["missing_day", "price_mismatch", "inferred"]
+# Hướng của một phương pháp: tăng, không có hướng, giảm.
+Direction = Literal[-1, 0, 1]
+ForecastLabel = Literal["UP", "SIDEWAYS", "DOWN"]
+ExperimentStatus = Literal["registered", "locked", "closed"]
+Decision = Literal["accepted", "rejected", "inconclusive"]
+BacktestStatus = Literal["ok", "partial", "failed"]
+# Thí nghiệm có sẵn cho backtest không gắn thí nghiệm nào.
+EXPLORATION = "exploration"
+# Quy tắc chuyển phase (`requirements.md` mục 11), được chụp lại khi đăng ký thí nghiệm.
+PHASE_RULE: dict[str, str] = {
+    "horizon": "h5",
+    "better": "phase_2_full",
+    "not_better": "revise_analyzers",
+    "inconclusive": "collect_live_forecasts",
+}
+# Sai số cho phép khi ba xác suất phải cộng thành 1.
+PROB_TOLERANCE = 1e-6
+_Score = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+_NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+_Price = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 # `strict` để chuỗi và đúng/sai không tự đổi thành số.
 _Positive = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)]
 
@@ -265,3 +285,213 @@ class AdjustmentMismatch(Model):
     source_factor: float | None = None
     affected_sessions: int = Field(ge=0)
     explanation: str | None = None
+
+
+def _require_total_of_one(values: tuple[float, ...]) -> None:
+    if abs(sum(values) - 1) > PROB_TOLERANCE:
+        raise ValueError(f"ba xác suất phải cộng thành 1, nhận {sum(values):.6f}")
+
+
+class Reason(Model):
+    """Một lý do của tín hiệu: mã, câu giải thích và các số đã dùng."""
+
+    code: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+class Probs(Model):
+    """Xác suất do chính phương pháp đưa ra, nếu có."""
+
+    up: _Score
+    side: _Score
+    down: _Score
+
+    @model_validator(mode="after")
+    def _total(self) -> Self:
+        _require_total_of_one((self.up, self.side, self.down))
+        return self
+
+
+class Signal(Model):
+    """Ý kiến của một phương pháp cho một mã, một ngày và một khung (F0.07 (c))."""
+
+    symbol: str = Field(min_length=1)
+    as_of_date: date
+    analyzer_id: str = Field(min_length=1)
+    analyzer_version: str = Field(min_length=1)
+    horizon: str = Field(min_length=1)
+    direction: Direction
+    strength: _Score
+    confidence: _Score
+    probs: Probs | None = None
+    rationale: tuple[Reason, ...] = ()
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    # Được cấp khi lưu.
+    signal_id: str | None = None
+
+    @model_validator(mode="after")
+    def _direction_needs_a_reason(self) -> Self:
+        if self.direction != 0 and not self.rationale:
+            raise ValueError("tín hiệu có hướng phải có lý do")
+        return self
+
+    @property
+    def is_empty(self) -> bool:
+        """Tín hiệu rỗng không ảnh hưởng kết quả tổng hợp."""
+        return self.strength == 0 or self.confidence == 0
+
+
+class DataRequirements(Model):
+    """Một phương pháp cần chỉ báo nào và ít nhất bao nhiêu phiên."""
+
+    indicators: tuple[str, ...] = ()
+    min_sessions: int = Field(default=1, ge=1)
+
+
+class KeyLevels(Model):
+    """Vùng hỗ trợ và kháng cự, mức gần giá nhất đứng trước."""
+
+    supports: tuple[_Price, ...] = ()
+    resistances: tuple[_Price, ...] = ()
+
+
+class Contribution(Model):
+    """Phần của một phương pháp trong điểm của lớp được chọn."""
+
+    analyzer_id: str = Field(min_length=1)
+    weight: _NonNegative
+    direction: Direction
+    effective_contribution: _NonNegative
+
+
+class Combination(Model):
+    """Kết quả của một cách tổng hợp: điểm ba lớp và trọng số hiệu dụng từng phương pháp."""
+
+    p_up: _Score
+    p_side: _Score
+    p_down: _Score
+    weights: dict[str, _NonNegative] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _total(self) -> Self:
+        _require_total_of_one((self.p_up, self.p_side, self.p_down))
+        return self
+
+
+class LabelRule(Model):
+    """Ngưỡng nhãn tại thời điểm dự báo (F6.01). `thr` trống khi chưa tính được."""
+
+    method: Literal["atr", "fixed"]
+    horizon_sessions: int = Field(ge=1)
+    thr: _NonNegative | None = None
+
+
+class Forecast(Model):
+    """Dự báo của một mã, một ngày và một khung (F0.07 (d)).
+
+    Phần tính toán điền các trường đầu; phần nguồn gốc (lần chạy, phiên bản, dấu vân tay dữ
+    liệu) do `pipeline/analyze.py` điền trước khi lưu. `p_up`, `p_side`, `p_down` là “điểm tin
+    cậy”, chưa phải xác suất đã hiệu chỉnh.
+    """
+
+    symbol: str = Field(min_length=1)
+    as_of_date: date
+    horizon: str = Field(min_length=1)
+    p_up: _Score
+    p_side: _Score
+    p_down: _Score
+    label: ForecastLabel
+    uncertain: bool
+    confidence: _Score
+    agreement: _Score
+    key_levels: KeyLevels = KeyLevels()
+    contributions: tuple[Contribution, ...] = ()
+    aggregator_id: str = Field(min_length=1)
+    label_rule: LabelRule
+    ref_close: _Price
+    data_cutoff: date
+    # Phase 1 chưa hiệu chỉnh xác suất, chưa có challenger và chưa có chế độ an toàn.
+    calibrated: Literal[False] = False
+    safe_mode: Literal[False] = False
+    role: Literal["champion"] = "champion"
+    learned_state_version: None = None
+
+    forecast_id: str | None = None
+    run_id: str | None = None
+    signals_ref: tuple[str, ...] = ()
+    model_spec_version: str | None = None
+    config_version: str | None = None
+    code_version: str | None = None
+    code_dirty: bool = False
+    input_hash: str | None = None
+    raw_files_until: AwareDatetime | None = None
+    created_at: AwareDatetime | None = None
+    live_eligible: bool = False
+
+    @model_validator(mode="after")
+    def _total(self) -> Self:
+        _require_total_of_one((self.p_up, self.p_side, self.p_down))
+        return self
+
+
+class Experiment(Model):
+    """Một thí nghiệm trong sổ (`experiments`).
+
+    `data_region` là các `window_id` không khóa; `exploration` để trống, nghĩa là mọi cửa sổ
+    không khóa tại lúc chạy. `registered_thresholds` không sửa được sau khi đăng ký.
+    """
+
+    experiment_id: str = Field(min_length=1)
+    registered_at: AwareDatetime
+    hypothesis: str = Field(min_length=1)
+    spec_diff: str = ""
+    success_criteria: str = Field(min_length=1)
+    data_region: tuple[str, ...] = ()
+    registered_thresholds: dict[str, Any] | None = None
+    status: ExperimentStatus = "registered"
+    result: str | None = None
+    decision: Decision | None = None
+
+    @model_validator(mode="after")
+    def _decision_only_when_closed(self) -> Self:
+        if (self.decision is None) == (self.status == "closed"):
+            raise ValueError("thí nghiệm đã đóng phải có quyết định, và chỉ khi đó")
+        return self
+
+
+class BacktestRun(Model):
+    """Một lần backtest (`backtest_runs`). Lần `failed` không có `result_hash`."""
+
+    run_id: str
+    experiment_id: str = Field(min_length=1)
+    config_version: str = Field(min_length=1)
+    model_spec_version: str = Field(min_length=1)
+    code_version: str = Field(min_length=1)
+    seed: int
+    data_hash: str = Field(min_length=1)
+    raw_files_until: AwareDatetime
+    period: str = Field(min_length=1)
+    windows: tuple[str, ...]
+    status: BacktestStatus
+    result_hash: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    artifacts_path: str | None = None
+    created_at: AwareDatetime
+
+    @field_validator("run_id")
+    @classmethod
+    def _is_uuid(cls, value: str) -> str:
+        uuid.UUID(value)
+        return value
+
+
+class HoldoutUsage(Model):
+    """Một lần mở cửa sổ khóa (`holdout_usage`). `usage_id` do kho dữ liệu cấp."""
+
+    usage_id: int | None = None
+    window_id: str = Field(min_length=1)
+    experiment_id: str = Field(min_length=1)
+    run_id: str = Field(min_length=1)
+    config_version: str = Field(min_length=1)
+    opened_at: AwareDatetime

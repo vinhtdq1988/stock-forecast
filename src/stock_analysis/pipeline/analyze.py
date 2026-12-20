@@ -1,0 +1,309 @@
+"""Phân tích một ngày cho các mã và lưu tín hiệu, dự báo (F5.01, F6.02, F2.03).
+
+Mỗi mã được xét điều kiện, phân tích và lưu riêng: lỗi của một mã không làm hỏng mã khác. Dữ
+liệu mới nạp mà chưa qua `quality` và `adjust`, hoặc sự kiện vừa sửa, thì mã bị bỏ qua kèm lệnh
+cần chạy.
+"""
+
+import logging
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Literal
+
+import pandas as pd
+
+from stock_analysis.config.schema import AppConfig
+from stock_analysis.core import run_context
+from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.errors import ConfigError, StockAnalysisError
+from stock_analysis.core.fingerprint import data_fingerprint
+from stock_analysis.core.forecasting import DayResult, ForecastModel, forecast_days
+from stock_analysis.core.live import is_live_eligible
+from stock_analysis.core.models import (
+    ConfigVersion,
+    Forecast,
+    Instrument,
+    RunRecord,
+    RunStatus,
+    Signal,
+    Trigger,
+)
+from stock_analysis.core.ports import AnalysisRepository, Clock, CorporateActionSource
+from stock_analysis.core.quality.eligibility import StepRun, skip_reasons
+from stock_analysis.pipeline.actions import current_actions_hashes
+from stock_analysis.pipeline.ingest import latest_session, selected_symbols
+
+logger = logging.getLogger(__name__)
+
+StepStatus = Literal["ok", "partial", "failed"]
+# Bước nạp dữ liệu: dữ liệu sau lần chạy gần nhất của chúng là dữ liệu chưa kiểm tra.
+_LOADING_STEPS = ("ingest", "reprocess")
+
+
+@dataclass(frozen=True)
+class AnalysisSetup:
+    """Mô hình và phiên bản đã ghép sẵn, do `cli/composition.py` dựng."""
+
+    model: ForecastModel
+    # Cấu hình đang dùng; với `--analyzers` là bản đã tắt các phương pháp khác.
+    config: AppConfig
+    version: ConfigVersion
+    code_commit: str
+    code_dirty: bool
+    index_code: str
+
+
+@dataclass
+class SymbolAnalysis:
+    symbol: str
+    status: RunStatus = "ok"
+    skip_reasons: tuple[str, ...] = ()
+    analyzer_skips: dict[str, str] = field(default_factory=dict)
+    analyzer_errors: dict[str, str] = field(default_factory=dict)
+    signals: list[Signal] = field(default_factory=list)
+    forecasts: list[Forecast] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass
+class AnalyzeResult:
+    run_id: str
+    as_of: date
+    symbols: list[SymbolAnalysis]
+
+    @property
+    def status(self) -> StepStatus:
+        """`failed` khi không mã nào có dự báo; `partial` khi có mã bỏ qua hoặc lỗi."""
+        if not any(item.forecasts for item in self.symbols):
+            return "failed"
+        return "ok" if all(item.status == "ok" for item in self.symbols) else "partial"
+
+
+def _target_day(
+    as_of: date | None, *, clock: Clock, calendar: TradingCalendar, config: AppConfig
+) -> date:
+    latest = latest_session(clock, calendar, config)
+    if as_of is None:
+        return latest
+    if not calendar.is_trading_day(as_of):
+        raise ConfigError(f"Ngày {as_of} không phải ngày giao dịch")
+    if as_of > latest:
+        raise ConfigError(f"Ngày {as_of} chưa có dữ liệu cuối ngày; phiên gần nhất là {latest}")
+    return as_of
+
+
+def _model_for(model: ForecastModel, horizons: Sequence[str] | None) -> ForecastModel:
+    if horizons is None:
+        return model
+    unknown = sorted(set(horizons) - set(model.labels.horizons))
+    if unknown:
+        valid = ", ".join(model.labels.horizons)
+        raise ConfigError(f"Không có khung {', '.join(unknown)}. Các khung hợp lệ: {valid}")
+    chosen = {name: count for name, count in model.labels.horizons.items() if name in horizons}
+    return ForecastModel(
+        analyzers=model.analyzers,
+        weights=model.weights,
+        aggregator=model.aggregator,
+        settings=model.settings,
+        labels=model.labels.model_copy(update={"horizons": chosen}),
+        indicators=model.indicators,
+    )
+
+
+@dataclass(frozen=True)
+class _Analysis:
+    """Những thứ dùng chung cho mọi mã của một lần chạy."""
+
+    setup: AnalysisSetup
+    model: ForecastModel
+    repository: AnalysisRepository
+    clock: Clock
+    calendar: TradingCalendar
+    run_id: str
+    as_of: date
+    actions_hashes: dict[str, str]
+    index_bars: pd.DataFrame
+    raw_files_until: pd.Timestamp
+
+    def eligibility(self, instrument: Instrument, bars: pd.DataFrame) -> tuple[str, ...]:
+        repository, symbol = self.repository, instrument.symbol
+        loads = [
+            run.finished_at
+            for step in _LOADING_STEPS
+            for run in repository.list_runs(step=step, symbol=symbol, status="ok")
+            if run.finished_at is not None
+        ]
+        checks = []
+        for step in ("quality", "adjust"):
+            runs = repository.list_runs(step=step, symbol=symbol, status="ok")
+            checks.append(StepRun(runs[-1].started_at, runs[-1].actions_hash) if runs else None)
+        config = self.setup.config
+        return skip_reasons(
+            instrument=instrument,
+            price_dates=list(bars["date"].dt.date),
+            as_of=self.as_of,
+            min_history_sessions=config.quality.min_history_sessions,
+            history_start=config.analysis.history_start,
+            last_ingest=max(loads, default=None),
+            last_quality=checks[0],
+            last_adjust=checks[1],
+            actions_hash=self.actions_hashes[symbol],
+        )
+
+    def analyze(self, item: SymbolAnalysis, instrument: Instrument) -> None:
+        repository, config = self.repository, self.setup.config
+        symbol = instrument.symbol
+        bars = repository.load_bars(symbol)
+        item.skip_reasons = self.eligibility(instrument, bars)
+        if item.skip_reasons:
+            item.status = "skipped"
+            return
+        actions = repository.load_actions(symbol)
+        [day] = forecast_days(
+            self.model,
+            instrument=instrument,
+            bars=bars,
+            actions=actions,
+            index_bars=self.index_bars,
+            days=[self.as_of],
+            min_history_sessions=config.quality.min_history_sessions,
+            history_start=config.analysis.history_start,
+        )
+        item.analyzer_skips, item.analyzer_errors = day.skipped_analyzers, day.analyzer_errors
+        input_hash = data_fingerprint(
+            bars=bars,
+            actions=actions,
+            index_bars=self.index_bars,
+            history_start=config.analysis.history_start,
+            as_of=self.as_of,
+        )
+        item.signals, item.forecasts = self._with_provenance(day, input_hash)
+        repository.save_forecasts(self.run_id, item.signals, item.forecasts)
+        if item.analyzer_errors:
+            item.status = "failed"
+
+    def _with_provenance(
+        self, day: DayResult, input_hash: str
+    ) -> tuple[list[Signal], list[Forecast]]:
+        """Cấp mã cho tín hiệu và dự báo, gắn phiên bản, dấu vân tay và dự báo thật."""
+        setup, market = self.setup, self.setup.config.market_rules
+        signals = [
+            signal.model_copy(update={"signal_id": str(uuid.uuid4())}) for signal in day.signals
+        ]
+        created_at = self.clock.now()
+        forecasts = []
+        for forecast in day.forecasts:
+            references = tuple(
+                signal.signal_id or "" for signal in signals if signal.horizon == forecast.horizon
+            )
+            live = is_live_eligible(
+                as_of=forecast.as_of_date,
+                created_at=created_at,
+                data_cutoff=forecast.data_cutoff,
+                calendar=self.calendar,
+                open_time=market.open_time,
+                timezone=market.timezone,
+            )
+            forecasts.append(
+                forecast.model_copy(
+                    update={
+                        "forecast_id": str(uuid.uuid4()),
+                        "run_id": self.run_id,
+                        "signals_ref": references,
+                        "model_spec_version": setup.version.model_spec_version,
+                        "config_version": setup.version.config_version,
+                        "code_version": setup.code_commit,
+                        "code_dirty": setup.code_dirty,
+                        "input_hash": input_hash,
+                        "raw_files_until": self.raw_files_until.to_pydatetime(),
+                        "created_at": created_at,
+                        "live_eligible": live,
+                    }
+                )
+            )
+        return signals, forecasts
+
+
+def _message(item: SymbolAnalysis) -> str | None:
+    if item.error is not None:
+        return item.error
+    if item.skip_reasons:
+        return "; ".join(item.skip_reasons)
+    if item.analyzer_errors:
+        return "; ".join(
+            f"phương pháp {name} lỗi: {text}" for name, text in item.analyzer_errors.items()
+        )
+    return None
+
+
+def run_analyze(
+    setup: AnalysisSetup,
+    *,
+    repository: AnalysisRepository,
+    calendar: TradingCalendar,
+    clock: Clock,
+    manual: CorporateActionSource,
+    symbols: Sequence[str] | None = None,
+    as_of: date | None = None,
+    horizons: Sequence[str] | None = None,
+    trigger: Trigger = "manual",
+) -> AnalyzeResult:
+    """Phân tích `as_of` (mặc định: phiên gần nhất) cho các mã và lưu kết quả.
+
+    Ngày không phải ngày giao dịch, ngày chưa có dữ liệu cuối ngày hoặc khung không có trong
+    cấu hình là `ConfigError`.
+    """
+    config = setup.config
+    selected = selected_symbols(config, symbols)
+    target = _target_day(as_of, clock=clock, calendar=calendar, config=config)
+    model = _model_for(setup.model, horizons)
+    started_at = clock.now()
+    run_id = run_context.current().run_id or str(uuid.uuid4())
+
+    raw_files = repository.load_raw_files()
+    if not raw_files:
+        raise StockAnalysisError("Chưa có file gốc nào, hãy chạy `sa ingest`", step="analyze")
+    repository.save_config_version(setup.version)
+    instruments = [Instrument.model_validate(i.model_dump()) for i in config.universe.symbols]
+    repository.save_instruments(instruments)
+    context = _Analysis(
+        setup=setup,
+        model=model,
+        repository=repository,
+        clock=clock,
+        calendar=calendar,
+        run_id=run_id,
+        as_of=target,
+        actions_hashes=current_actions_hashes(manual, config, selected),
+        index_bars=repository.load_index_bars(setup.index_code),
+        raw_files_until=max(pd.Timestamp(file.fetched_at) for file in raw_files),
+    )
+
+    items = []
+    for instrument in instruments:
+        if instrument.symbol not in selected:
+            continue
+        item = SymbolAnalysis(instrument.symbol)
+        items.append(item)
+        with run_context.scope(symbol=item.symbol):
+            try:
+                context.analyze(item, instrument)
+            except Exception as error:  # cô lập lỗi theo mã
+                logger.exception("không phân tích được mã", extra={"event": "analyze_failed"})
+                item.status, item.error = "failed", f"{type(error).__name__}: {error}"
+        repository.save_run(
+            RunRecord(
+                run_id=run_id,
+                step="analyze",
+                symbol=item.symbol,
+                target_session=target,
+                trigger=trigger,
+                status=item.status,
+                started_at=started_at,
+                finished_at=clock.now(),
+                message=_message(item),
+            )
+        )
+    return AnalyzeResult(run_id=run_id, as_of=target, symbols=items)

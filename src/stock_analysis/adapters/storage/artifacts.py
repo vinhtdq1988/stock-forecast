@@ -1,0 +1,100 @@
+"""Kho kết quả backtest trên đĩa: `<artifacts_dir>/backtests/<run_id>/`.
+
+Thư mục được ghi vào chỗ tạm rồi đổi tên một lần, nên không bao giờ có kết quả dở dang.
+"""
+
+import hashlib
+import json
+import shutil
+from collections.abc import Mapping
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+_FORECASTS = "forecasts.parquet"
+_METRICS = "metrics.json"
+_CONFIG = "config.yaml"
+_REPORT = "report.md"
+_FIGURES = "figures"
+# Các khóa của `metrics.json` và của mỗi cửa sổ được đưa vào `result_hash`.
+_HASHED_KEYS = ("data_hash", "horizons", "next_step")
+_HASHED_WINDOW_KEYS = ("id", "start", "end", "actual_sessions")
+
+
+class FileArtifactStore:
+    def __init__(self, artifacts_dir: Path) -> None:
+        self.root = artifacts_dir / "backtests"
+
+    def backtest_dir(self, run_id: str) -> Path:
+        return self.root / run_id
+
+    def result_hash(self, forecasts: pd.DataFrame, metrics: Mapping[str, Any]) -> str:
+        """SHA-256 của dự báo (trừ `run_id`) và bốn khóa của `metrics.json`."""
+        kept: dict[str, Any] = {key: metrics[key] for key in _HASHED_KEYS}
+        kept["windows"] = [
+            {key: window[key] for key in _HASHED_WINDOW_KEYS} for window in metrics["windows"]
+        ]
+        table = forecasts.drop(columns="run_id", errors="ignore")
+        text = table.to_csv(index=False, lineterminator="\n")
+        text += json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def save_backtest(
+        self,
+        run_id: str,
+        *,
+        forecasts: pd.DataFrame,
+        metrics: Mapping[str, Any],
+        config_yaml: str,
+        report: str,
+        figures: Mapping[str, bytes],
+    ) -> str:
+        target = self.backtest_dir(run_id)
+        if target.exists():
+            raise FileExistsError(f"Đã có kết quả của lần chạy {run_id}: {target}")
+        temporary = target.with_name(f".{run_id}.tmp")
+        shutil.rmtree(temporary, ignore_errors=True)
+        temporary.mkdir(parents=True)
+        try:
+            forecasts.to_parquet(temporary / _FORECASTS, index=False)
+            content = json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False)
+            self._write(temporary / _METRICS, content)
+            self._write(temporary / _CONFIG, config_yaml)
+            self._write(temporary / _REPORT, report)
+            if figures:
+                (temporary / _FIGURES).mkdir()
+                for name, image in figures.items():
+                    (temporary / _FIGURES / name).write_bytes(image)
+            temporary.rename(target)
+        finally:
+            shutil.rmtree(temporary, ignore_errors=True)
+        return target.as_posix()
+
+    @staticmethod
+    def _write(path: Path, text: str) -> None:
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def load_forecasts(self, run_id: str) -> pd.DataFrame:
+        frame = pd.read_parquet(self.backtest_dir(run_id) / _FORECASTS)
+        if "as_of_date" in frame and len(frame):
+            frame["as_of_date"] = [
+                day if isinstance(day, date) else pd.Timestamp(day).date()
+                for day in frame["as_of_date"]
+            ]
+        return frame
+
+    def _read(self, run_id: str, name: str) -> str | None:
+        path = self.backtest_dir(run_id) / name
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+
+    def load_metrics(self, run_id: str) -> dict[str, Any] | None:
+        text = self._read(run_id, _METRICS)
+        if text is None:
+            return None
+        found: dict[str, Any] = json.loads(text)
+        return found
+
+    def load_report(self, run_id: str) -> str | None:
+        return self._read(run_id, _REPORT)

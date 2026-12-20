@@ -1,0 +1,108 @@
+"""`sa health`: lần chạy gần nhất, dữ liệu mới nhất, phiên bị lỡ hoặc thất bại."""
+
+from datetime import datetime
+from typing import Annotated
+
+import typer
+
+from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.output import (
+    CommandResult,
+    ConfigOption,
+    ErrorItem,
+    JsonOption,
+    run_command,
+)
+from stock_analysis.pipeline.health import HealthReport, SessionHealth, collect_health
+
+_STATUS_TEXT = {
+    "waiting": "đang chờ",
+    "complete": "đủ dự báo thật",
+    "partial": "thiếu một phần",
+    "failed": "thất bại",
+}
+
+
+def _label(item: SessionHealth) -> str:
+    return "bị lỡ" if item.missed else _STATUS_TEXT[item.status]
+
+
+def fill_health(result: CommandResult, report: HealthReport) -> None:
+    last = report.last_run
+    result.items.append(
+        {
+            "kind": "summary",
+            "last_run": None
+            if last is None
+            else {
+                "step": last.step,
+                "symbol": last.symbol,
+                "status": last.status,
+                "started_at": last.started_at.isoformat(),
+                "message": last.message,
+            },
+            "latest_data": None if report.latest_data is None else report.latest_data.isoformat(),
+            "raw_bytes": report.raw_bytes,
+            "since": None if report.start is None else report.start.isoformat(),
+        }
+    )
+    result.lines.append(
+        "Lần chạy gần nhất: chưa có"
+        if last is None
+        else f"Lần chạy gần nhất: {last.step} ({last.status}) lúc {last.started_at:%Y-%m-%d %H:%M}"
+    )
+    result.lines.append(f"Dữ liệu mới nhất: {report.latest_data or 'chưa có'}")
+    result.lines.append(f"Kho thô: {report.raw_bytes / 1_000_000:.1f} MB")
+    if report.start is None:
+        result.lines.append("Chưa cài lịch (`sa schedule install`), nên chưa đếm phiên bị lỡ")
+
+    for item in report.sessions:
+        day = item.session.isoformat()
+        result.items.append(
+            {
+                "kind": "session",
+                "session": day,
+                "status": item.status,
+                "missed": item.missed,
+                "model_spec_version": item.model_spec_version,
+                "missing": item.missing,
+            }
+        )
+        result.lines.append(f"{day}  {_label(item)}")
+        result.lines += [f"  {symbol}: {reason}" for symbol, reason in item.missing.items()]
+    for item in report.problems:
+        reasons = "; ".join(f"{symbol}: {reason}" for symbol, reason in item.missing.items())
+        message = f"Phiên {item.session} {_label(item)}: {reasons}"
+        result.errors.append(ErrorItem(message, date=item.session.isoformat(), step="health"))
+    if report.problems:
+        result.status = "partial"
+
+
+def health(
+    since: Annotated[
+        datetime | None,
+        typer.Option("--since", formats=["%Y-%m-%d"], help="Xét các phiên từ ngày này."),
+    ] = None,
+    config: ConfigOption = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Xem tình trạng chạy tự động và các phiên bị lỡ."""
+
+    def action(result: CommandResult) -> None:
+        with open_app(config) as context:
+            context.repository.migrate()
+            report = collect_health(
+                repository=context.repository,
+                config=context.config,
+                calendar=context.calendar,
+                clock=context.clock,
+                current_version=context.model_spec_version,
+                since=None if since is None else since.date(),
+            )
+            fill_health(result, report)
+
+    run_command("health", as_json=as_json, action=action)
+
+
+def register(app: typer.Typer) -> None:
+    app.command()(health)

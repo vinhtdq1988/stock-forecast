@@ -1,29 +1,48 @@
 """Nơi duy nhất ghép lõi với adapter: cấu hình, nhật ký, đồng hồ, kho dữ liệu và plugin."""
 
+import functools
 import importlib
 import importlib.util
 import logging
 import pkgutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from stock_analysis import registry
+from stock_analysis.adapters.code_version import read_code_version
 from stock_analysis.adapters.datasource.inferred_corporate_actions import (
     InferredCorporateActions,
 )
 from stock_analysis.adapters.datasource.manual_corporate_actions import ManualCorporateActions
+from stock_analysis.adapters.scheduler.windows_task import WindowsTaskScheduler, run_schtasks
+from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.adapters.storage.raw_store import FileRawStore
+from stock_analysis.adapters.storage.run_lock import FileRunLock
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.adapters.system_clock import SystemClock
+from stock_analysis.aggregators.frame import FRAME_VERSION
 from stock_analysis.config.loader import load_config
 from stock_analysis.config.schema import AppConfig
-from stock_analysis.config.version import config_version, model_spec_version, read_versioned_files
+from stock_analysis.config.version import (
+    config_version,
+    model_spec_version,
+    read_versioned_files,
+    snapshot,
+)
+from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.calendar import TradingCalendar
-from stock_analysis.core.ports import Clock, MarketDataSource
+from stock_analysis.core.errors import ConfigError
+from stock_analysis.core.forecasting import ForecastModel
+from stock_analysis.core.labels import LABELS_VERSION
+from stock_analysis.core.models import ConfigVersion
+from stock_analysis.core.ports import Clock, JobScheduler, MarketDataSource, RunLock
+from stock_analysis.indicators.engine import IndicatorEngine
 from stock_analysis.logging_setup import setup_logging
 from stock_analysis.pipeline.actions import ActionSources
+from stock_analysis.pipeline.analyze import AnalysisSetup
+from stock_analysis.pipeline.backtest import BacktestSetup
 
 # Module trong các gói này tự đăng ký plugin khi được import.
 BUILTIN_PLUGIN_PACKAGES = (
@@ -43,6 +62,32 @@ def load_builtin_plugins() -> None:
         package = importlib.import_module(name)
         for module in pkgutil.iter_modules(package.__path__, f"{name}."):
             importlib.import_module(module.name)
+
+
+def build_forecast_model(config: AppConfig) -> ForecastModel:
+    """Các phương pháp đang bật, cách tổng hợp và engine chỉ báo.
+
+    Chạy hằng ngày và backtest dựng mô hình bằng cùng hàm này.
+    """
+    load_builtin_plugins()
+    enabled = [item for item in config.analyzers if item.enabled]
+    return ForecastModel(
+        analyzers=tuple(
+            registry.default_registry.create("analyzer", item.id, item.params) for item in enabled
+        ),
+        weights={item.id: item.weight for item in enabled},
+        aggregator=registry.default_registry.create(
+            "aggregator", config.aggregator.id, config.aggregator.params
+        ),
+        settings=config.aggregator,
+        labels=config.labels,
+        indicators=IndicatorEngine(config.indicators),
+    )
+
+
+def forecast_model_factory(config: AppConfig) -> Callable[[], ForecastModel]:
+    """Hàm dựng mô hình gửi được sang tiến trình khác của backtest."""
+    return functools.partial(build_forecast_model, config)
 
 
 @dataclass(frozen=True)
@@ -112,15 +157,28 @@ class AppContext:
             raw_store=self.raw_store,
         )
 
-    def component_versions(self) -> list[str]:
-        """`id@version` của chỉ báo, phương pháp đang bật và cách tổng hợp đã đăng ký."""
-        used: set[tuple[str, str]] = {("aggregator", self.config.aggregator.id)}
-        used |= {("analyzer", a.id) for a in self.config.analyzers if a.enabled}
-        return sorted(
+    def artifact_store(self) -> FileArtifactStore:
+        return FileArtifactStore(self.base_dir / self.config.storage.artifacts_dir)
+
+    def run_lock(self) -> RunLock:
+        """Khóa chung của hai lệnh `sa run`."""
+        return FileRunLock(self.base_dir / self.config.storage.artifacts_dir / "run.lock")
+
+    def job_scheduler(self) -> JobScheduler:
+        return WindowsTaskScheduler(run=run_schtasks)
+
+    def component_versions(self, config: AppConfig | None = None) -> list[str]:
+        """`id@version` của chỉ báo, phương pháp đang bật, cách tổng hợp, hàm nhãn, cách điều
+        chỉnh giá và khung dự báo."""
+        config = config or self.config
+        used: set[tuple[str, str]] = {("aggregator", config.aggregator.id)}
+        used |= {("analyzer", a.id) for a in config.analyzers if a.enabled}
+        plugins = (
             f"{entry.id}@{entry.version}"
             for entry in registry.default_registry.entries()
             if entry.kind == "indicator" or (entry.kind, entry.id) in used
         )
+        return sorted([*plugins, LABELS_VERSION, ADJUSTMENT_VERSION, FRAME_VERSION])
 
     @property
     def config_version(self) -> str:
@@ -129,6 +187,58 @@ class AppContext:
     @property
     def model_spec_version(self) -> str:
         return model_spec_version(self.config, self.component_versions())
+
+    def analysis_setup(self, analyzers: Sequence[str] | None = None) -> AnalysisSetup:
+        """Mô hình để phân tích. `analyzers` chỉ giữ các phương pháp được chọn, nên cho
+        `model_spec_version` khác với cấu hình chính."""
+        config = self.config
+        if analyzers is not None:
+            known = [item.id for item in config.analyzers]
+            unknown = sorted(set(analyzers) - set(known))
+            if unknown:
+                raise ConfigError(
+                    f"Không có phương pháp {', '.join(unknown)} trong cấu hình. "
+                    f"Các phương pháp hợp lệ: {', '.join(known)}"
+                )
+            config = config.model_copy(
+                update={
+                    "analyzers": tuple(
+                        item.model_copy(update={"enabled": item.id in analyzers})
+                        for item in config.analyzers
+                    )
+                }
+            )
+        model = build_forecast_model(config)
+        code = read_code_version(self.base_dir)
+        return AnalysisSetup(
+            model=model,
+            config=config,
+            version=self._version_of(config),
+            code_commit=code.commit,
+            code_dirty=code.dirty,
+            index_code=config.universe.indices[0],
+        )
+
+    def backtest_setup(self) -> BacktestSetup:
+        """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày."""
+        load_builtin_plugins()
+        code = read_code_version(self.base_dir)
+        return BacktestSetup(
+            config=self.config,
+            version=self._version_of(self.config),
+            model_factory=forecast_model_factory(self.config),
+            code_commit=code.commit,
+            code_dirty=code.dirty,
+            index_code=self.config.universe.indices[0],
+        )
+
+    def _version_of(self, config: AppConfig) -> ConfigVersion:
+        return ConfigVersion(
+            config_version=config_version(config, self.files),
+            model_spec_version=model_spec_version(config, self.component_versions(config)),
+            snapshot=snapshot(config, self.files),
+            first_seen_at=self.clock.now(),
+        )
 
 
 @contextmanager

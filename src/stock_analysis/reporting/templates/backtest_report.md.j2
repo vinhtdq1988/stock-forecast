@@ -1,0 +1,179 @@
+{#- Báo cáo backtest. Chín mục theo contracts/backtest-report.md; thiếu mục nào là lỗi test. -#}
+# Báo cáo backtest
+
+- Thí nghiệm: `{{ data.experiment_id }}`
+- Thời điểm chạy: {{ data.created_at.strftime("%Y-%m-%d %H:%M") }}
+- Cửa sổ đã chạy: {{ data.windows | map(attribute="window_id") | join(", ") }}
+
+## 1. Kết luận
+
+{% if data.holdout %}
+**Lần này mở cửa sổ khóa:** chỉ để xác nhận; một cửa sổ có ít mẫu nên khoảng tin cậy rất rộng.
+
+{% endif %}
+| Khung | Số dự báo được chấm | Kết luận |
+|---|---|---|
+{% for row in conclusions %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+{% if data.next_step %}
+**Bước tiếp theo** (theo khung h5): {{ next_step_text }}.
+{% else %}
+**Chưa có bước tiếp theo.** {{ data.next_step_reason }}
+{% endif %}
+
+Cách đọc: `better` là tốt hơn mọi baseline (cách đoán đơn giản dùng làm mốc) ở cả độ chính xác cân bằng và tỷ lệ đúng hướng; `not_better` là kém hơn rõ ràng ở ít nhất một; `inconclusive` là chưa đủ dữ liệu để kết luận.
+
+## 2. Hai chỉ số chính
+
+Khoảng tin cậy 95% tính bằng block bootstrap: lấy lại mẫu theo từng đoạn ngày liên tiếp. Độ chính xác cân bằng là trung bình tỷ lệ đúng của ba lớp tăng, đi ngang, giảm.
+{% for item in main %}
+
+### {{ item.title }}
+
+- Độ chính xác cân bằng của mô hình: **{{ item.balanced }}**.
+- Số mẫu hiệu dụng: {{ item.effective }} trên {{ item.n }} dự báo; {{ item.sessions }}.
+
+| Đúng hướng | Độ phủ | Tỷ lệ nền | Chênh lệch | Khoảng tin cậy 95% |
+|---|---|---|---|---|
+| {{ item.directional | join(" | ") }} |
+
+| Baseline | Độ chính xác cân bằng của baseline | Mô hình trừ baseline | Khoảng tin cậy 95% | Cửa sổ tốt hơn | Kết luận |
+|---|---|---|---|---|---|
+{% for row in item.baselines %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+{% endfor %}
+
+`majority` và `climatology` luôn chọn cùng một nhãn nên có cùng kết luận. `climatology` là mốc cho Brier.
+
+## 3. Từng cửa sổ, từng năm và từng mã
+{% for item in breakdown %}
+
+### {{ item.title }}
+
+| Cửa sổ | Số phiên thật | Số dự báo | Độ chính xác cân bằng | Baseline cao nhất | Đúng hướng | Độ phủ | Tỷ lệ nền |
+|---|---|---|---|---|---|---|---|
+{% for row in item.windows %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+| Năm | Số dự báo | Độ chính xác cân bằng | Baseline cao nhất | Đúng hướng | Độ phủ | Tỷ lệ nền |
+|---|---|---|---|---|---|---|
+{% for row in item.years %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+| Mã | Số dự báo | Độ chính xác cân bằng | Baseline cao nhất | Đúng hướng | Độ phủ | Tỷ lệ nền |
+|---|---|---|---|---|---|---|
+{% for row in item.symbols %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+{% for path in item.figures %}
+
+![{{ item.title }}]({{ path }})
+{% endfor %}
+{% endfor %}
+
+## 4. Chỉ số khác
+
+Ba lớp là tăng (`UP`), đi ngang (`SIDEWAYS`), giảm (`DOWN`). Brier và log-loss càng nhỏ càng tốt. ECE là sai lệch trung bình giữa điểm tin cậy và tỷ lệ đúng.
+{% for item in other %}
+
+### {{ item.title }}
+
+| Phạm vi | Độ chính xác ba lớp | Brier |
+|---|---|---|
+{% for row in item.scopes %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+| Lớp | Precision | Recall | F1 | Số nhãn thực |
+|---|---|---|---|---|
+{% for row in item.classes %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+Bảng nhầm lẫn (hàng là nhãn thực, cột là nhãn dự báo):
+
+| Thực \ Dự báo | UP | SIDEWAYS | DOWN |
+|---|---|---|---|
+{% for row in item.confusion %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+- Log-loss: {{ item.log_loss }}
+- ECE: {{ item.ece }}
+
+Tỷ lệ đúng theo mức tin cậy:
+
+| Nhóm điểm tin cậy | Số dự báo | Điểm trung bình | Tỷ lệ đúng |
+|---|---|---|---|
+{% for row in item.calibration %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+{% if item.figure %}
+
+![Biểu đồ độ tin cậy, {{ item.title | lower }}]({{ item.figure }})
+{% endif %}
+{% endfor %}
+
+## 5. Nhóm chắc chắn và không chắc chắn
+
+Phần này **chỉ để tham khảo**: không dùng để kết luận. Mọi chỉ số ở trên đã gồm cả dự báo “không chắc chắn”.
+
+| Khung | Nhóm | Số dự báo | Độ chính xác cân bằng | Đúng hướng | Độ phủ | Tỷ lệ nền |
+|---|---|---|---|---|---|---|
+{% for row in certainty %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+## 6. Dữ liệu
+
+Số liệu tính đến ngày cuối của cửa sổ cuối cùng được chạy. “Phiên thiếu” là ngày giao dịch không có giá; “Phiên quy đổi” là phiên được quy đổi từ chuỗi điều chỉnh của nguồn.
+
+| Mã | Từ ngày | Đến ngày | Phiên thiếu | Phiên quy đổi | Lệch so với CafeF | Đã xác minh | Chưa xác minh |
+|---|---|---|---|---|---|---|---|
+{% for row in data_rows %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+Phần dữ liệu còn thiếu:
+
+{% for line in data.missing_data %}
+- {{ line }}
+{% endfor %}
+
+Phân phối nhãn thực tế (chỉ đếm dự báo được chấm):
+
+| Khung | Mã | Năm | UP | SIDEWAYS | DOWN |
+|---|---|---|---|---|---|
+{% for row in labels %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+## 7. Cảnh báo
+
+{% for line in data.warnings %}
+- {{ line }}
+{% endfor %}
+
+## 8. Thông tin chạy lại
+
+- `run_id`: `{{ data.run_id }}`
+- `result_hash`: `{{ data.result_hash }}`
+- `config_version`: `{{ data.config_version }}`; `model_spec_version`: `{{ data.model_spec_version }}`
+- `data_hash`: `{{ data.data_hash }}`
+- `raw_files_until`: `{{ data.raw_files_until }}`
+- git commit: `{{ data.code_commit }}`, {{ "có thay đổi chưa commit" if data.code_dirty else "không có thay đổi chưa commit" }}
+- seed: {{ data.seed }}
+- Thư viện: {{ libraries }}
+
+Lệnh chạy lại (không mở thêm cửa sổ khóa nào):
+
+```text
+{{ command }}
+```
+
+## 9. Tuyên bố miễn trừ
