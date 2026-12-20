@@ -1,0 +1,177 @@
+# Hợp đồng cấu hình
+
+Cấu hình được kiểm tra khi khởi động. Khóa lạ, thiếu khóa, sai kiểu hoặc ngoài miền giá trị đều làm chương trình dừng với mã thoát 2, kèm đường dẫn khóa và lý do.
+
+**Thứ tự ưu tiên** (sau ghi đè trước): `config/default.yaml` → file của `--config` hoặc `config/local.yaml` → biến môi trường `SA_…` → tham số dòng lệnh.
+
+**Biến môi trường** dùng hai dấu gạch dưới để xuống một cấp: `SA_LOGGING__LEVEL=DEBUG` ghi đè `logging.level`. Từ điển được hợp nhất theo khóa; danh sách và giá trị đơn bị thay cả.
+
+**Đường dẫn tương đối** trong cấu hình được hiểu theo thư mục làm việc, tức thư mục gốc của dự án. Tác vụ chạy tự động cũng đặt thư mục này ([cli.md](./cli.md)).
+
+## Các file
+
+| File | Nội dung |
+|---|---|
+| `config/default.yaml` | Mọi tham số, có giá trị mặc định |
+| `config/local.yaml` | Ghi đè trên từng máy, không đưa vào git |
+| `config/holidays_vn.yaml` | Ngày nghỉ (`holidays`), ngày sàn ngừng ngoài kế hoạch (`unscheduled`), khoảng phủ `valid_from` và `valid_through`. Danh sách 2027 ở [research.md](../research.md) R13 |
+| `config/corporate_actions.yaml` | Sự kiện doanh nghiệp nhập tay, định dạng ở F1.05. Không bắt buộc, có thể để trống |
+| `config/mismatch_notes.yaml` | Lời giải thích cho từng chỗ lệch so với CafeF. Không bắt buộc |
+
+## Giá trị mặc định
+
+Lý do chọn các ngưỡng nằm ở [research.md](../research.md) R12.
+
+```yaml
+universe:
+  symbols:
+    - {symbol: MBB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: SSI, exchange: HOSE, sector: securities, is_vn30: true}
+    - {symbol: STB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: VCB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: VNM, exchange: HOSE, sector: consumer, is_vn30: true}
+    # khóa không bắt buộc:
+    #   name: tên công ty, mặc định để trống
+    #   is_vn30: mặc định false
+    #   suspended_from: ngày bắt đầu tạm ngừng giao dịch, mặc định null
+  indices: [VNINDEX]
+
+market_rules:
+  timezone: Asia/Ho_Chi_Minh
+  open_time: "09:00"
+  data_cutoff_time: "15:15"      # trước giờ này không nhận giá của ngày hiện tại
+  exchanges:
+    HOSE: {price_band: 0.07, lot_size: 100}
+  calendar_file: config/holidays_vn.yaml
+
+data_source:
+  primary: csv_cafef
+  fallback: []
+  csv_cafef:
+    auto_download: true          # tự kiểm tra và tải sau mỗi phiên; false = chỉ nạp tay
+    base_url: "https://cafef1.mediacdn.vn/data/ami_data"
+    timeout_seconds: 120
+    max_attempts: 3              # số lần thử trong một lần gọi, khi lỗi tạm thời
+    on_bad_row: error            # error | skip
+    # mẫu tên file: contracts/cafef-files.md
+    format:
+      encoding: utf-8-sig
+      delimiter: ","
+      decimal: "."
+      date_format: "%Y%m%d"
+      price_multiplier: 1000     # giá trong file × số này = đồng; không áp dụng cho chỉ số
+      columns:
+        symbol: "<Ticker>"
+        date: "<DTYYYYMMDD>"
+        open: "<Open>"
+        high: "<High>"
+        low: "<Low>"
+        close: "<Close>"
+        volume: "<Volume>"
+
+storage:
+  backend: sqlite
+  db_path: data/db/stock_analysis.sqlite
+  raw_dir: data/raw
+  artifacts_dir: data/artifacts
+
+corporate_actions:
+  file: config/corporate_actions.yaml
+  infer_missing: true            # ngày chưa nhập thì dùng hệ số của CafeF, research.md R6
+  inferred_min_change: 0.002     # thay đổi hệ số nhỏ hơn mức này coi như làm tròn
+  match_window_sessions: 5       # vùng coi là nhập lệch ngày, không suy ra thêm
+
+quality:
+  price_jump_tolerance: 0.005
+  max_zero_volume_streak: 5
+  min_history_sessions: 250
+  source_mismatch_threshold: 0.005
+
+analysis:
+  history_start: 2015-01-01      # dùng chung cho backtest và chạy hằng ngày
+
+indicators: {}                   # chỉ ghi khi muốn khác tham số mặc định
+
+analyzers:
+  - {id: trend, enabled: true, weight: 1.0, params: {fast: 20, slow: 50, slope_sessions: 5, adx_trend: 25, adx_flat: 20, dead_zone: 0.2, swing_window: 5,
+      component_weights: {h5: {ma: 1, macd: 2, dmi: 1, ichimoku: 1, dow: 1}, h20: {ma: 2, macd: 1, dmi: 1, ichimoku: 1, dow: 2}}}}
+  - {id: momentum, enabled: true, weight: 1.0, params: {rsi_low: 30, rsi_high: 70, stoch_low: 20, stoch_high: 80, cci_limit: 100, adx_trend: 25, swing_window: 5, divergence_window: 60,
+      min_strength: 0.5, overextension_penalty: 0.5, divergence_confidence: 0.5}}
+  - {id: volatility_breakout, enabled: true, weight: 1.0, params: {squeeze_percentile: 0.2, squeeze_window: 120, squeeze_lookback: 5, breakout_atr_mult: 0.25, swing_window: 5,
+      min_strength: 0.5, base_confidence: 0.5, squeeze_confidence: 0.75}}
+
+aggregator:
+  id: weighted_vote
+  params: {}
+  min_signals: 2
+  p_min: 0.40
+  agreement_min: 0.40
+  key_level_merge_pct: 0.01
+  max_key_levels: 3
+
+labels:
+  horizons: {h5: 5, h20: 20}
+  method: atr                    # atr | fixed
+  k: 0.5
+  fixed_pct: {h5: 0.03, h20: 0.06}
+
+backtest:
+  test_windows: {first: 2017-01-01, last: 2026-12-31, length_months: 6, locked_from: 2025-01-01}
+  window: expanding
+  min_train_sessions: 400
+  refit_every: 20
+  embargo: auto                  # bằng khung dự báo dài nhất
+  random_baseline_draws: 200
+  bootstrap: {samples: 2000, block_multiple: 4, confidence: 0.95}
+  workers: auto
+  seed: 20261219
+
+schedule:
+  active_from: null              # ngày bắt đầu đếm phiên bị lỡ; null = ngày cài lịch lần đầu
+  first_run_time: "21:45"
+  retry_minutes: 30
+  wake_to_run: false
+
+logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
+```
+
+## Quy tắc kiểm tra thêm
+
+- `labels.k` > 0; mọi khung dự báo > 0.
+- `p_min` nằm giữa 1/3 và 1; `agreement_min` từ 0 đến 1.
+- `locked_from` phải trùng với ngày đầu của một cửa sổ kiểm tra.
+- `id` của nguồn, phương pháp và cách tổng hợp phải tồn tại. Lỗi liệt kê các id hợp lệ.
+- `params` được kiểm tra bằng schema do chính plugin khai báo.
+- `trend`: `adx_flat` < `adx_trend`; `dead_zone` > 0; trọng số thành phần ≥ 0 và tổng mỗi khung > 0. Khung không có trong `component_weights` dùng trọng số bằng nhau.
+- `momentum`: `rsi_low` < 50 < `rsi_high`; `stoch_low` < `stoch_high`; `cci_limit` > 0; `overextension_penalty` từ 0 đến dưới 1.
+- `volatility_breakout`: `breakout_atr_mult` > 0; `base_confidence` ≤ `squeeze_confidence`.
+- `min_strength`, `base_confidence`, `squeeze_confidence` và `divergence_confidence` lớn hơn 0 và không quá 1.
+- `csv_cafef.format.columns` phải đủ bảy cột, không trùng tên; `price_multiplier` > 0.
+- `holidays_vn.yaml` phải phủ cả khoảng dữ liệu. Khi cần một ngày ngoài `valid_from`–`valid_through`, lệnh dừng với thông báo cần bổ sung lịch.
+- Thiếu hoặc sai một mục trong `corporate_actions.yaml` chỉ gây cảnh báo, không làm dừng chương trình ([data-model.md](../data-model.md)). Chỉ khi file không đọc được dưới dạng YAML thì mới dừng với mã thoát 2.
+
+## Ngưỡng phải đăng ký trước backtest
+
+`quality.*`, `analysis.history_start`, `aggregator.min_signals`, `aggregator.p_min`, `aggregator.agreement_min`, `dead_zone` của phương pháp `trend`, `labels.*`, và mọi khóa của `backtest` trừ `workers`, `seed`.
+
+`seed` cũng được chụp lại. Đổi `seed` không bị từ chối, nhưng báo cáo phải nêu, vì thử nhiều seed có thể làm đổi một kết luận sát ngưỡng.
+
+Cách so với bản đã đăng ký ở [cli.md](./cli.md).
+
+## Hai mã phiên bản
+
+Cả hai là 12 ký tự đầu của SHA-256 trên JSON đã sắp khóa và bỏ bí mật.
+
+| Mã | Tính từ | Dùng để |
+|---|---|---|
+| `config_version` | Toàn bộ cấu hình, gồm cả nội dung file lịch và file sự kiện | Chạy lại đúng một lần chạy |
+| `model_spec_version` | Phần ảnh hưởng tới dự báo: `analysis`, `indicators`, `analyzers` đang bật, `aggregator`, `labels`, `quality.min_history_sessions`, `data_source.primary`, các tham số suy ra sự kiện trong `corporate_actions`; cộng `id@version` của từng chỉ báo, phương pháp, cách tổng hợp, hàm nhãn, cách điều chỉnh giá và khung dự báo | Gộp các dự báo cùng một mô hình |
+
+Hai phiên bản bao trùm nhiều file. Sửa logic trong file nào thì tăng phiên bản của nhóm đó:
+
+| Phiên bản | Khai báo ở | Gồm |
+|---|---|---|
+| `adjustment@…` | `core/adjustment/factors.py` | Suy ra và hợp nhất sự kiện, quy đổi phiên thiếu, điều chỉnh giá |
+| `forecast_frame@…` | `aggregators/frame.py` | Chia đoạn, chạy phương pháp, nhãn, “không chắc chắn”, đồng thuận, đóng góp, vùng giá |
+
+Đổi `logging`, `schedule`, `storage` hoặc danh sách mã không làm đổi `model_spec_version`. Nhập thêm một sự kiện doanh nghiệp cũng không làm đổi mã này, vì đó là thay đổi dữ liệu, không phải thay đổi mô hình.

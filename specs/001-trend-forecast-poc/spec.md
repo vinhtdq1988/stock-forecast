@@ -8,7 +8,7 @@
 
 **Input**: User description: "Triển khai requirements và features"
 
-**Tài liệu nguồn**: [requirements.md](../../docs/requirements.md) v0.6, [features.md](../../docs/features.md) v0.5, [review.md](../../docs/review.md), [constitution](../../.specify/memory/constitution.md) v1.0.0
+**Tài liệu nguồn**: [requirements.md](../../docs/requirements.md) v0.8, [features.md](../../docs/features.md) v0.9, [review.md](../../docs/review.md), [constitution](../../.specify/memory/constitution.md) v1.0.0
 
 ## Phạm vi
 
@@ -52,6 +52,11 @@ Hai tài liệu nguồn mô tả cả hệ thống qua 4 phase. Spec này chỉ 
 - Q: Khi file giá gốc thiếu một phiên hoặc có dòng giá không hợp lệ, hệ thống xử lý ngày đó thế nào? → A: Phiên chỉ thiếu ở file gốc thì quy đổi ngược từ giá điều chỉnh và đánh dấu. Thiếu cả hai file thì để trống. Dòng không hợp lệ được giữ nguyên kèm cảnh báo. Luôn đếm phiên theo lịch giao dịch.
 - Q: Trong Phase 1, có bắt đầu tích lũy dự báo thật hằng ngày không, và dự báo nào được coi là “dự báo thật”? → A: Có, chạy tự động: máy tự tải file và chạy theo lịch. Dự báo là “thật” khi được tạo trước giờ mở cửa phiên kế tiếp và chỉ dùng dữ liệu đến ngày dự báo. Nếu chạy nhiều lần, chỉ bản hợp lệ đầu tiên được chấm.
 - Q: Khi chấm backtest, các dự báo “không chắc chắn” có được tính vào hai chỉ số chính không? → A: Có, tính tất cả. Mỗi dự báo vẫn giữ xu thế có điểm cao nhất và được chấm bình thường. Dấu “không chắc chắn” chỉ dùng để xem thêm kết quả tách riêng.
+- Q: Khi chưa có đủ thông tin sự kiện doanh nghiệp thì xử lý thế nào? → A: Không chặn. Ngày chưa nhập dùng hệ số suy ra từ giá điều chỉnh của CafeF và được đánh dấu “chưa xác minh”. Nhập tay là tùy chọn và được ưu tiên.
+- Q: Có cần hỏi CafeF trước khi tải tự động không? → A: Không. Mặc định tự động kiểm tra và tải dữ liệu hằng ngày.
+- Q: Lịch nghỉ năm 2027 lấy từ đâu? → A: Theo lịch nghỉ lễ của Nhà nước. HOSE không có lịch đặc biệt.
+- Q: Khi dự báo bị đánh dấu “không chắc chắn”, độ tin cậy “thấp” được tính thế nào? → A: Chặn trên: lấy số nhỏ hơn giữa điểm của lớp cao nhất và ngưỡng điểm tối thiểu (`p_min`, mặc định 0,40). Xu thế và điểm từng lớp giữ nguyên.
+- Q: Khi kiểm tra số tín hiệu tối thiểu, phương pháp chạy được nhưng không có ý kiến có được đếm không? → A: Không. Chỉ đếm tín hiệu có ý kiến, tức là có ảnh hưởng tới kết quả tổng hợp.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -91,10 +96,11 @@ Người phân tích kiểm tra chất lượng dữ liệu và điều chỉnh 
 2. **Given** giá giảm 20% vào ngày chia cổ tức bằng cổ phiếu đã khai báo, **When** kiểm tra chất lượng, **Then** ngày đó không bị coi là bất thường.
 3. **Given** giá nhảy quá biên độ mà không có sự kiện nào, **When** kiểm tra chất lượng, **Then** hệ thống cảnh báo có thể thiếu sự kiện.
 4. **Given** ít nhất 3 sự kiện thật của các mã pilot, trong đó có ít nhất 1 cổ tức bằng cổ phiếu hoặc phát hành thêm, **When** điều chỉnh giá, **Then** kết quả lệch không quá 0,1% so với tính tay.
-5. **Given** giá tự điều chỉnh và giá điều chỉnh của CafeF, **When** so sánh, **Then** báo cáo tách riêng “thiếu ngày” với “lệch giá”, và nêu ngày có thể thiếu sự kiện.
+5. **Given** giá tự điều chỉnh và giá điều chỉnh của CafeF, **When** so sánh, **Then** báo cáo tách riêng “thiếu ngày” với “lệch giá”, và nêu ngày đang dùng sự kiện suy ra.
 6. **Given** một phiên thiếu ở file giá gốc nhưng có ở file điều chỉnh, **When** xử lý dữ liệu, **Then** giá gốc của phiên đó được quy đổi ngược, được đánh dấu “quy đổi” và có trong báo cáo chất lượng.
 7. **Given** một phiên thiếu ở cả hai file, **When** tính nhãn cho ngày có phiên đích là phiên đó, **Then** ngày này không có nhãn và không được đưa vào đánh giá.
 8. **Given** một mã chưa đủ lịch sử hoặc đang tạm ngừng giao dịch, **When** phân tích, **Then** mã đó được bỏ qua kèm lý do, các mã khác vẫn chạy.
+9. **Given** chưa nhập sự kiện doanh nghiệp nào, **When** điều chỉnh giá rồi phân tích hoặc backtest, **Then** mọi bước vẫn chạy xong, các ngày có sự kiện dùng hệ số suy ra từ CafeF, và báo cáo liệt kê chúng là “chưa xác minh”.
 
 ---
 
@@ -109,7 +115,7 @@ Người phân tích chọn một ngày và nhận dự báo h5, h20 cho từng 
 **Acceptance Scenarios**:
 
 1. **Given** dữ liệu đã đạt chất lượng, **When** phân tích một ngày, **Then** mỗi mã có một dự báo h5 và một dự báo h20, mỗi dự báo liệt kê đóng góp của từng phương pháp.
-2. **Given** các phương pháp mâu thuẫn mạnh, **When** tổng hợp, **Then** dự báo được đánh dấu “không chắc chắn” với độ tin cậy thấp, và vẫn giữ xu thế có điểm cao nhất.
+2. **Given** các phương pháp mâu thuẫn mạnh, **When** tổng hợp, **Then** dự báo được đánh dấu “không chắc chắn” với độ tin cậy không quá `p_min` (mặc định 0,40), và vẫn giữ xu thế có điểm cao nhất.
 3. **Given** một phương pháp bị lỗi khi chạy, **When** phân tích, **Then** các phương pháp khác vẫn cho tín hiệu và lỗi được ghi lại.
 4. **Given** một dự báo đã lưu, **When** đổi cấu hình và chạy lại, **Then** dự báo mới được lưu thêm, dự báo cũ giữ nguyên.
 5. **Given** dữ liệu sau ngày phân tích bị thay đổi, hoặc có thêm sự kiện doanh nghiệp sau ngày đó, **When** phân tích lại ngày đó, **Then** tín hiệu, dự báo và vùng giá không đổi.
@@ -157,12 +163,15 @@ Người phát triển thêm một nguồn dữ liệu hoặc một phương ph�
 - **Nguồn thiếu một số ngày:** báo cáo ngày thiếu và xử lý theo FR-016, không tự điền giá đoán.
 - **Dòng có bốn mức giá không hợp lệ:** giữ nguyên giá trị của nguồn, cảnh báo kèm mã và ngày.
 - **Nạp dữ liệu khi phiên chưa kết thúc:** không lưu giá chưa chốt của ngày hôm đó.
-- **Máy tắt hoặc mất mạng vào giờ chạy:** chạy bù khi máy hoạt động lại. Nếu vẫn trước giờ mở cửa phiên kế tiếp thì vẫn là dự báo thật; nếu muộn hơn thì không.
+- **Máy tắt hoặc mất mạng vào giờ chạy:** chạy bù khi máy hoạt động lại, kể cả vào cuối tuần hoặc ngày lễ. Nếu vẫn trước giờ mở cửa phiên kế tiếp thì vẫn là dự báo thật; nếu muộn hơn thì không.
+- **File ra muộn, rơi vào cuối tuần:** ví dụ file của thứ Sáu ra trưa thứ Bảy. Hệ thống vẫn thử lại trong cuối tuần và tạo dự báo thật trước giờ mở cửa thứ Hai.
 - **CafeF đổi địa chỉ hoặc định dạng file tải:** báo lỗi rõ ràng, không lưu dữ liệu sai. Người dùng vẫn nạp tay được.
 - **File mới bị cắt cụt hoặc có ít phiên hơn file đã nạp:** cảnh báo và không xóa dữ liệu đã có.
 - **Bị ngắt giữa chừng khi nạp:** không để lại dữ liệu dở dang của một mã.
 - **Nhiều sự kiện doanh nghiệp trong cùng một ngày:** hệ số phải tính gộp đúng, kể cả khi có phát hành quyền mua.
 - **Cổ tức tiền nhỏ bị thiếu:** giá không nhảy quá biên độ nên kiểm tra nhảy giá không thấy. Cần so với giá điều chỉnh của nguồn.
+- **Mục nhập tay thiếu tỷ lệ hoặc số tiền:** cảnh báo, dùng hệ số suy ra của ngày đó, không dừng.
+- **Sự kiện nhập tay lệch vài ngày so với CafeF:** báo chỗ lệch, không điều chỉnh hai lần.
 - **Khối lượng bằng 0 hoặc giá không đổi nhiều phiên:** chỉ báo không được chia cho 0 hay cho giá trị sai.
 - **Các phiên cuối chưa đủ 5 hoặc 20 phiên phía sau:** chưa có nhãn, không được đưa vào đánh giá.
 - **Kết quả của một dự báo rơi sang cửa sổ đang khóa:** dự báo đó không được chấm, để không lộ dữ liệu khóa.
@@ -185,17 +194,19 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
 - **FR-005**: Khi nạp file mới, hệ thống PHẢI so toàn bộ phần trùng với dữ liệu đã lưu. Giá gốc bị sửa phải được báo, và giá cũ được giữ trong lịch sử thay đổi. (FR-103)
 - **FR-006**: Lỗi khi nạp PHẢI được ghi theo từng mã và ngày, và không làm dừng các mã khác. (FR-108)
 - **FR-007**: Hệ thống PHẢI lưu dữ liệu thô nguyên bản, không ghi đè, phát hiện được file hỏng và cho phép xử lý lại từ đó. (FR-109)
-- **FR-008**: Hệ thống PHẢI nhận sự kiện doanh nghiệp từ file nhập tay. Nếu có thêm nguồn khác, xung đột phải được báo cáo. (FR-105)
+- **FR-008**: Hệ thống PHẢI nhận sự kiện doanh nghiệp từ file nhập tay, nhưng KHÔNG ĐƯỢC dừng khi file này thiếu thông tin. (FR-105)
+  - **Ngày chưa nhập:** dùng hệ số suy ra từ giá điều chỉnh của CafeF và đánh dấu “chưa xác minh”.
+  - **Ngày đã nhập:** sự kiện nhập tay được ưu tiên; chỗ khác với CafeF phải được báo cáo.
 - **FR-009**: Hệ thống NÊN lưu chỉ số VNINDEX. Chỉ số VN30 và thành phần rổ không có trong file CafeF, nên báo cáo ghi rõ là thiếu. (FR-104)
 
 **Chất lượng và điều chỉnh giá**
 
 - **FR-010**: Hệ thống PHẢI kiểm tra: quan hệ giữa bốn mức giá, giá và khối lượng hợp lệ, ngày trùng, thứ tự ngày, ngày thiếu hoặc thừa so với lịch, nhảy giá quá biên độ, khối lượng bằng 0 kéo dài, dữ liệu cũ. (FR-301, FR-302)
-- **FR-011**: Hệ thống PHẢI bỏ qua mã không đủ điều kiện phân tích kèm lý do, không ảnh hưởng mã khác. (FR-305)
-- **FR-012**: Hệ thống PHẢI dùng lịch giao dịch Việt Nam cấu hình được, và cảnh báo khi lịch khác với ngày có dữ liệu chỉ số. (FR-304)
-- **FR-013**: Hệ thống PHẢI lưu cả giá gốc và giá điều chỉnh. Khối lượng chỉ điều chỉnh theo sự kiện làm thay đổi số cổ phiếu, không theo cổ tức tiền. (FR-303)
+- **FR-011**: Hệ thống PHẢI bỏ qua mã không đủ điều kiện phân tích kèm lý do, không ảnh hưởng mã khác. Mã có dữ liệu mới nạp, hoặc có danh sách sự kiện vừa thay đổi, mà chưa qua kiểm tra chất lượng và điều chỉnh giá cũng là không đủ điều kiện. (FR-305)
+- **FR-012**: Hệ thống PHẢI dùng lịch giao dịch Việt Nam cấu hình được, theo lịch nghỉ lễ của Nhà nước, và cảnh báo khi lịch khác với ngày có dữ liệu chỉ số. (FR-304)
+- **FR-013**: Hệ thống PHẢI lưu cả giá gốc và giá điều chỉnh. Khối lượng chỉ điều chỉnh theo sự kiện làm thay đổi số cổ phiếu, không theo cổ tức tiền. Sự kiện suy ra không cho biết loại, nên không điều chỉnh khối lượng và phải được nêu trong báo cáo. (FR-303)
 - **FR-014**: Vùng giá tuyệt đối tại ngày *t* PHẢI chỉ dùng sự kiện có ngày giao dịch không hưởng quyền không muộn hơn *t*. (FR-303, nguyên tắc I)
-- **FR-015**: Hệ thống PHẢI so giá tự điều chỉnh với giá điều chỉnh của CafeF và báo mọi chỗ lệch quá 0,5%. Đây là cách chính để phát hiện sự kiện bị thiếu, vì chưa có nguồn thứ hai. (FR-105, FR-303)
+- **FR-015**: Hệ thống PHẢI so giá tự điều chỉnh với giá điều chỉnh của CafeF và báo mọi chỗ lệch quá 0,5%. Phép so này kiểm tra các sự kiện nhập tay. Nó không kiểm được sự kiện suy ra, vì hai giá không còn độc lập; các ngày đó PHẢI được liệt kê riêng. Chỗ lệch chưa có lời giải thích chỉ gây cảnh báo. (FR-105, FR-303)
 - **FR-016**: Hệ thống PHẢI so danh sách ngày giữa file giá gốc, file giá điều chỉnh và VNINDEX, rồi báo ngày bị thiếu ở từng file. (FR-302)
   - **Chỉ thiếu ở file giá gốc:** quy đổi ngược từ giá điều chỉnh bằng hệ số của hệ thống, và đánh dấu “quy đổi”. Phiên này không được tính vào phép so sánh ở FR-015, vì hai giá không còn độc lập.
   - **Thiếu ở cả hai file:** để trống. Chỉ báo tính trên các phiên có giá.
@@ -210,6 +221,9 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
 - **FR-022**: Hệ thống PHẢI tổng hợp tín hiệu bằng bỏ phiếu có trọng số, trọng số đặt trong cấu hình. Tín hiệu không mang thông tin không được làm loãng kết quả. (FR-601, FR-604a)
 - **FR-023**: Dự báo PHẢI gồm: xu thế, điểm cho từng lớp, độ tin cậy, mức đồng thuận, vùng hỗ trợ và kháng cự, đóng góp của từng phương pháp. Phase 1 gọi các điểm này là “điểm tin cậy”, không gọi là “xác suất”, vì chưa được hiệu chỉnh. (FR-603, FR-610)
 - **FR-024**: Khi thiếu tín hiệu hoặc tín hiệu mâu thuẫn mạnh, dự báo PHẢI được đánh dấu “không chắc chắn”. Dấu này phải tách biệt với xu thế: dự báo vẫn giữ xu thế có điểm cao nhất, không tự chuyển thành “đi ngang”. Nếu nhiều lớp có điểm cao nhất bằng nhau thì chọn “đi ngang” và đánh dấu “không chắc chắn”. (FR-607)
+  - **Thiếu tín hiệu:** số tín hiệu có ý kiến ít hơn `min_signals` (mặc định 2). Tín hiệu có ý kiến là tín hiệu có ảnh hưởng tới kết quả tổng hợp. Không đếm phương pháp bị lỗi, có trọng số 0, hoặc chạy được nhưng không có ý kiến.
+  - **Hệ quả được chấp nhận:** Phase 1 chỉ có phương pháp xu hướng báo được “đi ngang”. Khi hai phương pháp kia im lặng, dự báo “đi ngang” luôn là “không chắc chắn”, nhưng vẫn được chấm như mọi dự báo khác.
+  - **Độ tin cậy:** bình thường bằng điểm của lớp cao nhất. Khi “không chắc chắn”, vì bất kỳ lý do nào, thì lấy số nhỏ hơn giữa điểm đó và `p_min`. Điểm của từng lớp không đổi.
 - **FR-025**: Dự báo đã lưu KHÔNG ĐƯỢC sửa hay ghi đè. Mỗi dự báo phải truy ngược được về tín hiệu, dữ liệu, cấu hình, phiên bản chương trình và quy tắc nhãn. (FR-205, FR-609, FR-1108)
 - **FR-026**: Phiên bản mô hình PHẢI đổi khi bất kỳ phần nào ảnh hưởng tới dự báo thay đổi, kể cả logic của một phương pháp. Phiên bản này không đổi khi chỉ sửa phần không liên quan, ví dụ mức chi tiết của nhật ký. (FR-1108)
 
@@ -220,11 +234,12 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
   - **Cửa sổ dùng lại được:** từ 2017 đến hết 2024, gồm 16 cửa sổ. Được test lặp lại nhiều lần khi phát triển.
   - **Cửa sổ khóa (holdout):** từ 2025 đến hết 2026, gồm 4 cửa sổ. Mở lần lượt theo thời gian, mỗi lần một cửa sổ, chỉ để xác nhận kết quả. Cửa sổ đã mở được coi là đã dùng và chuyển sang nhóm dùng lại được.
   - Mỗi lần mở PHẢI được ghi lại. Không được chỉnh tham số dựa trên cửa sổ đang khóa.
+  - Kết quả của lần mở chỉ tính trên cửa sổ vừa mở, không gộp với các cửa sổ cũ, và không dùng để chọn bước tiếp theo.
 - **FR-029**: Hệ thống PHẢI tính: độ chính xác ba lớp, độ chính xác cân bằng, precision, recall và F1 theo lớp, bảng nhầm lẫn, Brier, log-loss, biểu đồ độ tin cậy và tỷ lệ đúng theo mức tin cậy. (FR-703)
 - **FR-030**: Dự báo tăng hoặc giảm được tính là đúng hướng khi nhãn thực tế trùng với hướng đó. Giá đi đúng chiều nhưng chưa vượt ngưỡng là sai. Chỉ số này PHẢI đi kèm độ phủ và tỷ lệ nền của nhãn trong cùng khoảng thời gian. (FR-703, G-03)
 - **FR-031**: Hệ thống PHẢI so với các baseline: đoán ngẫu nhiên, luôn chọn lớp phổ biến nhất, nhãn đã biết gần nhất, luôn tăng, và dự báo theo tần suất lịch sử của từng lớp. Baseline cuối là mốc so sánh cho Brier. Ở Phase 1, Brier chỉ để tham khảo, không dùng để kết luận, vì điểm tin cậy chưa được hiệu chỉnh. (FR-706, review B3)
 - **FR-032**: Hệ thống PHẢI dùng hai chỉ số chính để kết luận: (1) chênh lệch độ chính xác cân bằng so với từng baseline; (2) chênh lệch tỷ lệ đúng hướng so với tỷ lệ nền của chính các hướng đã dự báo. Cả hai tính trên mọi dự báo đã có nhãn, gồm cả dự báo “không chắc chắn”; báo cáo PHẢI có thêm kết quả tách riêng cho nhóm chắc chắn và nhóm không chắc chắn, chỉ để tham khảo. Các chỉ số chính PHẢI có khoảng tin cậy và số mẫu hiệu dụng, có tính đến việc các nhãn chồng lấn nhau và 5 mã tương quan cao. Báo cáo PHẢI nêu kết quả từng cửa sổ và số cửa sổ mà mô hình tốt hơn từng baseline. (FR-703, nguyên tắc V)
-- **FR-033**: Báo cáo backtest PHẢI đủ thông tin để chạy lại, và luôn có khối cảnh báo không tắt được: thiên lệch do chọn mã đang thuộc VN30, mẫu lệch về ngành tài chính, dữ liệu chỉ từ một nguồn, số cửa sổ khóa đã mở, số biến thể đã thử trên các cửa sổ dùng lại. (FR-710, FR-711, mục 12.2)
+- **FR-033**: Báo cáo backtest PHẢI đủ thông tin để chạy lại, và luôn có khối cảnh báo không tắt được: thiên lệch do chọn mã đang thuộc VN30, mẫu lệch về ngành tài chính, dữ liệu chỉ từ một nguồn, số sự kiện chưa xác minh, số cửa sổ khóa đã mở, số biến thể đã thử trên các cửa sổ dùng lại (của thí nghiệm và của toàn dự án), mã bị thiếu trong lần chạy. (FR-710, FR-711, mục 12.2)
 - **FR-034**: Báo cáo PHẢI có tuyên bố miễn trừ song ngữ Việt – Anh. (mục 1.4)
 - **FR-035**: Mọi backtest PHẢI gắn với một thí nghiệm. Giả thuyết và tiêu chí thành công bị khóa sau khi có kết quả đầu tiên. (FR-1110)
 - **FR-036**: Mọi ngưỡng dùng để quyết định (chất lượng dữ liệu, mức “không chắc chắn”, độ dài cửa sổ) PHẢI có giá trị trong cấu hình và được ghi vào sổ thí nghiệm trước backtest đầu tiên. (FR-1110, review M3)
@@ -237,8 +252,8 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
 - **FR-040**: Mỗi lần chạy PHẢI có mã định danh, và mã này tra được trong nhật ký. (FR-1003)
 - **FR-041**: Thông tin bí mật KHÔNG ĐƯỢC xuất hiện trong mã nguồn, cấu hình, nhật ký hay báo cáo. (FR-1005)
 - **FR-042**: Lỗi hoặc ngắt giữa chừng KHÔNG ĐƯỢC làm hỏng dữ liệu đã lưu. Cấu trúc kho dữ liệu phải nâng cấp được theo phiên bản. (FR-201, FR-202, FR-203, NFR-03)
-- **FR-043**: Sau mỗi phiên giao dịch, hệ thống PHẢI tự tải file CafeF mới rồi chạy đủ các bước: nạp, kiểm tra chất lượng, điều chỉnh giá, phân tích, lưu dự báo. Việc này chỉ chạy vào ngày giao dịch và sau giờ chốt dữ liệu. Giờ chạy và khoảng cách thử lại nằm trong cấu hình. (FR-901, FR-902, kéo từ Phase 2 sang)
-- **FR-044**: Khi nguồn chưa có dữ liệu của phiên mới, hệ thống PHẢI thử lại cho tới giờ mở cửa phiên kế tiếp. Dữ liệu đã tải trước đó không được làm hệ thống bỏ qua lần thử lại. (FR-902, review H3)
+- **FR-043**: Sau mỗi phiên giao dịch, hệ thống PHẢI mặc định tự kiểm tra và tải file CafeF mới, rồi chạy đủ các bước: nạp, kiểm tra chất lượng, điều chỉnh giá, phân tích, lưu dự báo. Hệ thống chỉ xử lý phiên giao dịch, sau giờ chốt dữ liệu. Ngày nghỉ không tạo phiên mới. Giờ chạy và khoảng cách thử lại nằm trong cấu hình. (FR-901, FR-902, kéo từ Phase 2 sang)
+- **FR-044**: Khi nguồn chưa có dữ liệu của phiên mới, hệ thống PHẢI thử lại cho tới giờ mở cửa phiên kế tiếp, kể cả khi khoảng chờ rơi vào cuối tuần hoặc ngày lễ. Dữ liệu đã tải trước đó không được làm hệ thống bỏ qua lần thử lại. (FR-902, review H3)
 - **FR-045**: Hệ thống PHẢI tự xác định dự báo thật từ thời điểm tạo và ngày dữ liệu mới nhất đã dùng, không dựa vào lệnh đã chạy. Với mỗi mã, ngày, khung và phiên bản mô hình, chỉ dự báo thật đầu tiên được dùng để chấm; các bản khác vẫn được lưu. (FR-205, FR-904, review H4)
 - **FR-046**: Mỗi lần chạy tự động thất bại hoặc bị lỡ PHẢI để lại lý do, và người dùng xem được bằng một lệnh trạng thái. (FR-1004)
 
@@ -247,7 +262,7 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
 - **Mã cổ phiếu**: mã, sàn, ngành, có thuộc VN30 không, trạng thái giao dịch.
 - **Giá ngày**: giá và khối lượng của một mã trong một phiên, kèm nguồn, thời điểm tải và dấu “quy đổi” nếu giá gốc được suy từ giá điều chỉnh. Có bản gốc và bản điều chỉnh.
 - **Chỉ số ngày**: giá trị VNINDEX, VN30 theo phiên.
-- **Sự kiện doanh nghiệp**: mã, ngày không hưởng quyền, loại, tỷ lệ hoặc số tiền, nguồn. Một mã có thể có nhiều sự kiện trong cùng ngày.
+- **Sự kiện doanh nghiệp**: mã, ngày không hưởng quyền, loại, tỷ lệ hoặc số tiền, nguồn, đã xác minh hay chưa. Một mã có thể có nhiều sự kiện trong cùng ngày.
 - **Vấn đề chất lượng**: mã, ngày, quy tắc vi phạm, mức nghiêm trọng.
 - **Kết quả so sánh giá điều chỉnh**: ngày lệch giữa giá tự điều chỉnh và giá của CafeF, theo mã.
 - **Cửa sổ kiểm tra**: ngày đầu, ngày cuối, đang khóa hay dùng lại được, thời điểm mở.
@@ -262,7 +277,7 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
 ### Measurable Outcomes
 
 - **SC-001**: Cả 5 mã có ít nhất 8 năm dữ liệu giá. Mọi ngày thiếu được liệt kê trong báo cáo.
-- **SC-002**: 100% chỗ lệch quá 0,5% giữa giá tự điều chỉnh và giá điều chỉnh của CafeF, trong khoảng thời gian backtest, được liệt kê và có lời giải thích.
+- **SC-002**: 100% chỗ lệch quá 0,5% giữa giá tự điều chỉnh và giá điều chỉnh của CafeF, trong khoảng thời gian backtest, và 100% sự kiện chưa xác minh được liệt kê trong báo cáo. Thiếu lời giải thích hoặc thiếu thông tin sự kiện không làm dừng bước nào.
 - **SC-003**: Ít nhất 3 sự kiện thật, gồm ít nhất 1 cổ tức bằng cổ phiếu hoặc phát hành thêm, cho giá điều chỉnh lệch không quá 0,1% so với tính tay.
 - **SC-004**: Một ngày phân tích cho đủ 10 dự báo (5 mã × 2 khung) từ ít nhất 3 phương pháp. Toàn bộ quy trình cho ngày đó xong dưới 5 phút, không tính lần tải lịch sử đầu tiên.
 - **SC-005**: Backtest 10 năm cho 5 mã với một cấu hình xong dưới 15 phút trên máy 2 vCPU, 4 GB RAM.
@@ -273,6 +288,7 @@ Mã trong ngoặc là yêu cầu gốc trong `requirements.md`. Mã `FR-0xx` là
   - **Tốt hơn:** khoảng tin cậy của cả hai chỉ số nằm hoàn toàn về phía tốt hơn.
   - **Không tốt hơn:** khoảng tin cậy của ít nhất một chỉ số nằm hoàn toàn về phía kém hơn.
   - **Chưa đủ dữ liệu để kết luận:** mọi trường hợp còn lại.
+  - Báo cáo chỉ nêu bước tiếp theo khi đủ cả 5 mã và đủ 16 cửa sổ dùng lại được. Thiếu thì nêu lý do.
 - **SC-010**: Thêm một phương pháp phân tích mới mà không sửa file nào trong phần lõi.
 - **SC-011**: Trong đợt chạy thử 10 phiên liên tiếp, mỗi phiên đều có đủ 10 dự báo thật, hoặc có lý do rõ ràng cho từng dự báo bị thiếu. Không phiên nào bị lỡ mà không có ghi nhận.
 
@@ -293,7 +309,7 @@ Chất lượng dự báo **không** phải điều kiện nghiệm thu Phase 1.
 - Có cả giá gốc và giá điều chỉnh cho 5 mã đến 18/12/2026. Mã ngắn nhất là MBB, từ 01/11/2011. Nguồn này đủ điều kiện độ dài lịch sử của A-01.
 - File giá gốc thiếu 6 phiên 05–12/01/2023 ở cả 5 mã, trong khi file điều chỉnh có. Từ năm 2015, các phiên thiếu ở cả hai file so với VNINDEX là: 03/02/2025 (cả 5 mã), 17/04/2018 (STB), 14/08/2025 (VCB, VNM).
 - Một số dòng có bốn mức giá không hợp lệ (3–27 dòng mỗi mã trên toàn lịch sử, 3–7 dòng từ năm 2015).
-- Không có danh sách sự kiện doanh nghiệp, nên sự kiện phải nhập tay (A-02). Không có chỉ số VN30.
+- Không có danh sách sự kiện doanh nghiệp, nhưng suy ra được ngày và hệ số từ hai loại giá (A-02). Với 5 mã từ năm 2015 có 77 ngày, và giá dựng lại lệch tối đa 0,008%. Không có chỉ số VN30.
 - Giá gốc và giá điều chỉnh cùng một nhà cung cấp. Nếu CafeF sai ở cả hai file thì hệ thống không phát hiện được. Đây là rủi ro đã chấp nhận ở Phase 1.
 
 **Các giả định khác:**
@@ -307,7 +323,7 @@ Chất lượng dự báo **không** phải điều kiện nghiệm thu Phase 1.
 - h5 là khung chính để rút kết luận, vì h20 có rất ít mẫu độc lập (`requirements.md` mục 18).
 - Phase 1 chỉ báo cáo khoảng tin cậy. Kiểm định ý nghĩa đầy đủ (FR-707) thuộc Phase 2.
 - Chạy tự động diễn ra trên máy cá nhân, nên máy phải bật và có mạng trong khoảng từ giờ chốt dữ liệu đến trước giờ mở cửa phiên kế tiếp.
-- Chưa kiểm tra giờ CafeF phát hành file mỗi ngày, địa chỉ tải có ổn định không, và điều khoản có cho tải tự động không. Cần xác nhận ba điểm này khi lập kế hoạch. Nếu không được phép tải tự động thì quay về tải tay.
+- CafeF thường phát hành file trong khoảng 21:33–22:16 và địa chỉ tải theo mẫu ổn định ([research.md](./research.md) R1, R2). Không tìm thấy điều khoản về tải tự động; chủ dự án đã biết và chọn bật mặc định. Nếu bị chặn thì quay về tải tay.
 - Phase 1 chỉ lưu dự báo thật. Việc chấm điểm chúng thuộc Phase 2.
 
 **Đã cập nhật tài liệu nguồn.** Theo constitution, `requirements.md` có thứ tự ưu tiên cao hơn spec. Các điểm sau đã được đưa vào `requirements.md` v0.6 (mục 19) và `features.md` v0.5 ngày 2026-12-19:
@@ -319,4 +335,6 @@ Chất lượng dự báo **không** phải điều kiện nghiệm thu Phase 1.
 | Kéo chạy tự động theo lịch và đánh dấu dự báo thật từ Phase 2 sang Phase 1; xác định dự báo thật theo thời điểm tạo thay vì theo lệnh | FR-901, FR-902, FR-904, FR-1004, mục 11, mục 12.1 |
 | Quy tắc quyết định sang Phase 2 theo kết luận của h5 | Mục 11 (cổng chuyển phase), mục 12.1 |
 | Nhiều cửa sổ kiểm tra 6 tháng; mở dần từng cửa sổ khóa | FR-702, mục 12.3 |
+| Không chặn khi thiếu thông tin sự kiện; mặc định tải tự động; lịch nghỉ theo Nhà nước (`requirements.md` v0.7, `features.md` v0.6) | FR-101, FR-105, FR-303, FR-304, A-01, A-02, mục 12.1 Phase 1 (a), mục 20 |
 | Bổ sung theo review: baseline theo tần suất, tách “không chắc chắn” khỏi “đi ngang”, điều chỉnh khối lượng, phiên bản mô hình theo logic | FR-706, FR-607, FR-303, FR-1108 |
+| Ngày nghỉ không tạo phiên mới nhưng vẫn chạy bù phiên chưa xong (`requirements.md` v0.8, `features.md` v0.8) | FR-902 |

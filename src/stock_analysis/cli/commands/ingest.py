@@ -1,0 +1,105 @@
+"""`sa ingest`: nạp giá từ file nạp tay, hoặc tải phiên gần nhất."""
+
+from dataclasses import asdict
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.output import (
+    CommandResult,
+    ConfigOption,
+    ErrorItem,
+    JsonOption,
+    SymbolsOption,
+    parse_symbols,
+    run_command,
+)
+from stock_analysis.pipeline.ingest import IngestReport, run_ingest
+
+
+class Mode(StrEnum):
+    BACKFILL = "backfill"
+    INCREMENTAL = "incremental"
+
+
+def fill_result(result: CommandResult, report: IngestReport, step: str) -> None:
+    """Đổi báo cáo nạp dữ liệu thành kết quả của lệnh."""
+    if report.status == "waiting":
+        result.lines.append(f"Đang chờ nguồn: {report.message}")
+        return
+    if report.status == "failed" and report.source_status is not None:
+        result.status = "failed"
+        day = None if report.session is None else report.session.isoformat()
+        result.errors.append(ErrorItem(str(report.message), date=day, step=step))
+        return
+
+    result.status = "ok" if report.status == "ok" else report.status
+    if report.message:
+        result.lines.append(report.message)
+    for item in report.items:
+        data = asdict(item)
+        del data["errors"]
+        result.items.append(data)
+        result.errors += [
+            ErrorItem(f"{item.symbol}: {error}", symbol=item.symbol, step=step)
+            for error in item.errors
+        ]
+        result.lines.append(
+            f"{item.symbol:<8} mới {item.inserted:>6}  sửa {item.updated:>4}  "
+            f"giữ nguyên {item.unchanged:>6}  {item.first_date or '-'} → {item.last_date or '-'}"
+        )
+        if item.files:
+            result.lines.append(f"         nguồn: {', '.join(item.files)}")
+        result.lines += [f"         cảnh báo: {warning}" for warning in item.warnings]
+
+
+def ingest(
+    file: Annotated[
+        list[Path] | None,
+        typer.Option("--file", help="File zip của CafeF để nạp tay; lặp lại được."),
+    ] = None,
+    mode: Annotated[
+        Mode,
+        typer.Option(help="File CafeF chứa toàn bộ lịch sử nên hai chế độ so như nhau."),
+    ] = Mode.INCREMENTAL,
+    date_from: Annotated[
+        datetime | None, typer.Option("--from", formats=["%Y-%m-%d"], help="Từ ngày.")
+    ] = None,
+    date_to: Annotated[
+        datetime | None, typer.Option("--to", formats=["%Y-%m-%d"], help="Đến ngày.")
+    ] = None,
+    symbols: SymbolsOption = "all",
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Chỉ cho biết sẽ thay đổi gì.")
+    ] = False,
+    config: ConfigOption = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Nạp giá vào cơ sở dữ liệu."""
+
+    def action(result: CommandResult) -> None:
+        with open_app(config) as context:
+            context.repository.migrate()
+            report = run_ingest(
+                source=context.data_source(),
+                repository=context.repository,
+                config=context.config,
+                clock=context.clock,
+                calendar=context.calendar,
+                paths=file,
+                symbols=parse_symbols(symbols),
+                date_from=None if date_from is None else date_from.date(),
+                date_to=None if date_to is None else date_to.date(),
+                dry_run=dry_run,
+            )
+            fill_result(result, report, "ingest")
+
+    run_command("ingest", as_json=as_json, action=action)
+
+
+def register(app: typer.Typer) -> None:
+    app.command()(ingest)

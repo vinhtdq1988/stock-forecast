@@ -4,9 +4,9 @@
 | Mục | Nội dung |
 |---|---|
 | Tên mã dự án | `stock-analysis` |
-| Phiên bản tài liệu | 0.6 (khớp với spec Phase 1) |
+| Phiên bản tài liệu | 0.8 (chạy bù vào ngày nghỉ) |
 | Ngày | 2026-12-19 |
-| Trạng thái | Draft – đã chốt phạm vi Phase 1 theo [spec 001](../specs/001-trend-forecast-poc/spec.md). Trước khi lập kế hoạch còn phải xác nhận ba điểm về file CafeF (A-01) |
+| Trạng thái | Draft – đã chốt phạm vi Phase 1 theo [spec 001](../specs/001-trend-forecast-poc/spec.md). |
 | Giai đoạn hiện tại | **PoC** – dùng nguồn dữ liệu **miễn phí**, **5 mã VN30** chọn ngẫu nhiên (xem 12.2) |
 
 ### Lịch sử thay đổi
@@ -18,6 +18,8 @@
 | 0.4 | Áp dụng trả lời câu 4–11 (mục 13.2): dashboard là kênh chính, đưa về Phase 2 (FR-805, FR-803); song ngữ (NFR-12); truy cập VPS qua biến môi trường (C-06, NFR-07, NFR-08); phát hành là mục tiêu cuối cùng (C-07, FR-807, R-14); mô phỏng chiến lược dời sang Phase 4 (FR-704, FR-705); trạng thái học mặc định chờ duyệt (FR-1107); giá trị mặc định cho shadow & promotion (FR-1109). Chi tiết ở mục 17. |
 | 0.5 | Áp dụng trả lời câu 2 và câu 12 (mục 13.2): chốt hai khung h5 + h20, ngưỡng nhãn theo ATR với k = 0,5 (FR-602); cảnh báo chỉ hiển thị trên dashboard, không bật thông báo đẩy (FR-804, FR-1004, FR-805); thêm rủi ro R-16. Chi tiết ở mục 18. |
 | 0.6 | Áp dụng các quyết định ngày 2026-12-19 trong [spec 001](../specs/001-trend-forecast-poc/spec.md): Phase 1 chỉ dùng file CafeF (FR-101, FR-102, FR-110, FR-111); cách tính “đúng hướng”, bỏ mục tiêu 55% (G-03, FR-703, M11); chạy tự động và dự báo thật từ Phase 1 (FR-901…904, FR-1004); quy tắc quyết định sang Phase 2 (mục 11); nhiều cửa sổ kiểm tra 6 tháng (FR-702, 12.3); bổ sung theo review (FR-303, FR-607, FR-706, FR-1108); nhiều sự kiện trong cùng ngày, tín hiệu không mang thông tin và phiên thiếu ở file giá gốc (FR-302, FR-303, FR-601, FR-602). Chi tiết ở mục 19. |
+| 0.7 | Ba quyết định ngày 2026-12-19 để không việc làm tay nào chặn Phase 1: thiếu thông tin sự kiện doanh nghiệp thì dùng hệ số suy ra từ CafeF (FR-105, FR-303, A-02, 12.1, R-04); mặc định tự tải file CafeF (FR-101, A-01, NFR-11); lịch nghỉ theo Nhà nước (FR-304). Chi tiết ở mục 20. |
+| 0.8 | Sửa mâu thuẫn trong FR-902: ngày nghỉ không tạo phiên mới, nhưng vẫn chạy bù phiên gần nhất chưa xong. Bản trước: `archive/requirements-v0.7.md`. |
 
 ---
 
@@ -108,8 +110,8 @@ Kết quả của hệ thống là **thông tin tham khảo dựa trên thống 
 | C-07 | Giai đoạn đầu kết quả **chỉ dùng cá nhân**. Phát hành cho người khác là mục tiêu cuối cùng, chỉ thực hiện khi đạt các điều kiện FR-807. |
 
 ### 4.2 Giả định
-- A-01: Có thể lấy ≥ 8–10 năm dữ liệu OHLCV ngày cho 5 mã pilot **từ nguồn miễn phí**. **Đã kiểm tra ngày 2026-12-19:** file CafeF đủ cho cả 5 mã, mã ngắn nhất (MBB) có từ 01/11/2011. Còn ba điểm phải xác nhận khi lập kế hoạch: giờ CafeF phát hành file mỗi ngày, địa chỉ tải có ổn định không, điều khoản có cho tải tự động không. Nếu không được tải tự động thì quay về tải tay.
-- A-02: File CafeF có giá đã điều chỉnh nhưng **không có** danh sách sự kiện doanh nghiệp. Vì vậy sự kiện của 5 mã pilot được **nhập tay** vào file cấu hình (số lượng mã ít nên khả thi), rồi kiểm tra bằng cách so với giá điều chỉnh của CafeF (FR-303).
+- A-01: Có thể lấy ≥ 8–10 năm dữ liệu OHLCV ngày cho 5 mã pilot **từ nguồn miễn phí**. **Đã kiểm tra ngày 2026-12-19:** file CafeF đủ cho cả 5 mã, mã ngắn nhất (MBB) có từ 01/11/2011. File thường ra trong khoảng 21:33–22:16 và địa chỉ tải theo một mẫu ổn định. Không tìm thấy điều khoản về tải tự động; chủ dự án đã biết và chọn bật mặc định. Nếu bị chặn thì quay về tải tay.
+- A-02: File CafeF có giá đã điều chỉnh nhưng **không có** danh sách sự kiện doanh nghiệp. Ngày và hệ số điều chỉnh được **suy ra** bằng cách so hai loại giá. Người dùng có thể **nhập tay** để xác minh hoặc thay thế, nhưng không bắt buộc (FR-105).
 - A-03: Dữ liệu cơ bản (BCTC theo quý) và dòng tiền khối ngoại là *tùy chọn*, bổ sung ở phase sau.
 - A-04: Một người vận hành, không cần đa người dùng/phân quyền phức tạp ở giai đoạn đầu. Khi phát hành (FR-807) cần đa người dùng và phân quyền.
 
@@ -184,11 +186,11 @@ Ký hiệu ưu tiên (MoSCoW): **M** = Must, **S** = Should, **C** = Could. Cộ
 
 | ID | Yêu cầu | Ưu tiên | Phase |
 |---|---|---|---|
-| FR-101 | Lấy OHLCV ngày theo mã và khoảng ngày từ nguồn miễn phí. **Phase 1:** một nguồn duy nhất là **file CafeF** (tự động tải hoặc nạp tay); mọi báo cáo phải ghi rõ dữ liệu chưa được đối chiếu với nguồn độc lập. **Phase 2:** thêm ít nhất **một nguồn API miễn phí**. Không được yêu cầu trả phí/đăng ký gói trả phí để chạy PoC. | M | 1 (file), 2 (API) |
+| FR-101 | Lấy OHLCV ngày theo mã và khoảng ngày từ nguồn miễn phí. **Phase 1:** một nguồn duy nhất là **file CafeF**, **mặc định tự kiểm tra và tải hằng ngày**, và vẫn nạp tay được; mọi báo cáo phải ghi rõ dữ liệu chưa được đối chiếu với nguồn độc lập. **Phase 2:** thêm ít nhất **một nguồn API miễn phí**. Không được yêu cầu trả phí/đăng ký gói trả phí để chạy PoC. | M | 1 (file), 2 (API) |
 | FR-102 | Mỗi nguồn là một adapter cài `MarketDataSource`; chọn nguồn qua cấu hình. Phase 1 cấu hình một nguồn chính là file CafeF, không có nguồn dự phòng. Từ Phase 2 hỗ trợ **fallback** sang nguồn dự phòng khi nguồn chính lỗi. | M | 1, 2 (fallback) |
 | FR-103 | Hỗ trợ **backfill** lịch sử (một lần) và **cập nhật gia tăng** hằng ngày (chỉ lấy phần mới, idempotent – chạy lại không tạo trùng). | M | 1 |
 | FR-104 | Lấy danh sách thành phần VN30 và chỉ số VN30, VNINDEX (để tính sức mạnh tương đối, beta, bối cảnh thị trường). | S | 1 |
-| FR-105 | Lấy sự kiện doanh nghiệp (cổ tức tiền/cổ phiếu, chia tách, phát hành thêm) hoặc giá điều chỉnh. Nếu nguồn miễn phí không có/không đủ tin cậy: hỗ trợ **file sự kiện thủ công** (CSV/YAML) cho 5 mã pilot làm nguồn thay thế (adapter `ManualCorporateActions`). | M | 1 |
+| FR-105 | Lấy sự kiện doanh nghiệp (cổ tức tiền/cổ phiếu, chia tách, phát hành thêm) hoặc giá điều chỉnh. Nếu nguồn miễn phí không có/không đủ tin cậy: hỗ trợ **file sự kiện thủ công** (CSV/YAML) cho 5 mã pilot làm nguồn thay thế (adapter `ManualCorporateActions`). **Thiếu thông tin sự kiện không được chặn bước nào:** ngày chưa nhập dùng hệ số suy ra từ giá điều chỉnh của nguồn và được đánh dấu “chưa xác minh”; sự kiện nhập tay luôn được ưu tiên. | M | 1 |
 | FR-106 | Lấy dữ liệu bổ sung nếu nguồn có: giao dịch khối ngoại, tự doanh, thỏa thuận. | C | 3 |
 | FR-107 | Lấy chỉ tiêu cơ bản theo quý (EPS, ROE, P/E, P/B…). | C | 3 |
 | FR-108 | Có cơ chế retry với backoff, rate-limit, timeout; ghi log lỗi theo từng mã/ngày. | M | 1 |
@@ -212,8 +214,8 @@ Ký hiệu ưu tiên (MoSCoW): **M** = Must, **S** = Should, **C** = Could. Cộ
 |---|---|---|---|
 | FR-301 | Kiểm tra ràng buộc: `low ≤ open,close ≤ high`, giá/khối lượng ≥ 0, không trùng ngày, thứ tự thời gian. | M | 1 |
 | FR-302 | Phát hiện ngày thiếu (so với lịch giao dịch), bất thường (nhảy giá vượt biên độ, khối lượng = 0 bất thường) và đưa vào báo cáo chất lượng. So danh sách ngày giữa file giá gốc, file giá điều chỉnh và VNINDEX, rồi báo ngày bị thiếu ở từng file. Phiên **chỉ thiếu ở file giá gốc** được quy đổi ngược từ giá điều chỉnh (FR-303). Phiên **thiếu ở cả hai file** thì để trống, không điền giá đoán; chỉ báo tính trên các phiên có giá. | M | 1 |
-| FR-303 | **Điều chỉnh giá** theo sự kiện doanh nghiệp, lưu cả giá gốc và giá điều chỉnh; Analyzer dùng giá điều chỉnh theo mặc định. Tại thời điểm *t*, các **mức giá tuyệt đối** (hỗ trợ/kháng cự, trần/sàn) chỉ dùng sự kiện có ngày GDKHQ ≤ *t*; mô phỏng giao dịch dùng giá gốc. **Khối lượng** chỉ điều chỉnh theo sự kiện làm thay đổi số cổ phiếu (cổ tức cổ phiếu, thưởng, chia tách, phát hành thêm), **không** theo cổ tức tiền. Khi một mã có **nhiều sự kiện trong cùng ngày**, hệ số phải tính gộp trong một công thức, không nhân các hệ số riêng lẻ. **Quy đổi ngược:** phiên chỉ thiếu ở file giá gốc có giá gốc = giá điều chỉnh của nguồn / hệ số của hệ thống, và phải được đánh dấu “quy đổi”. Phải so giá tự điều chỉnh với giá điều chỉnh của nguồn và báo mọi chỗ lệch quá ngưỡng cấu hình (mặc định 0,5%) để phát hiện sự kiện bị thiếu; phiên “quy đổi” không được tính vào phép so này, vì hai giá không còn độc lập. | M | 1 |
-| FR-304 | Quản lý lịch giao dịch VN (cuối tuần, nghỉ lễ) qua cấu hình/nguồn bên ngoài. | M | 1 |
+| FR-303 | **Điều chỉnh giá** theo sự kiện doanh nghiệp, lưu cả giá gốc và giá điều chỉnh; Analyzer dùng giá điều chỉnh theo mặc định. Tại thời điểm *t*, các **mức giá tuyệt đối** (hỗ trợ/kháng cự, trần/sàn) chỉ dùng sự kiện có ngày GDKHQ ≤ *t*; mô phỏng giao dịch dùng giá gốc. **Khối lượng** chỉ điều chỉnh theo sự kiện làm thay đổi số cổ phiếu (cổ tức cổ phiếu, thưởng, chia tách, phát hành thêm), **không** theo cổ tức tiền. Khi một mã có **nhiều sự kiện trong cùng ngày**, hệ số phải tính gộp trong một công thức, không nhân các hệ số riêng lẻ. **Quy đổi ngược:** phiên chỉ thiếu ở file giá gốc có giá gốc = giá điều chỉnh của nguồn / hệ số của hệ thống, và phải được đánh dấu “quy đổi”. Phải so giá tự điều chỉnh với giá điều chỉnh của nguồn và báo mọi chỗ lệch quá ngưỡng cấu hình (mặc định 0,5%) để phát hiện sự kiện bị thiếu; phiên “quy đổi” không được tính vào phép so này, vì hai giá không còn độc lập. **Sự kiện suy ra** (FR-105) cũng không kiểm được bằng phép so này, nên phải được liệt kê riêng là “chưa xác minh”. Nó không làm đổi khối lượng vì không rõ loại, và không bị coi là “nghi vấn thiếu sự kiện” ở FR-1101. | M | 1 |
+| FR-304 | Quản lý lịch giao dịch VN (cuối tuần, nghỉ lễ) qua cấu hình/nguồn bên ngoài. Ngày nghỉ theo **lịch nghỉ lễ của Nhà nước**, gồm nghỉ bù và hoán đổi; không chờ thông báo riêng của HOSE. | M | 1 |
 | FR-305 | Xử lý mã bị tạm ngừng giao dịch / chưa đủ dữ liệu: đánh dấu và bỏ qua có lý do, không làm hỏng pipeline. | S | 1 |
 | FR-306 | Dữ liệu không đạt chất lượng ngưỡng cấu hình thì **chặn bước phân tích** cho mã đó và cảnh báo. | S | 2 |
 
@@ -305,7 +307,7 @@ Ký hiệu ưu tiên (MoSCoW): **M** = Must, **S** = Should, **C** = Could. Cộ
 | ID | Yêu cầu | Ưu tiên | Phase |
 |---|---|---|---|
 | FR-901 | Pipeline hằng ngày. **Phase 1:** *tải file và ingest → quality check → điều chỉnh giá → tính chỉ báo → chạy Analyzer → tổng hợp → lưu dự báo*. **Phase 2** thêm: *chấm điểm dự báo đáo hạn → giám sát → tái học (khi đến lịch) → báo cáo/thông báo*. Ba bước chấm điểm, giám sát, tái học thuộc M11. | M | 1 (đến bước lưu), 2 |
-| FR-902 | Lập lịch bằng cron hoặc scheduler nội bộ; chỉ chạy vào **ngày giao dịch** và sau giờ chốt dữ liệu. Nếu nguồn chưa có dữ liệu của phiên mới thì thử lại **cho tới giờ mở cửa phiên kế tiếp**. Nếu máy tắt hoặc mất mạng vào giờ chạy thì chạy bù khi hoạt động lại. Giờ chạy và khoảng cách thử lại nằm trong cấu hình. | M | 1 |
+| FR-902 | Lập lịch bằng cron hoặc scheduler nội bộ; chỉ xử lý dữ liệu của **phiên giao dịch**, sau giờ chốt dữ liệu. Ngày nghỉ không tạo phiên mới, nhưng vẫn chạy bù phiên gần nhất chưa xong. Nếu nguồn chưa có dữ liệu của phiên mới thì thử lại **cho tới giờ mở cửa phiên kế tiếp**. Nếu máy tắt hoặc mất mạng vào giờ chạy thì chạy bù khi hoạt động lại. Giờ chạy và khoảng cách thử lại nằm trong cấu hình. | M | 1 |
 | FR-903 | Mỗi bước **idempotent** và có thể chạy lại riêng lẻ; lỗi ở một mã không làm hỏng các mã khác. | M | 1 |
 | FR-904 | **Dự báo thật** là dự báo được tạo **trước giờ mở cửa phiên kế tiếp** và chỉ dùng dữ liệu đến ngày dự báo. Hệ thống tự xác định điều này từ thời điểm tạo và ngày dữ liệu mới nhất đã dùng, **không** dựa vào lệnh đã chạy. Với mỗi mã, ngày, khung và model spec, chỉ dự báo thật **đầu tiên** được tính vào forward test; các bản khác vẫn được lưu. Ví dụ: chạy bù cho thứ Hai lúc 07:00 sáng thứ Ba vẫn là dự báo thật, lúc 10:00 thì không. Ngoài ra cung cấp lệnh chạy lại/bù (rerun/backfill) cho khoảng ngày bất kỳ. | M (dự báo thật), S (lệnh bù) | 1 (dự báo thật), 2 (lệnh bù) |
 
@@ -388,7 +390,7 @@ Ngày D+N   evaluate: ForecastOutcome, SignalOutcome, baseline sống
 | NFR-08 | Triển khai | Đóng gói bằng **Docker/docker-compose** (hoặc virtualenv + systemd); một lệnh triển khai; có tài liệu cài đặt & vận hành. Script triển khai đọc thông tin VPS từ biến môi trường của C-06 và kiểm tra trước hệ điều hành, tài nguyên, Docker trên VPS. |
 | NFR-09 | Khả năng quan sát | Log tập trung trên máy, truy vết được từ một dự báo ⇒ dữ liệu đầu vào ⇒ phiên bản cấu hình. |
 | NFR-10 | Khả năng bảo trì | Mã nguồn tuân thủ chuẩn style (formatter/linter/type-check), docstring cho port công khai, tài liệu kiến trúc và hướng dẫn viết plugin. |
-| NFR-11 | Tuân thủ nguồn dữ liệu | Tôn trọng điều khoản sử dụng, giới hạn tần suất của nguồn dữ liệu miễn phí (kiểm tra điều khoản từng nguồn trước khi dùng; dữ liệu chỉ dùng cho nghiên cứu cá nhân/PoC, không tái phân phối); cache để không gọi lặp. Ghi nhận nguồn + thời điểm tải trong metadata (`source`, `ingested_at`). |
+| NFR-11 | Tuân thủ nguồn dữ liệu | Tôn trọng điều khoản sử dụng, giới hạn tần suất của nguồn dữ liệu miễn phí (kiểm tra điều khoản từng nguồn trước khi dùng; với CafeF đã kiểm tra và không tìm thấy điều khoản, xem A-01; dữ liệu chỉ dùng cho nghiên cứu cá nhân/PoC, không tái phân phối); cache để không gọi lặp. Ghi nhận nguồn + thời điểm tải trong metadata (`source`, `ingested_at`). |
 | NFR-12 | Địa phương hóa | Múi giờ Asia/Ho_Chi_Minh; **song ngữ Việt – Anh** (13.2-6) cho dashboard, báo cáo, giải thích và disclaimer; mặc định hiển thị tiếng Việt, chuyển ngôn ngữ được. Mọi chuỗi hiển thị nằm trong file ngôn ngữ; thiếu bản dịch là lỗi kiểm thử. |
 
 ---
@@ -513,7 +515,7 @@ Quy tắc này phải được ghi vào sổ thí nghiệm trước backtest đ�
 
 | Phase | Điều kiện nghiệm thu |
 |---|---|
-| 1 | (a) Nạp ≥ 8 năm dữ liệu từ file CafeF cho **cả 5 mã pilot**, qua kiểm tra chất lượng và liệt kê mọi ngày thiếu; mọi chỗ lệch quá 0,5% giữa giá tự điều chỉnh và giá điều chỉnh của CafeF trong khoảng thời gian backtest được liệt kê và có lời giải thích; (b) giá điều chỉnh đúng với ít nhất 3 sự kiện đối chiếu thủ công (gồm ít nhất 1 cổ tức bằng cổ phiếu/phát hành thêm); (c) ≥ 3 Analyzer chạy ra `Signal` hợp lệ; (d) backtest walk-forward chạy tái lập được trên ≥ 16 cửa sổ kiểm tra, xuất báo cáo so với baseline và có kết luận theo mục 11 cho mỗi khung; (e) test chống look-ahead đạt; (f) Forecast lưu đủ version kép và quy tắc nhãn (FR-1108), mọi backtest gắn với một thí nghiệm (FR-1110); (g) chạy thử tự động 10 phiên liên tiếp: mỗi phiên có đủ 10 dự báo thật (5 mã × 2 khung), hoặc có lý do rõ ràng cho từng dự báo bị thiếu. |
+| 1 | (a) Nạp ≥ 8 năm dữ liệu từ file CafeF cho **cả 5 mã pilot**, qua kiểm tra chất lượng và liệt kê mọi ngày thiếu; mọi chỗ lệch quá 0,5% giữa giá tự điều chỉnh và giá điều chỉnh của CafeF trong khoảng thời gian backtest, và mọi sự kiện chưa xác minh, được liệt kê trong báo cáo (thiếu lời giải thích không chặn nghiệm thu); (b) giá điều chỉnh đúng với ít nhất 3 sự kiện đối chiếu thủ công (gồm ít nhất 1 cổ tức bằng cổ phiếu/phát hành thêm); (c) ≥ 3 Analyzer chạy ra `Signal` hợp lệ; (d) backtest walk-forward chạy tái lập được trên ≥ 16 cửa sổ kiểm tra, xuất báo cáo so với baseline và có kết luận theo mục 11 cho mỗi khung; (e) test chống look-ahead đạt; (f) Forecast lưu đủ version kép và quy tắc nhãn (FR-1108), mọi backtest gắn với một thí nghiệm (FR-1110); (g) chạy thử tự động 10 phiên liên tiếp: mỗi phiên có đủ 10 dự báo thật (5 mã × 2 khung), hoặc có lý do rõ ràng cho từng dự báo bị thiếu. |
 | 2 | (a) ≥ 4 nguyên lý phân tích khác nhau hoạt động; (b) có kết quả ablation và đánh giá ý nghĩa thống kê; (c) pipeline hằng ngày tự chạy ≥ 14 ngày giao dịch liên tục không can thiệp; (d) dashboard hiển thị dự báo hằng ngày có giải thích, song ngữ, có cảnh báo dữ liệu cũ; (e) trong cùng các phiên đó, bước chấm điểm và scorecard chạy mỗi ngày, dashboard có mục “Hiệu quả thực tế”; (f) ≥ 1 chu kỳ tái học đã chạy tự động qua rào chắn, tạo trạng thái chờ duyệt, được duyệt và áp dụng; rollback đã được kiểm thử. |
 | 3 | (a) Mô hình ML được calibrate, lưu version; (b) forward-test tích lũy ≥ 60 ngày giao dịch, tính từ Phase 2 (≈ 12 mẫu hiệu dụng/mã cho h5, 3 cho h20 ⇒ cổng chỉ kiểm tra hệ thống chấm điểm đúng và kết quả không lệch khỏi dải kỳ vọng, không dùng để kết luận edge); (c) dashboard đầy đủ hoạt động (lịch sử, so sánh champion–challenger); thông báo đẩy hoạt động nếu được bật; (d) có giám sát & cảnh báo lỗi, đạt G-01 trong 30 ngày; (e) champion–challenger chạy với ≥ 1 challenger và cảnh báo suy giảm tuần tự hoạt động. |
 | 4 | (a) Chạy ổn định toàn VN30 trong ngưỡng hiệu năng NFR-01; (b) thêm một adapter/Analyzer mới chỉ bằng cách thêm module + cấu hình (kiểm chứng G-04); (c) mô phỏng chiến lược có kết quả kèm chi phí (FR-704, FR-705). Phát hành ra ngoài là cổng riêng theo FR-807. |
@@ -558,10 +560,10 @@ Quy tắc này phải được ghi vào sổ thí nghiệm trước backtest đ�
 ### 13.1 Rủi ro
 | ID | Rủi ro | Tác động | Giảm thiểu |
 |---|---|---|---|
-| R-01 | **(Tăng mức độ do PoC chỉ dùng nguồn miễn phí)** Nguồn miễn phí/không chính thức đổi API, sai dữ liệu, thiếu lịch sử/giá điều chỉnh, giới hạn tần suất hoặc bị chặn | Pipeline hỏng, dự báo sai, không đủ 8 năm dữ liệu | Adapter; lưu raw (FR-109) và sao lưu; nhập tay sự kiện doanh nghiệp cho 5 mã (FR-105); nạp tay được khi không tải tự động được. Từ Phase 2: fallback và đối chiếu chéo ≥ 2 nguồn (FR-110). **Rủi ro chấp nhận ở Phase 1:** nếu CafeF sai ở cả file giá gốc và file giá điều chỉnh thì hệ thống không phát hiện được |
+| R-01 | **(Tăng mức độ do PoC chỉ dùng nguồn miễn phí)** Nguồn miễn phí/không chính thức đổi API, sai dữ liệu, thiếu lịch sử/giá điều chỉnh, giới hạn tần suất hoặc bị chặn | Pipeline hỏng, dự báo sai, không đủ 8 năm dữ liệu | Adapter; lưu raw (FR-109) và sao lưu; suy ra hoặc nhập tay sự kiện doanh nghiệp (FR-105); nạp tay được khi không tải tự động được. Từ Phase 2: fallback và đối chiếu chéo ≥ 2 nguồn (FR-110). **Rủi ro chấp nhận ở Phase 1:** nếu CafeF sai ở cả file giá gốc và file giá điều chỉnh thì hệ thống không phát hiện được |
 | R-02 | Overfitting do tinh chỉnh tham số trên dữ liệu ít | Kết quả đẹp trên backtest nhưng vô dụng thực tế | Walk-forward, các cửa sổ khóa (12.3), đếm số biến thể, ablation, kiểm định thống kê |
 | R-03 | Look-ahead bias (vd. dùng giá điều chỉnh tính cả sự kiện tương lai, dùng chỉ báo “nhìn trước”) | Đánh giá sai | Point-in-time, test tự động, review |
-| R-04 | Giá điều chỉnh sai/thiếu sự kiện | Chỉ báo méo | Đối chiếu thủ công, cảnh báo nhảy giá bất thường, so với giá điều chỉnh của CafeF (FR-303) |
+| R-04 | Giá điều chỉnh sai/thiếu sự kiện | Chỉ báo méo | Dùng hệ số suy ra từ CafeF khi chưa nhập; đối chiếu thủ công ít nhất 3 sự kiện; cảnh báo nhảy giá bất thường; so với giá điều chỉnh của CafeF (FR-303). **Rủi ro chấp nhận:** CafeF điều chỉnh sai ở ngày chưa xác minh thì hệ thống sai theo |
 | R-05 | Thị trường VN bị chi phối bởi tin tức/dòng tiền/vĩ mô, tín hiệu từ giá–khối lượng yếu | Không có edge | Chấp nhận kết luận “không có edge”; thêm dữ liệu khối ngoại/thị trường chung ở phase 3 |
 | R-06 | Survivorship bias do rổ VN30 thay đổi | Ước lượng lạc quan | Ghi rõ giả định; dùng rổ theo thời điểm nếu có |
 | R-07 | Hiểu nhầm kết quả là khuyến nghị đầu tư | Rủi ro pháp lý/tài chính | Disclaimer bắt buộc trong mọi đầu ra; xem xét quy định về tư vấn nếu phân phối ra bên ngoài |
@@ -690,3 +692,17 @@ Các quyết định dưới đây được chốt ngày 2026-12-19 trong [spec 
 | 9 | Phiên chỉ thiếu ở file giá gốc được quy đổi ngược; thiếu ở cả hai file thì để trống | FR-302, FR-303, FR-602, mục 8 | Hiện có 6 phiên 05–12/01/2023 ở cả 5 mã cần quy đổi. Mọi phiên quy đổi đều được đánh dấu và có trong báo cáo chất lượng |
 
 Bản trước lưu tại `archive/requirements-v0.5.md`.
+
+---
+
+## 20. Ghi chú cập nhật (v0.7) – không để việc làm tay chặn Phase 1
+
+Chủ dự án chốt ngày 2026-12-19. Số liệu và cách làm ở [research.md](../specs/001-trend-forecast-poc/research.md) của spec 001.
+
+| # | Quyết định | Thay đổi trong tài liệu | Hệ quả / lưu ý |
+|---|---|---|---|
+| 1 | Thiếu thông tin sự kiện doanh nghiệp thì không chặn | FR-105, FR-303, A-02, 12.1 (a), R-01, R-04 | Ngày chưa nhập dùng hệ số của CafeF. Đã thử với 5 mã từ năm 2015: đủ 77 ngày, giá lệch tối đa 0,008%. Đổi lại, các ngày này không được kiểm chứng độc lập và khối lượng không được điều chỉnh. Tiêu chí 12.1 (b) vẫn cần đối chiếu tay ít nhất 3 sự kiện |
+| 2 | Mặc định tự kiểm tra và tải file CafeF hằng ngày | FR-101, A-01, NFR-11 | Không cần hỏi CafeF trước. Nếu bị từ chối thì dừng và báo lỗi; nạp tay vẫn dùng được |
+| 3 | Lịch nghỉ theo Nhà nước, HOSE không có lịch đặc biệt | FR-304 | Năm 2027 có thêm ngày nghỉ mới 27/07. Danh sách đầy đủ ở research.md R13 |
+
+Bản trước lưu tại `archive/requirements-v0.6.md`.

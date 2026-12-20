@@ -1,0 +1,110 @@
+[project]
+name = "stock-analysis"
+version = "0.1.0"
+description = "Dự báo xu thế cổ phiếu Việt Nam từ dữ liệu cuối ngày"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "httpx>=0.28",
+    "jinja2>=3.1",
+    "matplotlib>=3.10",
+    "numpy>=2.5,<3",
+    "pandas>=3.1,<4",
+    "pyarrow>=22",
+    "pydantic>=2.14,<3",
+    "pyyaml>=6.0",
+    "typer>=0.20",
+    "tzdata>=2025.2",
+]
+
+[project.scripts]
+sa = "stock_analysis.cli.app:app"
+
+[dependency-groups]
+dev = [
+    "detect-secrets>=1.5",
+    "mypy>=1.18",
+    "pre-commit>=4.3",
+    "psutil>=7.0",
+    "pytest>=8.4",
+    "pytest-cov>=7.0",
+    "pytest-socket>=0.7",
+    "pytest-xdist>=3.8",
+    "ruff>=0.14",
+    "ta-lib>=0.6.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stock_analysis"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Không định dạng đoạn Python trong tài liệu; đó là ví dụ viết cho người đọc.
+extend-exclude = [".claude", ".specify", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "B", "UP", "C4", "SIM", "PT", "DTZ", "PGH", "RUF100"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src", "scripts", "tests"]
+mypy_path = ["$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR"]
+explicit_package_bases = true
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+# mypy không cho đặt `strict` theo từng gói, nên liệt kê các cờ tương ứng cho phần lõi.
+[[tool.mypy.overrides]]
+module = [
+    "stock_analysis.core.*",
+    "stock_analysis.indicators.*",
+    "stock_analysis.analyzers.*",
+    "stock_analysis.aggregators.*",
+    "stock_analysis.backtest.*",
+]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
+# Các thư viện này không kèm kiểu dữ liệu.
+[[tool.mypy.overrides]]
+module = ["pandas.*", "psutil.*", "pyarrow.*", "talib.*", "yaml.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.4"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--import-mode=importlib", "--strict-config", "--strict-markers", "--disable-socket"]
+
+# Chỉ `scripts/check.py` bật đo độ phủ; chạy riêng một file test thì không bị chặn bởi ngưỡng.
+[tool.coverage.run]
+branch = true
+source = ["src/stock_analysis"]
+
+# Ngưỡng chỉ tính trên năm gói lõi. `__init__.py` gốc có mặt để báo cáo không rỗng khi chưa có gói nào.
+[tool.coverage.report]
+include = [
+    "src/stock_analysis/__init__.py",
+    "src/stock_analysis/core/*",
+    "src/stock_analysis/indicators/*",
+    "src/stock_analysis/analyzers/*",
+    "src/stock_analysis/aggregators/*",
+    "src/stock_analysis/backtest/*",
+]
+exclude_also = ["^__version__ = "]
+fail_under = 80
+show_missing = true
+skip_covered = true

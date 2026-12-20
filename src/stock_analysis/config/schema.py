@@ -1,0 +1,421 @@
+"""Kiểu dữ liệu của cấu hình. Ý nghĩa từng khóa ở `contracts/config.md`.
+
+Khóa lạ, thiếu khóa, sai kiểu hoặc ngoài miền giá trị đều bị từ chối. Giá trị mặc định nằm ở
+`config/default.yaml`, không nằm ở đây, trừ các khóa không bắt buộc và tham số của ba phương
+pháp có sẵn.
+"""
+
+import datetime as dt
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Any, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from stock_analysis.core.errors import ConfigError, ConfigIssue
+
+
+class FrozenModel(BaseModel):
+    """Bất biến, cấm khóa lạ, không tự đổi kiểu."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, allow_inf_nan=False)
+
+
+def _parse_time(value: Any) -> Any:
+    if isinstance(value, str) and re.fullmatch(r"\d{2}:\d{2}", value):
+        return dt.time.fromisoformat(value)
+    if isinstance(value, dt.time):
+        return value
+    raise ValueError("phải có dạng “HH:MM” trong dấu nháy")
+
+
+ClockTime = Annotated[
+    dt.time,
+    BeforeValidator(_parse_time),
+    PlainSerializer(lambda value: value.strftime("%H:%M"), when_used="json"),
+]
+# Ghi ra JSON bằng dấu `/` trên mọi hệ điều hành, để mã phiên bản giống nhau.
+ConfigPath = Annotated[
+    Path, Field(strict=False), PlainSerializer(lambda value: value.as_posix(), when_used="json")
+]
+Name = Annotated[str, Field(min_length=1)]
+Names = Annotated[tuple[Name, ...], Field(strict=False)]
+PositiveInt = Annotated[int, Field(gt=0)]
+NonNegativeInt = Annotated[int, Field(ge=0)]
+PositiveFloat = Annotated[float, Field(gt=0)]
+NonNegativeFloat = Annotated[float, Field(ge=0)]
+UnitScore = Annotated[float, Field(gt=0, le=1)]
+
+
+def _require_unique(values: list[str], what: str) -> None:
+    repeated = sorted({value for value in values if values.count(value) > 1})
+    if repeated:
+        raise ValueError(f"{what} bị trùng: {', '.join(repeated)}")
+
+
+# --- universe, market_rules, storage, logging ------------------------------------------------
+
+
+class SymbolConfig(FrozenModel):
+    symbol: Annotated[str, Field(pattern=r"^[A-Z0-9]+$")]
+    exchange: Name
+    sector: Name
+    name: str = ""
+    is_vn30: bool = False
+    suspended_from: dt.date | None = None
+
+
+class UniverseConfig(FrozenModel):
+    symbols: Annotated[tuple[SymbolConfig, ...], Field(strict=False, min_length=1)]
+    indices: Names
+
+    @field_validator("symbols")
+    @classmethod
+    def _unique_symbols(cls, value: tuple[SymbolConfig, ...]) -> tuple[SymbolConfig, ...]:
+        _require_unique([item.symbol for item in value], "mã")
+        return value
+
+
+class ExchangeRule(FrozenModel):
+    price_band: Annotated[float, Field(gt=0, lt=1)]
+    lot_size: PositiveInt
+
+
+class MarketRulesConfig(FrozenModel):
+    timezone: str
+    open_time: ClockTime
+    data_cutoff_time: ClockTime
+    exchanges: dict[str, ExchangeRule]
+    calendar_file: ConfigPath
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"không có múi giờ “{value}”") from error
+        return value
+
+
+class StorageConfig(FrozenModel):
+    backend: Literal["sqlite"]
+    db_path: ConfigPath
+    raw_dir: ConfigPath
+    artifacts_dir: ConfigPath
+
+
+class LoggingConfig(FrozenModel):
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+    dir: ConfigPath
+    max_bytes: PositiveInt
+    backup_count: NonNegativeInt
+
+
+# --- data_source, corporate_actions, quality, analysis ---------------------------------------
+
+
+class CsvColumns(FrozenModel):
+    """Tên cột trong file CafeF cho từng trường."""
+
+    symbol: Name
+    date: Name
+    open: Name
+    high: Name
+    low: Name
+    close: Name
+    volume: Name
+
+    @model_validator(mode="after")
+    def _unique_names(self) -> Self:
+        _require_unique([str(value) for value in self.model_dump().values()], "tên cột")
+        return self
+
+
+class CsvFormat(FrozenModel):
+    encoding: Name
+    delimiter: Annotated[str, Field(min_length=1, max_length=1)]
+    decimal: Annotated[str, Field(min_length=1, max_length=1)]
+    date_format: Name
+    price_multiplier: PositiveFloat
+    columns: CsvColumns
+
+
+class CsvCafefConfig(FrozenModel):
+    auto_download: bool
+    base_url: Name
+    timeout_seconds: PositiveFloat
+    max_attempts: PositiveInt
+    on_bad_row: Literal["error", "skip"]
+    format: CsvFormat
+
+
+class DataSourceConfig(FrozenModel):
+    primary: Name
+    fallback: Names
+    csv_cafef: CsvCafefConfig
+
+
+class CorporateActionsConfig(FrozenModel):
+    file: ConfigPath
+    infer_missing: bool
+    inferred_min_change: PositiveFloat
+    match_window_sessions: NonNegativeInt
+
+
+class QualityConfig(FrozenModel):
+    price_jump_tolerance: NonNegativeFloat
+    max_zero_volume_streak: NonNegativeInt
+    min_history_sessions: PositiveInt
+    source_mismatch_threshold: PositiveFloat
+
+
+class AnalysisConfig(FrozenModel):
+    history_start: dt.date
+
+
+# --- indicators, analyzers, aggregator, labels -----------------------------------------------
+
+
+class ComponentWeights(FrozenModel):
+    """Trọng số năm thành phần của phương pháp xu hướng (F5.02)."""
+
+    ma: NonNegativeFloat
+    macd: NonNegativeFloat
+    dmi: NonNegativeFloat
+    ichimoku: NonNegativeFloat
+    dow: NonNegativeFloat
+
+    @model_validator(mode="after")
+    def _positive_total(self) -> Self:
+        if self.ma + self.macd + self.dmi + self.ichimoku + self.dow <= 0:
+            raise ValueError("tổng trọng số phải lớn hơn 0")
+        return self
+
+
+class TrendParams(FrozenModel):
+    fast: PositiveInt = 20
+    slow: PositiveInt = 50
+    slope_sessions: PositiveInt = 5
+    adx_trend: PositiveFloat = 25.0
+    adx_flat: PositiveFloat = 20.0
+    dead_zone: PositiveFloat = 0.2
+    swing_window: PositiveInt = 5
+    # Khung không có ở đây dùng trọng số bằng nhau.
+    component_weights: dict[str, ComponentWeights] = Field(
+        default_factory=lambda: {
+            "h5": ComponentWeights(ma=1, macd=2, dmi=1, ichimoku=1, dow=1),
+            "h20": ComponentWeights(ma=2, macd=1, dmi=1, ichimoku=1, dow=2),
+        }
+    )
+
+    @model_validator(mode="after")
+    def _adx_order(self) -> Self:
+        if self.adx_flat >= self.adx_trend:
+            raise ValueError("adx_flat phải nhỏ hơn adx_trend")
+        return self
+
+
+class MomentumParams(FrozenModel):
+    rsi_low: Annotated[float, Field(gt=0, lt=50)] = 30.0
+    rsi_high: Annotated[float, Field(gt=50, lt=100)] = 70.0
+    stoch_low: NonNegativeFloat = 20.0
+    stoch_high: NonNegativeFloat = 80.0
+    cci_limit: PositiveFloat = 100.0
+    adx_trend: PositiveFloat = 25.0
+    swing_window: PositiveInt = 5
+    divergence_window: PositiveInt = 60
+    min_strength: UnitScore = 0.5
+    overextension_penalty: Annotated[float, Field(ge=0, lt=1)] = 0.5
+    divergence_confidence: UnitScore = 0.5
+
+    @model_validator(mode="after")
+    def _stochastic_order(self) -> Self:
+        if self.stoch_low >= self.stoch_high:
+            raise ValueError("stoch_low phải nhỏ hơn stoch_high")
+        return self
+
+
+class VolatilityBreakoutParams(FrozenModel):
+    squeeze_percentile: Annotated[float, Field(gt=0, lt=1)] = 0.2
+    squeeze_window: PositiveInt = 120
+    squeeze_lookback: PositiveInt = 5
+    breakout_atr_mult: PositiveFloat = 0.25
+    swing_window: PositiveInt = 5
+    min_strength: UnitScore = 0.5
+    base_confidence: UnitScore = 0.5
+    squeeze_confidence: UnitScore = 0.75
+
+    @model_validator(mode="after")
+    def _confidence_order(self) -> Self:
+        if self.base_confidence > self.squeeze_confidence:
+            raise ValueError("base_confidence không được lớn hơn squeeze_confidence")
+        return self
+
+
+# Plugin ngoài tự kiểm tra `params` của mình khi được khởi tạo.
+BUILTIN_ANALYZER_PARAMS: Mapping[str, type[FrozenModel]] = {
+    "trend": TrendParams,
+    "momentum": MomentumParams,
+    "volatility_breakout": VolatilityBreakoutParams,
+}
+
+
+class AnalyzerConfig(FrozenModel):
+    id: Name
+    enabled: bool
+    weight: NonNegativeFloat
+    params: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_builtin_params(cls, data: Any) -> Any:
+        """Kiểm tra và điền mặc định, để ghi rõ hay bỏ trống cho cùng một mô hình."""
+        if not isinstance(data, dict):
+            return data
+        model = BUILTIN_ANALYZER_PARAMS.get(str(data.get("id")))
+        if model is None:
+            return data
+        try:
+            params = model.model_validate(data.get("params", {}))
+        except ValidationError as error:
+            # Giữ đường dẫn khóa chi tiết của tham số.
+            raise ValidationError.from_exception_data(
+                cls.__name__,
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("params", *detail["loc"]),
+                        "input": detail["input"],
+                        "ctx": {"error": ValueError(detail["msg"])},
+                    }
+                    for detail in error.errors()
+                ],
+            ) from error
+        return {**data, "params": params.model_dump()}
+
+
+class AggregatorConfig(FrozenModel):
+    id: Name
+    params: dict[str, Any]
+    min_signals: PositiveInt
+    p_min: Annotated[float, Field(gt=1 / 3, le=1)]
+    agreement_min: Annotated[float, Field(ge=0, le=1)]
+    key_level_merge_pct: NonNegativeFloat
+    max_key_levels: PositiveInt
+
+
+class LabelsConfig(FrozenModel):
+    horizons: Annotated[dict[str, PositiveInt], Field(min_length=1)]
+    method: Literal["atr", "fixed"]
+    k: PositiveFloat
+    fixed_pct: dict[str, PositiveFloat]
+
+    @model_validator(mode="after")
+    def _fixed_needs_every_horizon(self) -> Self:
+        missing = sorted(set(self.horizons) - set(self.fixed_pct))
+        if self.method == "fixed" and missing:
+            raise ValueError(f"method “fixed” cần fixed_pct cho khung: {', '.join(missing)}")
+        return self
+
+
+# --- backtest, schedule ----------------------------------------------------------------------
+
+
+class TestWindowsConfig(FrozenModel):
+    first: dt.date
+    last: dt.date
+    length_months: PositiveInt
+    locked_from: dt.date
+
+    @model_validator(mode="after")
+    def _locked_from_starts_a_window(self) -> Self:
+        if self.first > self.last:
+            raise ValueError("first phải không sau last")
+        months = (self.locked_from.year - self.first.year) * 12 + (
+            self.locked_from.month - self.first.month
+        )
+        is_start = (
+            self.first <= self.locked_from <= self.last
+            and self.locked_from.day == self.first.day
+            and months % self.length_months == 0
+        )
+        if not is_start:
+            raise ValueError(f"locked_from {self.locked_from} không phải ngày đầu của cửa sổ nào")
+        return self
+
+
+class BootstrapConfig(FrozenModel):
+    samples: PositiveInt
+    block_multiple: PositiveInt
+    confidence: Annotated[float, Field(gt=0, lt=1)]
+
+
+class BacktestConfig(FrozenModel):
+    test_windows: TestWindowsConfig
+    window: Literal["expanding"]
+    min_train_sessions: PositiveInt
+    refit_every: PositiveInt
+    embargo: Literal["auto"] | NonNegativeInt
+    random_baseline_draws: PositiveInt
+    bootstrap: BootstrapConfig
+    workers: Literal["auto"] | PositiveInt
+    seed: int
+
+
+class ScheduleConfig(FrozenModel):
+    active_from: dt.date | None
+    first_run_time: ClockTime
+    retry_minutes: PositiveInt
+    wake_to_run: bool
+
+
+class AppConfig(FrozenModel):
+    """Toàn bộ cấu hình sau khi hợp nhất."""
+
+    universe: UniverseConfig
+    market_rules: MarketRulesConfig
+    data_source: DataSourceConfig
+    storage: StorageConfig
+    corporate_actions: CorporateActionsConfig
+    quality: QualityConfig
+    analysis: AnalysisConfig
+    indicators: dict[str, dict[str, Any]]
+    analyzers: Annotated[tuple[AnalyzerConfig, ...], Field(strict=False)]
+    aggregator: AggregatorConfig
+    labels: LabelsConfig
+    backtest: BacktestConfig
+    schedule: ScheduleConfig
+    logging: LoggingConfig
+
+    @field_validator("analyzers")
+    @classmethod
+    def _unique_analyzers(cls, value: tuple[AnalyzerConfig, ...]) -> tuple[AnalyzerConfig, ...]:
+        _require_unique([item.id for item in value], "id phương pháp")
+        return value
+
+
+def parse_config(data: Mapping[str, Any]) -> AppConfig:
+    """Kiểm tra dữ liệu đã hợp nhất. Sai thì báo `ConfigError` kèm đường dẫn khóa và lý do."""
+    try:
+        return AppConfig.model_validate(dict(data))
+    except ValidationError as error:
+        issues = [
+            ConfigIssue(
+                path=".".join(str(part) for part in detail["loc"]),
+                reason=detail["msg"],
+            )
+            for detail in error.errors()
+        ]
+        raise ConfigError("Cấu hình không hợp lệ:", issues) from error

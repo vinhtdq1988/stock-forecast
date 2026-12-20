@@ -1,0 +1,9 @@
+# Lời giải thích cho các chỗ giá tự điều chỉnh lệch so với CafeF. Không bắt buộc: để trống thì
+# báo cáo ghi "chưa giải thích".
+#
+# Mỗi mục gắn với một mã và ngày tỷ số giữa hai giá thay đổi. Ví dụ (bỏ dấu # để dùng):
+#
+# - symbol: VNM
+#   change_date: 2024-09-24
+#   explanation: "CafeF làm tròn hai đợt cổ tức tiền thành một"
+[]

@@ -1,0 +1,219 @@
+"""Schema cấu hình: khóa lạ, thiếu khóa, sai kiểu, ngoài miền giá trị và quy tắc kiểm tra chéo."""
+
+import re
+from collections.abc import Callable
+from datetime import date, time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from stock_analysis.config.schema import parse_config
+from stock_analysis.core.errors import ConfigError
+
+CONTRACT = (
+    Path(__file__).resolve().parents[2]
+    / "specs"
+    / "001-trend-forecast-poc"
+    / "contracts"
+    / "config.md"
+)
+
+Data = dict[str, Any]
+
+
+def contract_defaults() -> Data:
+    """Khối YAML “Giá trị mặc định” trong hợp đồng cấu hình."""
+    match = re.search(r"```yaml\n(.*?)```", CONTRACT.read_text(encoding="utf-8"), re.DOTALL)
+    assert match is not None
+    data: Data = yaml.safe_load(match.group(1))
+    return data
+
+
+def set_key(data: Any, path: str, value: Any) -> None:
+    """Đặt giá trị theo đường dẫn dạng `analyzers.0.params.dead_zone`."""
+    *parents, last = path.split(".")
+    for part in parents:
+        data = data[int(part)] if isinstance(data, list) else data[part]
+    data[int(last) if isinstance(data, list) else last] = value
+
+
+def issue_paths(data: Data) -> list[str]:
+    with pytest.raises(ConfigError) as error:
+        parse_config(data)
+    return [issue.path for issue in error.value.issues]
+
+
+def test_contract_defaults_are_valid() -> None:
+    config = parse_config(contract_defaults())
+
+    assert [s.symbol for s in config.universe.symbols] == ["MBB", "SSI", "STB", "VCB", "VNM"]
+    assert config.market_rules.data_cutoff_time == time(15, 15)
+    assert config.analysis.history_start == date(2015, 1, 1)
+    assert config.labels.horizons == {"h5": 5, "h20": 20}
+
+
+def test_optional_symbol_keys_have_defaults() -> None:
+    symbol = parse_config(contract_defaults()).universe.symbols[0]
+
+    assert (symbol.name, symbol.is_vn30, symbol.suspended_from) == ("", True, None)
+
+
+def test_models_are_immutable() -> None:
+    config = parse_config(contract_defaults())
+
+    with pytest.raises(ValidationError):
+        config.labels.k = 1.0
+    with pytest.raises(ValidationError):
+        config.storage = config.storage
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["surprise", "storage.surprise", "universe.symbols.0.surprise", "analyzers.0.params.surprise"],
+)
+def test_unknown_key_is_rejected_with_its_path(path: str) -> None:
+    data = contract_defaults()
+    set_key(data, path, 1)
+
+    assert any(found.endswith("surprise") for found in issue_paths(data))
+
+
+@pytest.mark.parametrize(
+    ("group", "key"),
+    [("labels", "k"), ("storage", "db_path"), ("backtest", "seed"), ("schedule", "active_from")],
+)
+def test_missing_key_is_rejected_with_its_path(group: str, key: str) -> None:
+    data = contract_defaults()
+    del data[group][key]
+
+    assert f"{group}.{key}" in issue_paths(data)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("labels.k", "0.5"),
+        ("backtest.seed", 1.5),
+        ("analysis.history_start", "hôm qua"),
+        ("market_rules.open_time", "9 giờ"),
+        ("data_source.csv_cafef.auto_download", "yes please"),
+        ("labels.k", 0),
+        ("labels.horizons.h5", 0),
+        ("labels.method", "magic"),
+        ("aggregator.p_min", 0.3),
+        ("aggregator.p_min", 1.1),
+        ("aggregator.agreement_min", 1.5),
+        ("market_rules.timezone", "Sao/Hoa"),
+        ("market_rules.exchanges.HOSE.price_band", 0),
+        ("data_source.csv_cafef.format.price_multiplier", 0),
+        ("analyzers.0.params.dead_zone", 0),
+        ("analyzers.0.params.component_weights.h5.ma", -1),
+        ("analyzers.1.params.rsi_low", 55),
+        ("analyzers.1.params.rsi_high", 45),
+        ("analyzers.1.params.cci_limit", 0),
+        ("analyzers.1.params.overextension_penalty", 1),
+        ("analyzers.1.params.min_strength", 0),
+        ("analyzers.1.params.divergence_confidence", 1.5),
+        ("analyzers.2.params.breakout_atr_mult", 0),
+        ("analyzers.2.params.squeeze_confidence", 1.2),
+    ],
+)
+def test_wrong_type_or_range_is_rejected_with_its_path(path: str, value: Any) -> None:
+    data = contract_defaults()
+    set_key(data, path, value)
+
+    assert any(found.startswith(path) for found in issue_paths(data)), issue_paths(data)
+
+
+def _adx_flat_not_below_trend(data: Data) -> None:
+    set_key(data, "analyzers.0.params.adx_flat", 25)
+
+
+def _zero_component_weights(data: Data) -> None:
+    weights = dict.fromkeys(("ma", "macd", "dmi", "ichimoku", "dow"), 0)
+    set_key(data, "analyzers.0.params.component_weights.h20", weights)
+
+
+def _stochastic_bounds_swapped(data: Data) -> None:
+    set_key(data, "analyzers.1.params.stoch_low", 90)
+
+
+def _base_above_squeeze_confidence(data: Data) -> None:
+    set_key(data, "analyzers.2.params.base_confidence", 0.9)
+
+
+def _locked_from_inside_a_window(data: Data) -> None:
+    set_key(data, "backtest.test_windows.locked_from", date(2025, 3, 1))
+
+
+def _duplicate_column_name(data: Data) -> None:
+    set_key(data, "data_source.csv_cafef.format.columns.open", "<Close>")
+
+
+def _missing_column(data: Data) -> None:
+    del data["data_source"]["csv_cafef"]["format"]["columns"]["volume"]
+
+
+def _duplicate_symbol(data: Data) -> None:
+    data["universe"]["symbols"].append(dict(data["universe"]["symbols"][0]))
+
+
+def _duplicate_analyzer(data: Data) -> None:
+    data["analyzers"].append(dict(data["analyzers"][0]))
+
+
+def _fixed_labels_without_pct(data: Data) -> None:
+    data["labels"]["method"] = "fixed"
+    del data["labels"]["fixed_pct"]["h20"]
+
+
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        (_adx_flat_not_below_trend, "analyzers.0"),
+        (_zero_component_weights, "analyzers.0"),
+        (_stochastic_bounds_swapped, "analyzers.1"),
+        (_base_above_squeeze_confidence, "analyzers.2"),
+        (_locked_from_inside_a_window, "backtest.test_windows"),
+        (_duplicate_column_name, "data_source.csv_cafef.format.columns"),
+        (_missing_column, "data_source.csv_cafef.format.columns.volume"),
+        (_duplicate_symbol, "universe.symbols"),
+        (_duplicate_analyzer, "analyzers"),
+        (_fixed_labels_without_pct, "labels"),
+    ],
+)
+def test_cross_field_rules(change: Callable[[Data], None], path: str) -> None:
+    data = contract_defaults()
+    change(data)
+
+    assert any(found.startswith(path) for found in issue_paths(data)), issue_paths(data)
+
+
+def test_error_message_lists_path_and_reason() -> None:
+    data = contract_defaults()
+    set_key(data, "labels.k", -1)
+
+    with pytest.raises(ConfigError) as error:
+        parse_config(data)
+
+    assert "labels.k" in str(error.value)
+    assert error.value.issues[0].reason
+
+
+def test_builtin_analyzer_params_are_filled_with_defaults() -> None:
+    explicit = parse_config(contract_defaults())
+    data = contract_defaults()
+    for analyzer in data["analyzers"]:
+        del analyzer["params"]
+
+    assert parse_config(data).analyzers == explicit.analyzers
+
+
+def test_params_of_unknown_analyzer_are_left_to_the_plugin() -> None:
+    data = contract_defaults()
+    data["analyzers"].append({"id": "mine", "enabled": True, "weight": 1.0, "params": {"x": 1}})
+
+    assert parse_config(data).analyzers[-1].params == {"x": 1}

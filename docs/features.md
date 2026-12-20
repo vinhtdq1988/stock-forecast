@@ -3,8 +3,8 @@
 
 | Mục | Nội dung |
 |---|---|
-| Tài liệu nguồn | [requirements.md](requirements.md) v0.6 |
-| Phiên bản | 0.5 |
+| Tài liệu nguồn | [requirements.md](requirements.md) v0.8 |
+| Phiên bản | 0.9 |
 | Ngày | 2026-12-19 |
 | Mục đích | Chuyển các yêu cầu (FR/NFR) thành **tính năng phát triển được**, mỗi tính năng có: input, output, hành động xử lý, tiêu chí chấp nhận, phụ thuộc |
 
@@ -16,6 +16,10 @@
 | 0.3 | Áp dụng trả lời câu 4–11 (requirements v0.4): dashboard thành kênh chính ở Phase 2 (F8.05, F8.03); thông báo đẩy thành tùy chọn (F8.04); thêm F8.06 cổng phát hành; triển khai qua SSH bằng biến môi trường (F10.01, F0.06); song ngữ (F6.05, F8.02); F7.07 dời sang Phase 4; trạng thái học chờ duyệt (F11.03, E11). Bản trước: `archive/features-v0.2.md`. |
 | 0.4 | Áp dụng trả lời câu 2 và câu 12 (requirements v0.5): chốt h5 + h20, ngưỡng ATR k = 0,5 (F6.01, F5.10); cảnh báo chỉ trên dashboard, thông báo đẩy mặc định tắt (F8.04, F10.03, E11); banner dashboard liệt kê phiên bị lỡ (F8.05). Bản trước: `archive/features-v0.3.md`. |
 | 0.5 | Theo requirements v0.6: Phase 1 chỉ dùng file CafeF (F0.01, F1.02–F1.05), F1.01 và F1.06 dời sang Phase 2; chạy tự động và dự báo thật từ Phase 1 (F9.01, F9.02, F10.03, F2.03, F7.09); cách tính “đúng hướng” (F7.02); cửa sổ kiểm tra 6 tháng (F7.01); quy tắc quyết định theo h5 (mục 2, F7.04); baseline `climatology` (F7.03); tách `uncertain` khỏi `SIDEWAYS` (F6.02); điều chỉnh khối lượng (F3.03); phiên bản mô hình theo logic (F0.03); tính gộp nhiều sự kiện cùng ngày và quy đổi ngược phiên thiếu ở file giá gốc (F3.02, F3.03, F6.01); Signal không mang thông tin không làm loãng kết quả (F6.03). Bản trước: `archive/features-v0.4.md`. |
+| 0.6 | Theo requirements v0.7: thiếu thông tin sự kiện không chặn, dùng hệ số suy ra từ CafeF (F1.05, F3.02, F3.03, F7.04); mặc định tự tải file CafeF (F0.01, F1.02); lịch nghỉ theo Nhà nước (F3.01). Bản trước: `archive/features-v0.5.md`. |
+| 0.7 | Theo plan của `specs/001-trend-forecast-poc`, chủ dự án duyệt ngày 2026-12-19: cường độ của nhận định đi ngang (F5.02); `min_train_sessions` từ 500 thành 400 (F7.01); giờ chạy từ 17:30 thành 21:45 (F9.02); thêm lệnh `sa run auto`, `sa schedule`, `sa experiment edit` (F8.01); cách đếm `min_signals` và cách tính `confidence` khi bất định (F6.02, F7.02). Bản trước: `archive/features-v0.6.md`. |
+| 0.8 | Sửa theo kết quả `/speckit-analyze` của spec 001: công thức cường độ và độ tin cậy của ba phương pháp (F5.02–F5.04); ngày nghỉ vẫn chạy bù phiên chưa xong (F9.02); nạp sự kiện trước khi kiểm tra chất lượng (F9.01); chỉ phân tích dữ liệu đã qua `quality` và `adjust` (F3.02); lệnh chạy lại không mở cửa sổ khóa (F7.04); thêm `--data-region` (F8.01, F11.05). Bản trước: `archive/features-v0.7.md`. |
+| 0.9 | Sửa theo lần `/speckit-analyze` thứ hai của spec 001. **Bỏ khỏi Phase 1:** file `.parquet` và dấu hàng nghìn (F1.02), điểm chất lượng theo mã (dời sang F3.04), trợ giúp tiếng Anh (F8.01), cột “người chạy” (F7.01). **Sửa chỗ lệch:** bố cục kho thô và file trùng nội dung (F2.02); quy đổi phiên thiếu trước khi kiểm tra chất lượng (F3.02, F3.03, F9.01); bỏ qua mã khi sự kiện vừa đổi (F3.02); nơi ghi báo cáo (F3.02, F3.03); cấu hình mẫu, chuỗi giá tính nhãn và phạm vi khi mở cửa sổ khóa (F7.01); khi nào nêu bước tiếp theo (F7.04); bảng lệnh (F8.01); trạng thái `waiting` và định nghĩa phiên đã xong (F9.01, F9.02); hai số biến thể (F11.05). Bản trước: `archive/features-v0.8.md`. |
 
 ---
 
@@ -171,7 +175,7 @@ Mọi câu hỏi 13.2 đã chốt (v0.5). Các tính năng dùng **giá trị m�
 
 Lát 1.6 chỉ cần lát 1.4, nên có thể làm trước lát 1.5 để tích lũy dự báo thật sớm hơn.
 
-**Cổng Phase 1 → 2** (`requirements.md` mục 12.1): (a) dữ liệu CafeF ≥ 8 năm, ngày thiếu được liệt kê, chỗ lệch so với giá điều chỉnh của CafeF được giải thích; (b) giá điều chỉnh đúng ≥ 3 sự kiện; (c) ≥ 3 Analyzer; (d) backtest tái lập trên ≥ 16 cửa sổ, so với baseline; (e) test chống look-ahead đạt; (f) Forecast đủ version kép và quy tắc nhãn, mọi backtest gắn với một thí nghiệm; (g) chạy thử tự động 10 phiên liên tiếp.
+**Cổng Phase 1 → 2** (`requirements.md` mục 12.1): (a) dữ liệu CafeF ≥ 8 năm, ngày thiếu được liệt kê, chỗ lệch so với giá điều chỉnh của CafeF và sự kiện chưa xác minh được liệt kê; (b) giá điều chỉnh đúng ≥ 3 sự kiện; (c) ≥ 3 Analyzer; (d) backtest tái lập trên ≥ 16 cửa sổ, so với baseline; (e) test chống look-ahead đạt; (f) Forecast đủ version kép và quy tắc nhãn, mọi backtest gắn với một thí nghiệm; (g) chạy thử tự động 10 phiên liên tiếp.
 
 **Sau khi qua cổng**, phạm vi Phase 2 phụ thuộc kết luận backtest của h5 (`requirements.md` mục 11):
 
@@ -242,24 +246,24 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 **Hành động**
 1. Đối chiếu 5 mã pilot với thành phần VN30 hiện hành. Nếu một mã không còn trong rổ → bốc lại **đúng vị trí đó** bằng `random.sample` cùng seed trên danh sách 30 mã hiện hành (ghi lại script và kết quả).
 2. Ghi lại giờ CafeF phát hành file trong vài phiên liên tiếp, và kiểm tra địa chỉ tải có theo quy luật ổn định không.
-3. Đọc điều khoản sử dụng của CafeF: có cho tải tự động không, cấm những gì (tái phân phối…).
+3. Ghi lại kết quả tìm điều khoản sử dụng của CafeF. Đã tìm ngày 2026-12-19 và không thấy; chủ dự án chọn bật tải tự động mặc định.
 4. Ghi nhận định dạng file: tên cột, đơn vị giá (đồng hay nghìn đồng), đơn vị khối lượng, quy ước điều chỉnh.
 5. Lập danh sách sự kiện doanh nghiệp của 5 mã từ công bố thực tế (ít nhất 3 sự kiện, gồm 1 cổ tức bằng cổ phiếu/phát hành thêm).
 6. Viết báo cáo spike; cập nhật mục 10, A-01, A-02 của `requirements.md`.
 
 **Output**
-- `docs/spikes/data-source-feasibility.md`: kết quả của các bước trên và khuyến nghị tải tự động hay tải tay.
+- `docs/spikes/data-source-feasibility.md`: kết quả của các bước trên.
 - `scripts/spike/` – script thử nghiệm (không dùng cho sản phẩm).
 - Mẫu dữ liệu nhỏ cắt từ file CafeF làm **fixture** cho contract test của F1.02.
 - Danh sách mã pilot đã xác nhận (cập nhật vào lịch sử thay đổi tài liệu nếu đổi).
 
 **Tiêu chí chấp nhận**
 - [ ] Mỗi mã pilot có kết luận: số năm dữ liệu khả dụng, số phiên thiếu.
-- [ ] Có kết luận rõ: được tải tự động không; nếu có thì giờ chạy và khoảng cách thử lại đề xuất cho F9.02.
+- [ ] Có giờ chạy và khoảng cách thử lại đề xuất cho F9.02.
 - [ ] Có ít nhất 3 sự kiện thật để kiểm tra F3.03.
 - [ ] Danh sách mã pilot đã đối chiếu rổ VN30 hiện hành.
 
-**Ghi chú:** Đây là cổng *go/no-go* sớm. Nếu không được tải tự động thì quay về tải tay, và phải báo lại vì ảnh hưởng tới phần chạy tự động của Phase 1 (F9.02).
+**Ghi chú:** Đây là cổng *go/no-go* sớm. Nếu CafeF chặn tải tự động thì quay về tải tay, và phải báo lại vì ảnh hưởng tới phần chạy tự động của Phase 1 (F9.02).
 
 ---
 
@@ -442,7 +446,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 | `ingested_at` | datetime (tz) | thời điểm tải |
 | `adj_factor`, `vol_factor`, `adj_close` | float | do F3.03 tính, không do adapter; `vol_factor` là hệ số riêng cho khối lượng |
 
-**(b) CorporateAction:** `symbol`, `ex_date`, `type` ∈ {`cash_dividend`, `stock_dividend`, `bonus_share`, `split`, `rights_issue`, `other`}, `ratio` (vd. 0.15 cho 100:15), `amount` (đồng/CP), `price` (giá phát hành nếu rights), `seq` (số thứ tự khi có nhiều sự kiện cùng loại trong ngày, mặc định 1), `source`, `note`.
+**(b) CorporateAction:** `symbol`, `ex_date`, `type` ∈ {`cash_dividend`, `stock_dividend`, `bonus_share`, `split`, `rights_issue`, `inferred`, `other`}, `factor` (chỉ dùng cho `inferred`), `verified`, `ratio` (vd. 0.15 cho 100:15), `amount` (đồng/CP), `price` (giá phát hành nếu rights), `seq` (số thứ tự khi có nhiều sự kiện cùng loại trong ngày, mặc định 1), `source`, `note`.
 
 **(c) Signal**
 
@@ -509,19 +513,19 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F1.02 – Adapter nguồn file (CafeF) và tải tự động
 **Truy vết:** FR-101, FR-102, FR-108, FR-111, NFR-11 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F0.07, F2.02, F0.01
 
-**Mục tiêu:** Nguồn giá duy nhất của Phase 1: tự tải file CafeF (hoặc nhận file nạp tay) và chuyển về canonical schema.
+**Mục tiêu:** Nguồn giá duy nhất của Phase 1: mặc định tự kiểm tra và tải file CafeF hằng ngày (hoặc nhận file nạp tay) và chuyển về canonical schema.
 
 **Input**
 - File CafeF: giá gốc, giá điều chỉnh, chỉ số. Mỗi file nén chứa toàn bộ lịch sử đến ngày ghi trên tên file.
-- Cấu hình: địa chỉ tải, timeout, số lần thử; thư mục và quy ước tên file khi nạp tay.
-- **Mapping cột** theo từng định dạng khai báo trong YAML: tên cột, định dạng ngày, đơn vị giá, dấu phân cách thập phân/hàng nghìn, encoding.
+- Cấu hình: bật hoặc tắt tải tự động (mặc định bật), địa chỉ tải, timeout, số lần thử; thư mục và quy ước tên file khi nạp tay.
+- **Mapping cột** theo từng định dạng khai báo trong YAML: tên cột, định dạng ngày, đơn vị giá, dấu thập phân, encoding.
 
 **Hành động**
 1. Tải file mới và lưu nguyên bản vào raw store (F2.02). Lỗi tạm thời (timeout, 5xx) → thử lại với khoảng chờ tăng dần. Đã có file chứa phiên cần lấy → không tải lại.
 2. Địa chỉ hoặc định dạng file thay đổi → báo lỗi rõ ràng, không lưu vào bảng giá. Người dùng vẫn nạp tay được.
-3. Đọc file theo mapping; hỗ trợ `.csv` (kể cả trong file nén) và `.parquet`.
-4. Parse ngày, số (xử lý `1,234.5` vs `1.234,5`), quy đổi đơn vị.
-5. Lọc theo mã và `[start, end]`, chuẩn hóa về canonical, `source = csv_<tên định dạng>`, kèm tham chiếu tới file nguồn. Giá điều chỉnh của CafeF được lưu riêng (`source_adjusted_bars`), chỉ dùng ở F3.03 để so sánh và quy đổi ngược phiên thiếu.
+3. Đọc file theo mapping; hỗ trợ `.csv`, kể cả trong file nén. Định dạng khác thêm sau, khi có nguồn cần đến.
+4. Parse ngày, số theo dấu thập phân đã khai báo, quy đổi đơn vị. File CafeF không có dấu hàng nghìn, nên số có dấu này là dòng hỏng.
+5. Lọc theo mã và `[start, end]`, chuẩn hóa về canonical, `source = csv_<tên định dạng>`, kèm tham chiếu tới file nguồn. Giá điều chỉnh của CafeF được lưu riêng (`source_adjusted_bars`), chỉ dùng ở F3.03 để so sánh, suy ra sự kiện còn thiếu và quy đổi ngược phiên thiếu.
 6. Báo lỗi theo dòng (số dòng, giá trị lỗi) thay vì bỏ qua im lặng.
 
 **Output:** DataFrame canonical; file raw; danh sách dòng lỗi (nếu có).
@@ -594,7 +598,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 
 **Input**
 - Từ API (Phase 2, nếu nguồn có).
-- File thủ công `config/corporate_actions.yaml` (adapter `ManualCorporateActions`), ví dụ:
+- Giá gốc và giá điều chỉnh của CafeF, để suy ra sự kiện chưa nhập (adapter `InferredCorporateActions`).
+- File thủ công `config/corporate_actions.yaml` (adapter `ManualCorporateActions`), không bắt buộc, ví dụ:
   ```yaml
   - symbol: VNM
     ex_date: 2024-08-02
@@ -610,12 +615,16 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 **Hành động**
 1. Đọc sự kiện từ các nguồn được bật; validate theo kiểu `CorporateAction`.
 2. Hợp nhất theo nhóm `(symbol, ex_date, type)`; **ưu tiên file thủ công** khi xung đột (cấu hình được): nếu file thủ công có nhóm đó thì dùng toàn bộ sự kiện của file thủ công cho nhóm; xung đột được ghi log. Một nhóm có thể có nhiều sự kiện, phân biệt bằng `seq`.
-3. Upsert vào `corporate_actions`.
+3. **Suy ra sự kiện còn thiếu:** ngày nào tỷ số giá điều chỉnh / giá gốc của CafeF thay đổi mà file thủ công không có mục hợp lệ → tạo sự kiện `type = inferred` với hệ số của CafeF, đánh dấu chưa xác minh. Quy tắc chi tiết ở [research.md](../specs/001-trend-forecast-poc/research.md) R6.
+4. Upsert vào `corporate_actions`.
 
 **Output:** Bảng `corporate_actions`; báo cáo xung đột giữa nguồn API và file thủ công.
 
 **Tiêu chí chấp nhận**
-- [ ] File thủ công sai định dạng / thiếu `ratio` cho `stock_dividend` → lỗi rõ ràng.
+- [ ] File thủ công trống → `sa adjust`, `sa analyze` và `sa backtest` vẫn chạy xong; mọi ngày có sự kiện được liệt kê là chưa xác minh.
+- [ ] Mục thiếu `ratio` cho `stock_dividend` → cảnh báo nêu mã, ngày và trường thiếu; ngày đó dùng hệ số suy ra; chương trình không dừng.
+- [ ] Nhập tay một ngày đang dùng sự kiện suy ra → sự kiện nhập tay thay thế, hệ số không bị áp dụng hai lần. Nhập lệch một phiên cũng không bị áp dụng hai lần, và chỗ lệch được báo.
+- [ ] File mới về sau không làm đổi hệ số của sự kiện đã suy ra từ file cũ.
 - [ ] Có ít nhất 3 sự kiện đối chiếu thủ công cho các mã pilot, trong đó ≥ 1 cổ tức bằng cổ phiếu/phát hành thêm (đầu vào cho nghiệm thu Phase 1 (b)).
 - [ ] Hai đợt cổ tức tiền cùng ngày của một mã được lưu thành hai sự kiện, không ghi đè nhau.
 - [ ] (Phase 2) Xung đột API vs thủ công được báo cáo.
@@ -717,7 +726,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 **Input:** Payload thô từ adapter (JSON/CSV/bytes), metadata: `source`, `symbol`, `dataset` (bars/actions/index), khoảng ngày, `fetched_at`, tham số request.
 
 **Hành động**
-1. Ghi file **bất biến** theo đường dẫn: `data/raw/{source}/{dataset}/{symbol}/{fetched_at}_{start}_{end}.{ext}` (nén gzip).
+1. Ghi file **bất biến**, giữ nguyên dạng gốc. File chung cho mọi mã (CafeF) nằm ở `data/raw/{source}/{yyyymmdd}/{16 ký tự đầu của sha256}_{tên file gốc}`. Cùng nội dung thì không tạo file mới. Bố cục cho nguồn theo từng mã chốt ở Phase 2.
 2. Ghi ghi chú metadata kèm (`.meta.json`) gồm checksum SHA-256.
 3. Ghi theo kiểu file tạm rồi đổi tên (atomic).
 4. API tra cứu: “đã có raw cho (source, dataset, symbol, khoảng ngày)?” – phục vụ FR-111. Chỉ trả lời “đã có” khi raw thực sự chứa các phiên cần lấy, để không chặn lần thử lại của F9.02.
@@ -726,7 +735,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 **Output:** Thư mục raw; index tra cứu (bảng `raw_files` hoặc file manifest).
 
 **Tiêu chí chấp nhận**
-- [ ] Không file raw nào bị ghi đè (test ghi 2 lần → 2 file).
+- [ ] Không file raw nào bị ghi đè: hai nội dung khác nhau cùng tên → 2 file; cùng nội dung → vẫn 1 file.
 - [ ] Checksum sai → phát hiện khi đọc lại.
 - [ ] Xóa DB, chạy `sa reprocess` rồi `sa adjust` → dựng lại `daily_bars` giống hệt từ raw, kể cả các phiên quy đổi.
 - [ ] Thư mục raw nằm trong phạm vi sao lưu (F10.02).
@@ -761,7 +770,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F3.01 – Lịch giao dịch VN
 **Truy vết:** FR-304, C-05, NFR-12 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F0.03
 
-**Input:** File `config/holidays_vn.yaml` (ngày nghỉ theo năm, gồm nghỉ bù), quy tắc cuối tuần; tùy chọn: suy ra từ ngày có dữ liệu của VNINDEX.
+**Input:** File `config/holidays_vn.yaml` (ngày nghỉ theo lịch nghỉ lễ của Nhà nước, gồm nghỉ bù và hoán đổi), quy tắc cuối tuần; tùy chọn: suy ra từ ngày có dữ liệu của VNINDEX.
 
 **Hành động**
 1. API: `is_trading_day(d)`, `trading_days(start, end)`, `previous/next_trading_day(d)`, `add_sessions(d, n)`.
@@ -781,7 +790,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 
 **Input:** `daily_bars`, `source_adjusted_bars` của mã/khoảng ngày; `index_bars` (VNINDEX); `corporate_actions`; ngưỡng cấu hình (`band` theo sàn, dung sai, `min_history_sessions`, `max_zero_volume_streak`…).
 
-**Hành động** – chạy các rule, mỗi rule có mã, mức độ (`ERROR`/`WARN`/`INFO`):
+**Hành động** – trước tiên nạp, suy ra sự kiện (F1.05) và quy đổi ngược phiên thiếu (F3.03 bước 4), để báo cáo của cùng lần chạy thấy đủ. Sau đó chạy các rule, mỗi rule có mã, mức độ (`ERROR`/`WARN`/`INFO`):
 
 | Mã rule | Kiểm tra | Mức |
 |---|---|---|
@@ -791,7 +800,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 | `Q_ORDER` | thứ tự thời gian tăng dần | ERROR |
 | `Q_MISSING_DAY` | ngày giao dịch theo lịch nhưng không có dữ liệu | WARN |
 | `Q_FILE_DATE_GAP` | ngày thiếu ở một trong ba nơi: file giá gốc, file giá điều chỉnh, VNINDEX; báo cáo nêu rõ thiếu ở file nào | WARN |
-| `Q_DERIVED` | phiên có giá gốc được quy đổi ngược; do F3.03 ghi sau khi quy đổi | INFO |
+| `Q_DERIVED` | phiên có giá gốc được quy đổi ngược | INFO |
+| `Q_INFERRED_ACTION` | ngày dùng sự kiện suy ra, chưa xác minh | WARN |
 | `Q_EXTRA_DAY` | có dữ liệu vào ngày nghỉ | WARN |
 | `Q_PRICE_JUMP` | \|close/close_prev − 1\| > band + dung sai **và** không có sự kiện doanh nghiệp tại ngày đó | WARN |
 | `Q_ZERO_VOLUME` | volume = 0 kéo dài > N phiên (có thể bị tạm ngừng) | WARN |
@@ -799,11 +809,11 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 | `Q_INSUFFICIENT` | số phiên < `min_history_sessions` | INFO → đánh dấu mã |
 
 1. Ghi từng vi phạm vào `data_quality_issues` (symbol, date, rule, mức, giá trị, run_id).
-2. Tính điểm chất lượng theo mã (tỷ lệ phiên sạch).
-3. Phiên thiếu: chỉ thiếu ở file giá gốc → quy đổi ngược ở F3.03. Thiếu ở cả hai file → để trống, không điền giá đoán.
-4. Mã tạm ngừng/không đủ dữ liệu: đánh dấu `status = skipped` kèm lý do, các bước sau bỏ qua mã đó – **không làm hỏng pipeline** (FR-305).
+2. Phiên thiếu: chỉ thiếu ở file giá gốc → dùng giá quy đổi ngược. Thiếu ở cả hai file → để trống, không điền giá đoán.
+3. Mã tạm ngừng/không đủ dữ liệu: đánh dấu `status = skipped` kèm lý do, các bước sau bỏ qua mã đó – **không làm hỏng pipeline** (FR-305).
+4. Một mã chỉ được phân tích hoặc backtest khi đã chạy xong `quality` và `adjust` **sau** lần nạp gần nhất, với đúng danh sách sự kiện và cách điều chỉnh hiện tại. Nếu chưa thì bỏ qua mã đó và nêu lệnh cần chạy. Việc chặn theo ngưỡng chất lượng thuộc F3.04 (Phase 2).
 
-**Output:** Bảng issue; báo cáo `reports/quality/<run_id>.md` (tóm tắt theo mã, theo rule); lệnh `sa quality --symbols --from --to`.
+**Output:** Bảng issue; báo cáo `data/artifacts/reports/quality/<run_id>.md` (tóm tắt theo mã, theo rule); lệnh `sa quality --symbols --from --to`.
 
 **Tiêu chí chấp nhận**
 - [ ] Mỗi rule có unit test với dữ liệu vi phạm cố ý.
@@ -829,14 +839,15 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
    - `r_q`, `S`: tỷ lệ và giá phát hành của từng đợt quyền mua.
 
    Khi ngày chỉ có một sự kiện, công thức trở về dạng quen thuộc: cổ tức tiền `(P − D) / P`; cổ tức cổ phiếu, thưởng hoặc chia tách `1 / (1 + r)`; quyền mua `(P + r·S) / ((1 + r)·P)`. **Không** nhân các hệ số riêng lẻ của cùng một ngày: với thưởng 20% + quyền mua 50% giá 10.000 và `P` = 40.000, hệ số đúng là 45.000 / 68.000 ≈ 0,662, còn phép nhân cho 0,625 (lệch 5,6%).
+   Sự kiện `inferred` đã có sẵn `f` từ CafeF nên không qua công thức trên, và có `R` = 0 (không điều chỉnh khối lượng).
 2. `adj_factor(t)` = tích các `f` của mọi **ngày** có sự kiện với `ex_date > t` (trong phạm vi `≤ as_of`).
 3. `adj_{open,high,low,close} = giá × adj_factor`; `adj_volume = volume × vol_factor`. `vol_factor(t)` = tích các `(1 + R)` của mọi ngày có sự kiện với `ex_date > t`, cùng phạm vi `≤ as_of`. Cổ tức tiền **không** làm đổi khối lượng.
-4. **Quy đổi ngược phiên chỉ thiếu ở file giá gốc** (F3.02): giá gốc = giá điều chỉnh của CafeF / `adj_factor`, với `adj_factor` tính theo mọi sự kiện có `ex_date` đến ngày cuối của file đó. Khối lượng lấy nguyên từ file điều chỉnh, vì CafeF không điều chỉnh khối lượng (đã kiểm tra trên bộ file ngày 18/12/2026: hai file trùng khối lượng ở mọi phiên chung từ năm 2015 của 5 mã). Ghi vào `daily_bars` với `derived = true`. Tính lại khi danh sách sự kiện thay đổi.
+4. **Quy đổi ngược phiên chỉ thiếu ở file giá gốc** (F3.02): giá gốc = giá điều chỉnh của CafeF / `adj_factor`, với `adj_factor` tính theo mọi sự kiện có `ex_date` đến ngày cuối của file đó. Khối lượng lấy nguyên từ file điều chỉnh, vì CafeF không điều chỉnh khối lượng (đã kiểm tra trên bộ file ngày 18/12/2026: hai file trùng khối lượng ở mọi phiên chung từ năm 2015 của 5 mã). Ghi vào `daily_bars` với `derived = true`. Tính lại khi danh sách sự kiện thay đổi. Việc này làm ngay sau khi nạp sự kiện, ở đầu cả `sa quality` lẫn `sa adjust`.
 5. Lưu cả giá gốc và giá điều chỉnh (`adjusted_bars`); Analyzer dùng giá điều chỉnh mặc định.
-6. So giá tự điều chỉnh với giá điều chỉnh của CafeF (**bắt buộc** ở Phase 1, vì chưa có nguồn thứ hai): báo mọi chỗ lệch quá ngưỡng cấu hình (mặc định 0,5%), tách riêng “thiếu ngày” với “lệch giá”, và nêu ngày có thể thiếu sự kiện. Bỏ qua các phiên `derived = true`, vì giá của chúng được suy ra từ chính giá điều chỉnh.
+6. So giá tự điều chỉnh với giá điều chỉnh của CafeF (**bắt buộc** ở Phase 1, vì chưa có nguồn thứ hai): báo mọi chỗ lệch quá ngưỡng cấu hình (mặc định 0,5%), tách riêng “thiếu ngày” với “lệch giá”, và liệt kê riêng các ngày dùng sự kiện suy ra, vì phép so không kiểm được chúng. Chỗ lệch chỉ gây cảnh báo, không chặn bước sau. Bỏ qua các phiên `derived = true`, vì giá của chúng được suy ra từ chính giá điều chỉnh.
 7. Chạy lại `Q_PRICE_JUMP` trên chuỗi điều chỉnh: còn nhảy giá bất thường → khả năng thiếu sự kiện → cảnh báo.
 
-**Output:** Bảng `adjusted_bars`; báo cáo đối chiếu sự kiện (`reports/adjustment/<run_id>.md`).
+**Output:** Bảng `adjusted_bars`; báo cáo đối chiếu sự kiện (`data/artifacts/reports/adjustment/<run_id>.md`).
 
 **Tiêu chí chấp nhận**
 - [ ] Unit test từng loại sự kiện với số liệu tính tay.
@@ -846,7 +857,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 - [ ] ≥ 3 sự kiện thực của mã pilot (≥ 1 cổ tức cổ phiếu/phát hành thêm) cho giá điều chỉnh khớp với tính tay (sai số ≤ 0,1%).
 - [ ] Sau điều chỉnh, không còn nhảy giá vượt biên độ tại các `ex_date` đã biết.
 - [ ] Cổ tức tiền không làm đổi `adj_volume`; cổ tức cổ phiếu 20% làm khối lượng điều chỉnh của các phiên trước đó bằng 1,2 lần khối lượng gốc.
-- [ ] Bỏ một sự kiện cổ tức tiền có mức điều chỉnh trên 0,5% khỏi dữ liệu mẫu → phép so với giá điều chỉnh của nguồn báo đúng ngày thiếu sự kiện.
+- [ ] Bỏ một sự kiện cổ tức tiền có mức điều chỉnh trên 0,5% khỏi dữ liệu mẫu → hệ thống suy ra đúng ngày, giá điều chỉnh lệch không quá 0,01% so với nguồn, và ngày đó được báo là chưa xác minh.
+- [ ] Sửa sai tỷ lệ của một sự kiện nhập tay → phép so với nguồn báo đúng ngày bị lệch.
 
 **Ghi chú khi phiên thiếu nằm ngay trước `ex_date`:** `P` của ngày sự kiện đó chưa có, nên phải suy từ giá điều chỉnh của CafeF trước: `P = adj × (1 + R) / F + D − Σ r_q·S`, với `adj` là giá đóng cửa điều chỉnh của phiên đó và `F` là tích hệ số của các ngày sự kiện muộn hơn. Vì vậy tính hệ số từ sự kiện mới nhất về sự kiện cũ nhất.
 
@@ -860,7 +872,7 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 **Input:** Kết quả F3.02 của mã; ngưỡng `quality_gate` (vd. không có ERROR trong `lookback` phiên gần nhất; tỷ lệ ngày thiếu ≤ x%; dữ liệu không cũ hơn 1 phiên).
 
 **Hành động**
-1. Đánh giá cổng cho từng mã trước bước phân tích.
+1. Tính điểm chất lượng theo mã (tỷ lệ phiên sạch), rồi đánh giá cổng cho từng mã trước bước phân tích.
 2. Không đạt → bỏ qua phân tích mã đó, ghi `PipelineRun` status `blocked` + lý do, phát cảnh báo (log `WARN`; Phase 3 gửi thông báo).
 
 **Output:** Danh sách mã được phép phân tích; bản ghi `blocked`.
@@ -1005,21 +1017,35 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F5.02 – Analyzer xu hướng (`trend`)
 **Truy vết:** FR-510 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F5.01, F4.02
 
-**Input:** giá điều chỉnh; chỉ báo SMA/EMA (fast/slow), MACD, ADX/DMI, Ichimoku; tham số: `fast=20`, `slow=50`, `adx_trend=25`, `swing_window` cho đỉnh/đáy.
+**Input:** giá điều chỉnh; chỉ báo SMA/EMA (fast/slow), MACD, ADX/DMI, Ichimoku; tham số: `fast=20`, `slow=50`, `slope_sessions=5`, `adx_trend=25`, `adx_flat=20`, `dead_zone=0.2`, `swing_window=5` cho đỉnh/đáy, `component_weights` theo từng khung.
 
 **Hành động** – tính các thành phần, mỗi thành phần cho điểm trong [−1, +1]:
-1. Giao cắt & vị trí MA: fast > slow, giá > slow, độ dốc MA slow.
-2. MACD: histogram dấu và xu hướng.
-3. ADX/DMI: hướng theo +DI vs −DI; **độ mạnh** theo ADX (ADX < 20 → xu hướng yếu).
-4. Ichimoku: giá so với mây, tenkan vs kijun.
-5. Lý thuyết Dow: xác định đỉnh/đáy swing (chỉ dùng swing đã **xác nhận**, tức cách `t` ≥ `swing_window` phiên) → chuỗi đỉnh/đáy cao dần (+1) / thấp dần (−1).
-6. Tổng hợp: `score` = trung bình có trọng số (trọng số nội bộ trong params); `direction = sign(score)` nếu `|score| ≥ dead_zone` ngược lại 0; `strength = |score|`; `confidence` tăng theo ADX và mức đồng thuận giữa các thành phần.
+1. `ma` – giao cắt & vị trí MA (dùng SMA): trung bình của ba dấu (+1, 0, −1): fast so với slow; giá so với slow; slow hôm nay so với slow của `slope_sessions` phiên trước.
+2. `macd`: trung bình của hai dấu: histogram so với 0; histogram so với phiên trước.
+3. `dmi` – ADX/DMI: dấu của (+DI − −DI) nhân `m`, với `m = min(ADX / adx_trend, 1)` là **độ mạnh** của xu hướng.
+4. `ichimoku`: trung bình của hai dấu: giá so với mây (trong mây là 0); tenkan so với kijun.
+5. `dow` – lý thuyết Dow: xác định đỉnh/đáy swing (chỉ dùng swing đã **xác nhận**, tức cách `t` ≥ `swing_window` phiên). So hai đỉnh và hai đáy gần nhất: cả hai cùng cao dần → +1, cùng thấp dần → −1, còn lại hoặc chưa đủ swing → 0.
+6. Tổng hợp: `score = Σ w·x / Σ w`, với `x` là điểm thành phần và `w` là trọng số của khung đó. `direction = sign(score)` nếu `|score| ≥ dead_zone`, ngược lại là 0. Mức đồng thuận giữa các thành phần là `g = |Σ w·x| / Σ w·|x|` (bằng 1 khi mọi thành phần cùng chiều).
+
+   | Trường hợp | `strength` | `confidence` |
+   |---|---|---|
+   | Có hướng | `\|score\|` | `(m + g) / 2` |
+   | Không có hướng, ADX < `adx_flat` (nhận định “đi ngang”) | `1 − \|score\| / dead_zone` | `1 − m` |
+   | Không có hướng, ADX ≥ `adx_flat` (không có ý kiến) | 0 | 0 |
+
 7. `rationale`: một `Reason` cho mỗi thành phần có tín hiệu; `metadata`: giá trị MA, ADX, mức swing gần nhất (dùng làm hỗ trợ/kháng cự).
 
-**Output:** `Signal` cho mỗi horizon (h5 dùng trọng số nghiêng MA ngắn/MACD; h20 nghiêng MA dài/Dow – cấu hình).
+**Output:** `Signal` cho mỗi horizon. Trọng số thành phần mặc định, đổi được bằng cấu hình; khung không khai báo thì dùng trọng số bằng nhau:
+
+| Khung | `ma` | `macd` | `dmi` | `ichimoku` | `dow` | Lý do |
+|---|---|---|---|---|---|---|
+| h5 | 1 | 2 | 1 | 1 | 1 | MACD phản ứng nhanh hơn SMA 20/50 |
+| h20 | 2 | 1 | 1 | 1 | 2 | MA dài và chuỗi đỉnh đáy cho biết xu hướng dài hơn |
 
 **Tiêu chí chấp nhận**
 - [ ] Chuỗi tổng hợp tăng đều → `direction=+1`, strength cao; giảm đều → −1; đi ngang nhiễu → 0 hoặc strength thấp.
+- [ ] Khớp tính tay: `score` = 0,6, `g` = 0,75, ADX = 30 → `strength` = 0,6, `confidence` = 0,875. `score` = 0,1, ADX = 15 → hướng 0, `strength` = 0,5, `confidence` = 0,4.
+- [ ] Cùng các điểm thành phần, h5 và h20 cho `score` khác nhau theo đúng trọng số cấu hình.
 - [ ] Đỉnh/đáy swing chỉ được dùng sau khi xác nhận (qua truncation test).
 - [ ] Qua toàn bộ test chung F5.01.
 
@@ -1028,19 +1054,36 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F5.03 – Analyzer động lượng / oscillator (`momentum`)
 **Truy vết:** FR-511 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F5.01, F4.03, F4.02
 
-**Input:** RSI, Stochastic, CCI; ADX (xác định trạng thái xu hướng/đi ngang); tham số ngưỡng quá mua/bán (70/30, 80/20, ±100), cửa sổ phân kỳ.
+**Input:** RSI, Stochastic, CCI; ADX (xác định trạng thái xu hướng/đi ngang); tham số ngưỡng quá mua/bán (70/30, 80/20, ±100), `adx_trend=25`, `swing_window=5`, `divergence_window=60`, `min_strength=0.5`, `overextension_penalty=0.5`, `divergence_confidence=0.5`.
 
 **Hành động**
 1. Xác định trạng thái: `trending` (ADX ≥ ngưỡng) hoặc `ranging`.
-2. Trạng thái `ranging`: quá bán → +1 (kỳ vọng hồi), quá mua → −1 (mean-reversion).
-3. Trạng thái `trending`: không đánh ngược xu hướng; RSI vượt 50 theo hướng xu hướng → tín hiệu tiếp diễn; quá mua trong uptrend **không** sinh −1 (chỉ giảm confidence).
-4. Phân kỳ: so sánh 2 đáy (đỉnh) swing đã xác nhận của giá và RSI – phân kỳ dương (giá đáy thấp hơn, RSI đáy cao hơn) → +1; âm → −1.
-5. `strength`/`confidence` theo mức độ cực trị và số thành phần đồng thuận.
+2. Trạng thái `ranging`: quá bán → +1 (kỳ vọng hồi), quá mua → −1 (mean-reversion). RSI, Stochastic %K và CCI mỗi chỉ báo bỏ một phiếu; hướng là dấu của tổng phiếu.
+3. Trạng thái `trending`: không đánh ngược xu hướng; RSI vượt 50 theo hướng xu hướng → tín hiệu tiếp diễn; quá mua trong uptrend **không** sinh −1 (chỉ giảm confidence). Chiều xu hướng lấy theo +DI so với −DI. RSI nằm ngược phía so với xu hướng → không có ý kiến.
+4. Phân kỳ: so sánh 2 đáy (đỉnh) swing đã xác nhận của giá và RSI – phân kỳ dương (giá đáy thấp hơn, RSI đáy cao hơn) → +1; âm → −1. Cả hai swing phải nằm trong `divergence_window` phiên gần nhất. Nếu có cả hai loại thì lấy loại có swing mới hơn; nếu trùng phiên thì coi như không có phân kỳ.
+5. Tính `strength` và `confidence` từ trạng thái:
+
+   | Trường hợp | `strength` | `confidence` |
+   |---|---|---|
+   | `ranging`, có hướng | `min_strength + (1 − min_strength) × e` | số chỉ báo cùng hướng / 3 |
+   | `trending`, RSI ủng hộ xu hướng tăng | `min((RSI − 50) / (rsi_high − 50), 1)` | `1 − overextension_penalty × n / 3` |
+   | `trending`, RSI ủng hộ xu hướng giảm | `min((50 − RSI) / (50 − rsi_low), 1)` | như trên |
+   | Không có hướng | 0 | 0 |
+
+   - `e` là trung bình mức vượt ngưỡng (0–1) của các chỉ báo cùng hướng. RSI quá bán: `(rsi_low − RSI) / rsi_low`; RSI quá mua: `(RSI − rsi_high) / (100 − rsi_high)`. Stochastic tính tương tự. CCI: `min((|CCI| − cci_limit) / cci_limit, 1)`.
+   - `n` là số chỉ báo đã quá mua trong xu hướng tăng, hoặc quá bán trong xu hướng giảm.
+6. Ghép phân kỳ vào kết quả ở bước 5:
+   - Trạng thái không cho ý kiến → theo hướng phân kỳ, `strength = min_strength`, `confidence = divergence_confidence`.
+   - Cùng hướng → giữ `strength`, `confidence = (confidence + 1) / 2`.
+   - Ngược hướng → hai dấu hiệu mâu thuẫn, nên không có ý kiến.
+7. Phase 1 dùng cùng một tín hiệu cho h5 và h20.
 
 **Output:** `Signal` + `rationale` (vd. “RSI=28 quá bán trong thị trường đi ngang (ADX=16)”, “Phân kỳ dương RSI”).
 
 **Tiêu chí chấp nhận**
 - [ ] Test kịch bản: ranging + RSI < 30 → +1; trending mạnh + RSI > 70 → không ra −1.
+- [ ] Khớp tính tay: đi ngang, RSI = 24, %K = 10, CCI = −150 → +1, `e` = 0,4, `strength` = 0,7, `confidence` = 1. Xu hướng tăng, RSI = 65, %K = 85, CCI = 90 → +1, `strength` = 0,75, `confidence` ≈ 0,833.
+- [ ] Phân kỳ ngược với tín hiệu của trạng thái → không có ý kiến.
 - [ ] Phát hiện phân kỳ trên chuỗi tổng hợp dựng sẵn.
 - [ ] Qua test chung F5.01.
 
@@ -1049,18 +1092,21 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 #### F5.04 – Analyzer biến động & breakout (`volatility_breakout`)
 **Truy vết:** FR-512 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F5.01, F4.04
 
-**Input:** Bollinger (bandwidth), ATR, Donchian (đến `t−1`), pivot/đỉnh đáy gần nhất; tham số: `squeeze_percentile` (vd. bandwidth thấp nhất 20% trong 120 phiên), `breakout_atr_mult`.
+**Input:** Bollinger (bandwidth), ATR, Donchian (đến `t−1`), pivot/đỉnh đáy gần nhất; tham số: `squeeze_percentile` (vd. bandwidth thấp nhất 20% trong 120 phiên), `squeeze_lookback=5`, `breakout_atr_mult=0.25`, `min_strength=0.5`, `base_confidence=0.5`, `squeeze_confidence=0.75`, `swing_window=5`.
 
 **Hành động**
 1. Squeeze: bandwidth Bollinger ở percentile thấp → trạng thái “nén”, chưa có hướng (direction 0, metadata đánh dấu).
-2. Breakout: `close_t > Donchian_high(t−1)` (hoặc vượt kháng cự + `k×ATR`) → +1; phá xuống → −1; breakout ngay sau squeeze → tăng confidence.
+2. Breakout: `close_t > Donchian_high(t−1)` → +1; `close_t < Donchian_low(t−1)` → −1; còn lại không có ý kiến (`strength = confidence = 0`).
+   - `strength = min_strength + (1 − min_strength) × min(x / breakout_atr_mult, 1)`, với `x` là khoảng vượt khỏi dải Donchian chia cho ATR14. Vượt từ `breakout_atr_mult` × ATR trở lên là phá vỡ rõ ràng. ATR bằng 0 → không có ý kiến.
+   - `confidence = squeeze_confidence` nếu có ít nhất một phiên “nén” trong `squeeze_lookback` phiên trước `t`; ngược lại là `base_confidence`.
 3. Mức hỗ trợ/kháng cự: pivot cổ điển (từ phiên trước), đỉnh/đáy swing gần nhất, dải Donchian → ghi vào `metadata.key_levels` (theo thang giá tại `as_of`, xem F3.03).
-4. Volume chưa dùng ở Phase 1 (xác nhận bằng khối lượng thuộc F5.05).
+4. Volume chưa dùng ở Phase 1 (xác nhận bằng khối lượng thuộc F5.05). Phase 1 dùng cùng một tín hiệu cho h5 và h20.
 
 **Output:** `Signal` + danh sách mức hỗ trợ/kháng cự.
 
 **Tiêu chí chấp nhận**
 - [ ] Chuỗi đi ngang hẹp rồi vượt đỉnh → phát hiện squeeze rồi breakout +1.
+- [ ] Khớp tính tay: vượt Donchian 0,1 × ATR, không có nén trước đó → `strength` = 0,7, `confidence` = 0,5; có nén trong 5 phiên trước → `confidence` = 0,75.
 - [ ] `key_levels` hợp lý: hỗ trợ < giá hiện tại < kháng cự (hoặc ghi rõ khi giá vừa vượt).
 - [ ] Qua test chung F5.01.
 
@@ -1223,8 +1269,9 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 1. Gom Signal theo `(symbol, horizon)`; Aggregator plugin trả về phân phối xác suất `(p_up, p_side, p_down)`.
 2. Khung chung (áp dụng cho mọi Aggregator):
    - `agreement` = 1 − entropy chuẩn hóa của phân phối hướng giữa các Analyzer, với trọng số hiệu dụng do Aggregator trả về (1 = đồng thuận tuyệt đối). Signal không mang thông tin có trọng số hiệu dụng bằng 0 (F6.03) nên không làm giảm `agreement`.
-   - **Nhãn**: `label = argmax(p)` (lớp có `p` cao nhất), `confidence = max(p)` (có thể nhân `agreement`, cấu hình). Nếu nhiều lớp có `p` cao nhất bằng nhau → `label = SIDEWAYS`, `uncertain = true`.
-   - **Quy tắc bất định (FR-607)**: nếu số Signal hợp lệ < `min_signals`, hoặc `max(p) < p_min`, hoặc `agreement < agreement_min` → `uncertain = true`, `confidence` thấp. Dấu này **không** làm đổi `label`.
+   - **Nhãn**: `label = argmax(p)` (lớp có `p` cao nhất), `confidence = max(p)`. Nếu nhiều lớp có `p` cao nhất bằng nhau → `label = SIDEWAYS`, `uncertain = true`.
+   - **Quy tắc bất định (FR-607)**: nếu số Signal có ý kiến < `min_signals`, hoặc `max(p) < p_min`, hoặc `agreement < agreement_min` → `uncertain = true`. Signal có ý kiến là Signal có trọng số hiệu dụng > 0; không đếm Analyzer bị lỗi, có trọng số 0 hoặc không có ý kiến. Dấu này **không** làm đổi `label`.
+   - **Độ tin cậy khi bất định**: `uncertain = true` vì bất kỳ lý do nào → `confidence = min(max(p), p_min)`. `p_up`, `p_side`, `p_down` không đổi.
    - `key_levels`: hợp nhất hỗ trợ/kháng cự từ metadata các Signal, gom các mức gần nhau (trong `x%`), xếp theo khoảng cách tới giá hiện tại, lấy tối đa 3 mỗi phía.
    - `contributions`: với mỗi Analyzer – trọng số, hướng, đóng góp hiệu dụng vào xác suất lớp được chọn (G-05).
 3. Gắn `config_version`, `code_version`, `run_id`, `aggregator_id`; lưu qua F2.03.
@@ -1235,7 +1282,8 @@ F0.02 ─▶ F0.03 Config ─▶ F0.04 Registry ─┐
 - [ ] Xác suất ≥ 0, tổng = 1.
 - [ ] Analyzer mâu thuẫn mạnh → `uncertain=true`, `label` vẫn là lớp có `p` cao nhất.
 - [ ] Hai lớp có `p` cao nhất bằng nhau (vd. 1 nửa +1, 1 nửa −1 cùng cường độ) → `label=SIDEWAYS`, `uncertain=true`.
-- [ ] Thiếu Signal (dưới `min_signals`) → `uncertain=true`, không crash.
+- [ ] Thiếu Signal (dưới `min_signals`) → `uncertain=true`, không crash. Chỉ một Analyzer có ý kiến, các Analyzer khác chạy được nhưng im lặng → cũng `uncertain=true`.
+- [ ] `uncertain=true` → `confidence ≤ p_min`; `uncertain=false` → `confidence = max(p) ≥ p_min`.
 - [ ] Tổng `effective_contribution` khớp với xác suất lớp được chọn (kiểm tra tính nhất quán giải thích).
 
 ---
@@ -1365,31 +1413,29 @@ calibration:
 **Truy vết:** FR-701, FR-702, FR-711, G-06, NFR-04, mục 12.3 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F6.01, F6.02, F5.01
 
 **Input**
-- Cấu hình `backtest`:
+- Danh sách mã lấy từ `universe`. Ngày bắt đầu dữ liệu lấy từ `analysis.history_start` (2015-01-01); hai năm đầu chỉ để khởi động, không chấm.
+- Cấu hình `backtest`, các khóa chính (đầy đủ ở [config.md](../specs/001-trend-forecast-poc/contracts/config.md)):
   ```yaml
   backtest:
-    symbols: [MBB, SSI, STB, VCB, VNM]
-    start: 2015-01-01            # hai năm đầu chỉ để khởi động, không chấm
-    end: 2026-12-18
     test_windows:
       first: 2017-01-01          # ngày đầu của cửa sổ kiểm tra đầu tiên
+      last: 2026-12-31
       length_months: 6
       locked_from: 2025-01-01    # các cửa sổ từ mốc này bị khóa (holdout)
     window: expanding            # expanding | rolling
-    min_train_sessions: 500
+    min_train_sessions: 400      # trước cửa sổ đầu tiên chỉ có 499 phiên
     refit_every: 20              # phiên
     embargo: auto                # = max horizon
-    step: 1                      # đánh giá mỗi phiên
     seed: 20261219
   ```
-- Cờ CLI `--open-holdout` (mặc định **không**): mở đúng **một** cửa sổ khóa, là cửa sổ sớm nhất chưa mở.
+- Cờ CLI `--open-holdout` (mặc định **không**): mở đúng **một** cửa sổ khóa, là cửa sổ sớm nhất chưa mở. Lần chạy này chỉ gồm cửa sổ vừa mở.
 
 **Hành động**
 1. Chuẩn bị dữ liệu một lần (bars điều chỉnh, chỉ báo – đã đảm bảo không look-ahead bởi F4.01).
 2. Chia thời gian thành các cửa sổ kiểm tra nối tiếp, không chồng nhau (`requirements.md` mục 12.3). Với cấu hình trên có 16 cửa sổ dùng lại được (2017–2024) và 4 cửa sổ khóa (2025–2026). Mặc định chỉ chạy các cửa sổ không khóa. Dữ liệu trước mỗi cửa sổ được dùng để học và chọn tham số, chia train/validation theo thời gian.
 3. Lặp theo thời gian: tại mỗi ngày `t` → tạo `AnalysisContext(≤ t)` → chạy Analyzer → Aggregator (với trọng số/model có mốc refit ≤ t, đã purge/embargo) → `Forecast`.
-4. Ghép Forecast với nhãn thực (F6.01) để đánh giá. Dự báo có phiên đích `t + N` rơi vào cửa sổ còn khóa thì không được chấm.
-5. Ghi nhận **mỗi lần mở cửa sổ khóa** vào bảng `holdout_usage` (cửa sổ, thí nghiệm, thời điểm, config_version, người chạy) và in cảnh báo. Cửa sổ đã mở được coi là đã dùng và chuyển sang nhóm dùng lại được.
+4. Ghép Forecast với nhãn thực (F6.01) để đánh giá. Chuỗi giá tính nhãn chỉ điều chỉnh bằng sự kiện đến ngày cắt dữ liệu, nên sự kiện mới không làm đổi kết quả cũ. Dự báo có phiên đích `t + N` rơi vào cửa sổ còn khóa thì không được chấm.
+5. Ghi nhận **mỗi lần mở cửa sổ khóa** vào bảng `holdout_usage` (cửa sổ, thí nghiệm, lần chạy, thời điểm, config_version) và in cảnh báo. Cửa sổ đã mở được coi là đã dùng và chuyển sang nhóm dùng lại được.
 6. Lưu `BacktestRun`: `run_id`, snapshot cấu hình, code version (git hash + dirty), seed, phiên bản thư viện (từ lockfile), khoảng thời gian, đường dẫn artifact.
 7. Song song theo mã (multiprocessing) nếu cần để đạt NFR-01; kết quả không phụ thuộc thứ tự thực thi.
 
@@ -1418,7 +1464,7 @@ calibration:
    - **tỷ lệ nền** của chính các hướng đã dự báo = tần suất nhãn UP và DOWN trong cùng khoảng thời gian, lấy trung bình theo số forecast UP và DOWN. Ví dụ: 60% forecast có hướng là UP, 40% là DOWN; nhãn UP chiếm 25%, nhãn DOWN chiếm 22% → tỷ lệ nền = 0,6 × 25% + 0,4 × 22% = 23,8%.
 3. Brier score (đa lớp), log-loss.
 4. Calibration curve (reliability diagram) + ECE.
-5. Hit-rate theo bucket độ tin cậy (vd. 0,4–0,5 / 0,5–0,6 / …).
+5. Hit-rate theo bucket độ tin cậy (vd. 0,4–0,5 / 0,5–0,6 / …). Chia bucket theo `max(p)`, không theo `confidence`, vì `confidence` của dự báo `uncertain` đã bị chặn trên (F6.02).
 6. Khoảng tin cậy 95% cho các chỉ số chính bằng **block bootstrap** (độ dài block ≥ horizon) – vì nhãn chồng lấn.
 7. **Hai chỉ số chính** để kết luận (G-03): (1) chênh lệch balanced accuracy so với từng baseline; (2) chênh lệch tỷ lệ đúng hướng so với tỷ lệ nền. Bootstrap lấy khối ngày chung cho cả 5 mã, vì các mã tương quan cao.
 8. Mọi chỉ số tính trên **tất cả** forecast đã có nhãn, gồm cả `uncertain = true`. Thêm bảng tách riêng nhóm chắc chắn và không chắc chắn, chỉ để tham khảo.
@@ -1463,16 +1509,18 @@ calibration:
 **Input:** `BacktestRun`, metrics, baseline, metadata dữ liệu (nguồn, độ dài, kết quả đối chiếu, sự kiện).
 
 **Hành động** – sinh báo cáo Markdown/HTML gồm:
-1. Thông tin tái lập: `run_id`, config_version + snapshot, git hash, seed, phiên bản thư viện, lệnh chạy lại.
+1. Thông tin tái lập: `run_id`, config_version + snapshot, git hash, seed, phiên bản thư viện, lệnh chạy lại. Lệnh này nêu rõ khoảng cửa sổ và không bao giờ có `--open-holdout`, để chạy lại không mở thêm cửa sổ khóa.
 2. Dữ liệu: mã, khoảng ngày thực tế từng mã, nguồn, kết quả kiểm tra chất lượng/đối chiếu.
 3. Kết quả: bảng chỉ số theo cửa sổ, theo mã và gộp; so với baseline; confusion matrix; calibration plot; hit-rate theo confidence; biểu đồ theo năm.
 4. **Khối cảnh báo bắt buộc** (không tắt được):
    - Survivorship bias: “5 mã là thành viên VN30 hiện tại; không dùng thành phần rổ theo thời điểm” (hoặc ngược lại nếu có dữ liệu).
    - Mẫu lệch ngành (3/5 ngân hàng), 5 mã tương quan cao, không suy rộng.
    - Dữ liệu chỉ từ một nguồn (CafeF), chưa đối chiếu với nguồn độc lập (Phase 1).
-   - Số cửa sổ khóa đã mở và còn lại; số biến thể đã thử trên các cửa sổ dùng lại (F11.05).
+   - Số sự kiện doanh nghiệp chưa xác minh (F1.05).
+   - Số cửa sổ khóa đã mở và còn lại; số biến thể đã thử trên các cửa sổ dùng lại, của thí nghiệm và của toàn dự án (F11.05).
+   - Mã bị bỏ qua hoặc bị lỗi trong lần chạy.
    - Disclaimer mục 1.4.
-5. Kết luận tự động trung lập cho từng baseline và từng khung, là một trong ba loại: “tốt hơn”, “không tốt hơn”, “chưa đủ dữ liệu để kết luận”. Định nghĩa và quy tắc quyết định theo h5 nằm ở `requirements.md` mục 11. Không diễn giải quá mức; “không có edge” là kết luận hợp lệ.
+5. Kết luận tự động trung lập cho từng baseline và từng khung, là một trong ba loại: “tốt hơn”, “không tốt hơn”, “chưa đủ dữ liệu để kết luận”. Định nghĩa và quy tắc quyết định theo h5 nằm ở `requirements.md` mục 11. Bước tiếp theo chỉ được nêu khi lần chạy đủ mọi mã và đủ các cửa sổ trước mốc khóa. Không diễn giải quá mức; “không có edge” là kết luận hợp lệ.
 
 **Output:** `data/artifacts/backtests/<run_id>/report.md|html` + hình PNG.
 
@@ -1599,23 +1647,26 @@ calibration:
 | `sa reprocess` | F2.02 | `--source`, `--symbols` |
 | `sa reconcile` | F1.06 (Phase 2) | `--symbols`, `--sources`, `--from`, `--to` |
 | `sa quality` | F3.02 | `--symbols`, `--from`, `--to` |
-| `sa adjust` | F3.03 | `--symbols` |
+| `sa adjust` | F3.03 | `--symbols`, `--suggest` |
+| `sa indicators list` | F4 | |
 | `sa analyze` | F5/F6 | `--symbols`, `--date` (mặc định: phiên gần nhất), `--horizons`, `--analyzers` |
 | `sa backtest` | F7 | `--config`, `--experiment`, `--from`, `--to`, `--open-holdout`, `--ablation`, `--grid` |
 | `sa report` | F7.04 / F8.02 / F11.06 | `--type daily\|weekly\|review\|backtest`, `--date`, `--run-id`, `--format md\|html` |
 | `sa run daily` | F9.01 | `--date` |
+| `sa run auto` | F9.02 (tự xét có việc cần làm không rồi chạy, dành cho bộ lập lịch) | |
+| `sa schedule install\|remove\|status` | F9.02 (tác vụ của Windows Task Scheduler) | |
 | `sa health` | F10.03 | `--since` |
 | `sa rerun` | F9.03 | `--from`, `--to`, `--steps` |
 | `sa evaluate` | F7.09 | `--date`, `--symbols` |
 | `sa scorecard` | F11.01 | `--window`, `--horizon`, `--by symbol\|analyzer\|spec` |
 | `sa monitor status` / `resume` | F11.02 | `--reason` |
 | `sa refit` / `sa state list\|rollback` | F11.03 | `--kind`, `--to`, `--dry-run` |
-| `sa experiment new\|list\|show\|close` | F11.05 | `--hypothesis`, `--spec-diff`, `--criteria` |
+| `sa experiment new\|list\|show\|edit\|close` | F11.05 | `--id`, `--hypothesis`, `--spec-diff`, `--criteria`, `--data-region` |
 | `sa promote` | F11.04 | `--spec`, `--dry-run` |
 | `sa state approve\|reject` | F11.03 | `--kind`, `--version`, `--note` |
 | `sa serve` | F8.03 / F8.05 | `--host` (mặc định 127.0.0.1), `--port` |
 
-**Quy ước chung:** `--symbols` nhận danh sách phân cách dấu phẩy hoặc `all`; `--json` để in kết quả máy đọc được; mã thoát thống nhất (0 OK / 1 một phần / 2 lỗi cấu hình / 3 thất bại); `--help` tiếng Việt và tiếng Anh.
+**Quy ước chung:** `--symbols` nhận danh sách phân cách dấu phẩy hoặc `all`; `--json` để in kết quả máy đọc được; mã thoát thống nhất (0 OK / 1 một phần / 2 lỗi cấu hình / 3 thất bại); `--help` bằng tiếng Việt; bản tiếng Anh thêm ở Phase 2 cùng phần song ngữ (F8.02).
 
 **Tiêu chí chấp nhận**
 - [ ] Mỗi lệnh có test tích hợp (CliRunner) với DB tạm và dữ liệu fixture.
@@ -1748,8 +1799,8 @@ calibration:
 
 | # | Bước | Use case | Phạm vi lỗi | Phase |
 |---|---|---|---|---|
-| 1 | `ingest` | F1.02 tải file CafeF, F1.03 incremental (+ F1.04, F1.05; từ Phase 2 so lại K phiên gần nhất cho F11.02) | theo mã | 1 |
-| 2 | `quality` | F3.02 (+ F3.04 cổng từ Phase 2) | theo mã | 1 |
+| 1 | `ingest` | F1.02 tải file CafeF, F1.03 incremental (+ F1.04; từ Phase 2 so lại K phiên gần nhất cho F11.02) | theo mã | 1 |
+| 2 | `quality` | F1.05 nạp và suy ra sự kiện, quy đổi phiên thiếu (F3.03 bước 4), rồi F3.02 (+ F3.04 cổng từ Phase 2) | theo mã | 1 |
 | 3 | `adjust` | F3.03 | theo mã | 1 |
 | 4 | `indicators` | F4 (tính trong bộ nhớ, cache) | theo mã | 1 |
 | 5 | `analyze` | F5 (champion; Phase 3 thêm challenger F11.04) | theo mã × Analyzer | 1 |
@@ -1762,7 +1813,7 @@ calibration:
 
 Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học mới chỉ áp dụng từ phiên kế tiếp (`as_of > T`). Quyết định safe mode ở `monitor` cũng áp dụng từ phiên kế tiếp; báo cáo ngày `D` hiển thị cảnh báo.
 
-1. Ghi `PipelineRun` cho từng (bước, mã): `started_at`, `finished_at`, `status` ∈ {ok, failed, skipped, blocked}, `message`.
+1. Ghi `PipelineRun` cho từng (bước, mã): `started_at`, `finished_at`, `status` ∈ {ok, failed, skipped, waiting}, `message`. Từ Phase 2 có thêm `blocked` (F3.04).
 2. Mã lỗi ở bước k → bỏ qua các bước sau **cho mã đó**, mã khác tiếp tục; báo cáo ghi rõ.
 3. Khóa chạy (lock file) – không cho 2 pipeline cùng ngày chạy song song.
 
@@ -1781,11 +1832,13 @@ Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học
 #### F9.02 – Lập lịch theo ngày giao dịch
 **Truy vết:** FR-902, C-02 | **Ưu tiên:** M | **Phase:** 1 | **Phụ thuộc:** F9.01, F3.01
 
-**Input:** Cấu hình: giờ chạy (vd. 17:30 Asia/Ho_Chi_Minh), khoảng cách thử lại khi dữ liệu chưa sẵn sàng (vd. 30 phút). Hạn cuối là giờ mở cửa phiên kế tiếp (`market_rules`).
+**Input:** Cấu hình: giờ chạy (vd. 21:45 Asia/Ho_Chi_Minh, vì file CafeF thường ra trong khoảng 21:33–22:16), khoảng cách thử lại khi dữ liệu chưa sẵn sàng (vd. 30 phút). Hạn cuối là giờ mở cửa phiên kế tiếp (`market_rules`).
 
 **Hành động**
 1. Phase 1 chạy trên máy cá nhân: kích hoạt bằng bộ lập lịch của hệ điều hành (vd. Windows Task Scheduler) hoặc APScheduler. Từ Phase 2 trên VPS: cron (systemd timer hoặc cron trong container) hoặc APScheduler.
-2. Ngày không giao dịch (F3.01) → thoát sớm, log `skipped: non-trading day`.
+2. Phiên đích là phiên giao dịch gần nhất đã tới giờ chạy (F3.01). Ngày nghỉ **không tạo phiên mới**.
+   - Phiên đích đã xong → thoát sớm. Mã tạm ngừng hoặc chưa đủ lịch sử không làm phiên bị coi là chưa xong.
+   - Phiên đích chưa xong và phiên kế tiếp chưa mở cửa → vẫn chạy bù, kể cả vào cuối tuần. Ví dụ: file của thứ Sáu ra trưa thứ Bảy thì chiều thứ Bảy vẫn tạo được dự báo thật.
 3. Kiểm tra dữ liệu ngày `D` đã sẵn sàng (nguồn trả về bản ghi ngày `D` cho mã tham chiếu, vd. VNINDEX); chưa có → thử lại theo cấu hình cho tới giờ mở cửa phiên kế tiếp; quá hạn → đánh dấu `failed: data not available` + cảnh báo.
 4. Máy tắt hoặc mất mạng vào giờ chạy → chạy bù ngay khi hoạt động lại. Dự báo có phải dự báo thật hay không do F2.03 xác định theo thời điểm tạo.
 5. Phiên bị lỡ hẳn được ghi vào `pipeline_runs` kèm lý do ở lần chạy kế tiếp.
@@ -1793,9 +1846,9 @@ Thứ tự có chủ ý: `learn` chạy sau `aggregate` nên trạng thái học
 **Output:** Pipeline được chạy tự động đúng ngày giao dịch.
 
 **Tiêu chí chấp nhận**
-- [ ] Test với clock giả: cuối tuần/ngày lễ không chạy; ngày giao dịch chạy.
+- [ ] Test với clock giả: ngày giao dịch chạy; cuối tuần/ngày lễ không tạo phiên mới và thoát ngay khi phiên trước đã xong; phiên thứ Sáu chưa xong thì thứ Bảy vẫn chạy bù.
 - [ ] Dữ liệu chưa sẵn sàng → thử lại đúng khoảng cách, dừng ở giờ mở cửa phiên kế tiếp; nguồn có dữ liệu ở lần thử sau → lấy được.
-- [ ] Máy tắt lúc 17:30, bật lại 07:00 sáng phiên kế tiếp → chạy bù và dự báo vẫn là dự báo thật (test với clock giả).
+- [ ] Máy tắt lúc 21:45, bật lại 07:00 sáng phiên kế tiếp → chạy bù và dự báo vẫn là dự báo thật (test với clock giả).
 - [ ] Nghiệm thu Phase 1 (g): chạy thử 10 phiên liên tiếp, không phiên nào bị lỡ mà không có ghi nhận.
 - [ ] Nghiệm thu Phase 2 (c): tự chạy ≥ 14 ngày giao dịch liên tục không can thiệp.
 
@@ -2045,13 +2098,13 @@ alerting:
 
 **Mục tiêu:** Đếm trung thực số lần đã “thử”, để kết quả tốt không phải nhờ thử đủ nhiều lần.
 
-**Input:** `sa experiment new --hypothesis … --spec-diff … --criteria …`.
+**Input:** `sa experiment new --hypothesis … --spec-diff … --criteria … --data-region …`. Không ghi `--data-region` thì hệ thống tự điền các cửa sổ đang không khóa.
 
 **Hành động**
-1. Phase 1 (tối thiểu): bảng `experiments`; mọi `sa backtest` gắn `--experiment <id>`, nếu không thì tự gắn vào thí nghiệm mặc định `exploration`; `BacktestRun.experiment_id`; đếm `n_variants` (mỗi cấu hình khác nhau = 1 biến thể; lưới F7.08 cộng đủ số điểm lưới).
+1. Phase 1 (tối thiểu): bảng `experiments`; mọi `sa backtest` gắn `--experiment <id>`, nếu không thì tự gắn vào thí nghiệm mặc định `exploration`; `BacktestRun.experiment_id`; đếm số biến thể của từng thí nghiệm (`n_variants`) và của toàn dự án (`n_variants_total`) (mỗi `model_spec_version` khác nhau = 1 biến thể; lưới F7.08 cộng đủ số điểm lưới).
 2. Đăng ký trước: giả thuyết, thay đổi so với spec hiện hành, chỉ số chính và ngưỡng thành công, vùng dữ liệu. Sau khi có kết quả đầu tiên, các trường này bị khóa; muốn sửa thì mở thí nghiệm mới.
 3. Đóng thí nghiệm: kết quả, quyết định (`accepted` / `rejected` / `inconclusive`), liên kết promotion.
-4. F7.04 và F7.06 lấy `n_variants` từ đây để hiệu chỉnh đa kiểm định; báo cáo tổng số biến thể đã thử trên toàn dự án.
+4. F7.04 và F7.06 lấy hai số này từ đây để hiệu chỉnh đa kiểm định; báo cáo tổng số biến thể đã thử trên toàn dự án.
 5. Mỗi lần mở cửa sổ khóa (`holdout_usage` của F7.01) gắn với một thí nghiệm. Cửa sổ đã mở được đánh dấu `consumed`.
 6. Trước backtest đầu tiên, đăng ký: quy tắc quyết định sang Phase 2 (`requirements.md` mục 11), hai chỉ số chính, độ dài cửa sổ và mốc khóa.
 

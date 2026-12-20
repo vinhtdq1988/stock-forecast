@@ -1,0 +1,113 @@
+# Cấu hình mặc định. Ý nghĩa và quy tắc kiểm tra: specs/001-trend-forecast-poc/contracts/config.md
+# Ghi đè trên máy này bằng config/local.yaml, đừng sửa file này.
+
+universe:
+  symbols:
+    - {symbol: MBB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: SSI, exchange: HOSE, sector: securities, is_vn30: true}
+    - {symbol: STB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: VCB, exchange: HOSE, sector: bank, is_vn30: true}
+    - {symbol: VNM, exchange: HOSE, sector: consumer, is_vn30: true}
+    # khóa không bắt buộc:
+    #   name: tên công ty, mặc định để trống
+    #   is_vn30: mặc định false
+    #   suspended_from: ngày bắt đầu tạm ngừng giao dịch, mặc định null
+  indices: [VNINDEX]
+
+market_rules:
+  timezone: Asia/Ho_Chi_Minh
+  open_time: "09:00"
+  data_cutoff_time: "15:15"      # trước giờ này không nhận giá của ngày hiện tại
+  exchanges:
+    HOSE: {price_band: 0.07, lot_size: 100}
+  calendar_file: config/holidays_vn.yaml
+
+data_source:
+  primary: csv_cafef
+  fallback: []
+  csv_cafef:
+    auto_download: true          # tự kiểm tra và tải sau mỗi phiên; false = chỉ nạp tay
+    base_url: "https://cafef1.mediacdn.vn/data/ami_data"
+    timeout_seconds: 120
+    max_attempts: 3              # số lần thử trong một lần gọi, khi lỗi tạm thời
+    on_bad_row: error            # error | skip
+    # mẫu tên file: contracts/cafef-files.md
+    format:
+      encoding: utf-8-sig
+      delimiter: ","
+      decimal: "."
+      date_format: "%Y%m%d"
+      price_multiplier: 1000     # giá trong file × số này = đồng; không áp dụng cho chỉ số
+      columns:
+        symbol: "<Ticker>"
+        date: "<DTYYYYMMDD>"
+        open: "<Open>"
+        high: "<High>"
+        low: "<Low>"
+        close: "<Close>"
+        volume: "<Volume>"
+
+storage:
+  backend: sqlite
+  db_path: data/db/stock_analysis.sqlite
+  raw_dir: data/raw
+  artifacts_dir: data/artifacts
+
+corporate_actions:
+  file: config/corporate_actions.yaml
+  infer_missing: true            # ngày chưa nhập thì dùng hệ số của CafeF, research.md R6
+  inferred_min_change: 0.002     # thay đổi hệ số nhỏ hơn mức này coi như làm tròn
+  match_window_sessions: 5       # vùng coi là nhập lệch ngày, không suy ra thêm
+
+quality:
+  price_jump_tolerance: 0.005
+  max_zero_volume_streak: 5
+  min_history_sessions: 250
+  source_mismatch_threshold: 0.005
+
+analysis:
+  history_start: 2015-01-01      # dùng chung cho backtest và chạy hằng ngày
+
+indicators: {}                   # chỉ ghi khi muốn khác tham số mặc định
+
+analyzers:
+  - {id: trend, enabled: true, weight: 1.0, params: {fast: 20, slow: 50, slope_sessions: 5, adx_trend: 25, adx_flat: 20, dead_zone: 0.2, swing_window: 5,
+      component_weights: {h5: {ma: 1, macd: 2, dmi: 1, ichimoku: 1, dow: 1}, h20: {ma: 2, macd: 1, dmi: 1, ichimoku: 1, dow: 2}}}}
+  - {id: momentum, enabled: true, weight: 1.0, params: {rsi_low: 30, rsi_high: 70, stoch_low: 20, stoch_high: 80, cci_limit: 100, adx_trend: 25, swing_window: 5, divergence_window: 60,
+      min_strength: 0.5, overextension_penalty: 0.5, divergence_confidence: 0.5}}
+  - {id: volatility_breakout, enabled: true, weight: 1.0, params: {squeeze_percentile: 0.2, squeeze_window: 120, squeeze_lookback: 5, breakout_atr_mult: 0.25, swing_window: 5,
+      min_strength: 0.5, base_confidence: 0.5, squeeze_confidence: 0.75}}
+
+aggregator:
+  id: weighted_vote
+  params: {}
+  min_signals: 2
+  p_min: 0.40
+  agreement_min: 0.40
+  key_level_merge_pct: 0.01
+  max_key_levels: 3
+
+labels:
+  horizons: {h5: 5, h20: 20}
+  method: atr                    # atr | fixed
+  k: 0.5
+  fixed_pct: {h5: 0.03, h20: 0.06}
+
+backtest:
+  test_windows: {first: 2017-01-01, last: 2026-12-31, length_months: 6, locked_from: 2025-01-01}
+  window: expanding
+  min_train_sessions: 400
+  refit_every: 20
+  embargo: auto                  # bằng khung dự báo dài nhất
+  random_baseline_draws: 200
+  bootstrap: {samples: 2000, block_multiple: 4, confidence: 0.95}
+  workers: auto
+  seed: 20261219
+
+schedule:
+  active_from: null              # ngày bắt đầu đếm phiên bị lỡ; null = ngày cài lịch lần đầu
+  first_run_time: "21:45"
+  retry_minutes: 30
+  wake_to_run: false
+
+logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}

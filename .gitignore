@@ -6,3 +6,27 @@
 
 # cache Python
 __pycache__/
+
+# môi trường ảo và bí mật
+.venv/
+.env
+.env.*
+secrets/
+
+# cấu hình riêng từng máy
+config/local.yaml
+
+# cache công cụ và file độ phủ
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# bản dựng
+build/
+dist/
+*.egg-info/

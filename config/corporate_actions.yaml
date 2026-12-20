@@ -1,0 +1,16 @@
+# Sự kiện doanh nghiệp nhập tay (F1.05). Không bắt buộc: để trống thì hệ thống dùng hệ số
+# suy ra từ giá của CafeF và đánh dấu "chưa xác minh".
+#
+# Mỗi mục là một sự kiện. Ví dụ (bỏ dấu # để dùng):
+#
+# - symbol: VNM
+#   ex_date: 2024-08-02          # ngày giao dịch không hưởng quyền
+#   type: cash_dividend          # cash_dividend | stock_dividend | bonus_share | split | rights_issue
+#   amount: 1500                 # đồng/CP, cho cổ tức tiền
+#   source_ref: "Thông báo của HOSE"   # có nguồn tra cứu thì sự kiện mới tính là đã xác minh
+# - symbol: SSI
+#   ex_date: 2021-09-08
+#   type: rights_issue
+#   ratio: 0.1667                # số CP nhận thêm trên mỗi CP đang có
+#   price: 10000                 # giá phát hành, đồng
+[]
