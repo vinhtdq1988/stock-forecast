@@ -57,7 +57,8 @@ def test_list_and_show(config: Path) -> None:
     shown = sa(config, "experiment", "show", "phase1")
 
     assert code == 0
-    assert [i["experiment_id"] for i in listed["items"]] == ["exploration", "phase1"]
+    # Không kiểm thứ tự: `exploration` mang giờ thật lúc tạo cơ sở dữ liệu, `phase1` mang giờ giả.
+    assert sorted(i["experiment_id"] for i in listed["items"]) == ["exploration", "phase1"]
     assert shown.exit_code == 0
     assert "h5 tốt" in shown.stdout
     assert "mục 11" in shown.stdout

@@ -1,0 +1,241 @@
+# Thêm phương pháp, chỉ báo hoặc nguồn dữ liệu
+
+Plugin là một module Python bạn viết thêm để chương trình có thêm một phương pháp phân tích, một chỉ báo hoặc một nguồn giá. Bạn không phải sửa file nào trong `src/`.
+
+Đặc tả đầy đủ của từng giao diện ở [contracts/plugins.md](../specs/001-trend-forecast-poc/contracts/plugins.md).
+
+## Ba bước
+
+1. Viết một module và đăng ký nó bằng một `id`.
+2. Đặt module vào thư mục `plugins/` ở gốc dự án.
+3. Khai báo trong `config/local.yaml`.
+
+Sau đó kiểm tra:
+
+```powershell
+uv run sa plugins list
+uv run pytest tests/lookahead
+```
+
+`sa plugins list` cho biết plugin đã được tìm thấy, lấy từ đâu và đang bật hay tắt. Lệnh `pytest` chạy bộ kiểm tra chung trên plugin của bạn, không cần viết thêm test.
+
+**Lưu ý an toàn:** mọi code trong `plugins/` chạy mỗi khi bạn gọi `sa`. Chỉ đặt vào đó code bạn tin.
+
+## Quy tắc chung
+
+- Trong `plugins/`, mỗi file `.py` và mỗi thư mục có `__init__.py` là một plugin. Tên bắt đầu bằng `_` hoặc `.` bị bỏ qua.
+- Plugin gồm nhiều file thì gom vào một thư mục và import nhau bằng đường dẫn tương đối (`from .helpers import ...`).
+- Mỗi plugin có `version`. **Kết quả đổi thì tăng `version`.** Chương trình không tự phát hiện việc này cho plugin ngoài.
+- `id` không được trùng với plugin khác.
+- Sai `id` hoặc sai tham số thì mọi lệnh `sa` dừng ngay với mã thoát 2 và nêu khóa sai, ví dụ `analyzers.3.params`.
+
+## Phương pháp phân tích
+
+Ví dụ `plugins/above_sma.py`: báo tăng khi giá đóng cửa nằm trên đường trung bình, báo giảm khi nằm dưới.
+
+```python
+from pydantic import BaseModel, ConfigDict
+
+from stock_analysis.core.context import AnalysisContext
+from stock_analysis.core.models import DataRequirements, Reason, Signal
+from stock_analysis.registry import register_analyzer
+
+
+class Params(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)  # gõ sai tên tham số là lỗi
+
+    n: int = 20  # tham số nào cũng phải có giá trị mặc định
+
+
+@register_analyzer("above_sma")
+class AboveSma:
+    id = "above_sma"
+    version = "1"
+    Params = Params
+
+    def __init__(self, params: Params) -> None:
+        self.params = params
+        self.requires = DataRequirements(indicators=("sma",), min_sessions=params.n)
+
+    def analyze(self, ctx: AnalysisContext):
+        close = float(ctx.bars["close"].iloc[-1])
+        average = float(ctx.indicator("sma", n=self.params.n)["sma"].iloc[-1])
+        direction = 1 if close > average else -1 if close < average else 0
+        reason = Reason(
+            code="ABOVE_SMA",
+            text=f"Giá {close:,.0f} so với trung bình {self.params.n} phiên {average:,.0f}",
+            values={"close": close, "sma": average},
+        )
+        return [
+            Signal(
+                symbol=ctx.symbol,
+                as_of_date=ctx.as_of,
+                analyzer_id=self.id,
+                analyzer_version=self.version,
+                horizon=horizon,
+                direction=direction,
+                strength=0.5 if direction else 0.0,
+                confidence=0.5 if direction else 0.0,
+                rationale=(reason,) if direction else (),
+            )
+            for horizon in ctx.horizons
+        ]
+```
+
+Khai báo trong `config/local.yaml`. Danh sách trong cấu hình bị **thay cả**, nên phải ghi lại ba phương pháp có sẵn:
+
+```yaml
+analyzers:
+  - {id: trend, enabled: true, weight: 1.0}
+  - {id: momentum, enabled: true, weight: 1.0}
+  - {id: volatility_breakout, enabled: true, weight: 1.0}
+  - {id: above_sma, enabled: true, weight: 1.0, params: {n: 20}}
+```
+
+Một phương pháp phải tuân theo:
+
+- Chỉ đọc dữ liệu qua `ctx`. Đọc ngày sau ngày đang phân tích gây `LookAheadError`.
+- Không dùng thuộc tính bắt đầu bằng `_` của `ctx`. Chúng có thể chứa giá tương lai, và bộ kiểm tra chung không phát hiện được.
+- Trả đúng một `Signal` cho mỗi khung. Không có ý kiến thì `direction = 0`, `strength = 0`.
+- Có hướng thì phải có ít nhất một lý do.
+- `min_sessions` không quá 250.
+
+Thêm một phương pháp làm đổi `model_spec_version`, nên chương trình coi đây là một mô hình mới. Dự báo thật của mô hình cũ vẫn được giữ riêng.
+
+## Chỉ báo
+
+Ví dụ `plugins/price_range.py`: biên độ trung bình trong phiên, tính theo tỷ lệ so với giá đóng cửa.
+
+```python
+import pandas as pd
+
+from stock_analysis.registry import register_indicator
+
+
+@register_indicator(
+    id="price_range",
+    version="1",
+    inputs=("high", "low", "close"),
+    outputs=("price_range",),
+    defaults={"n": 10},
+    min_lookback=lambda p: p["n"],
+)
+def price_range(bars: pd.DataFrame, n: int) -> pd.DataFrame:
+    spread = (bars["high"] - bars["low"]) / bars["close"]
+    return pd.DataFrame({"price_range": spread.rolling(n).mean()})
+```
+
+Phương pháp gọi nó bằng `ctx.indicator("price_range", n=5)`. Muốn đổi tham số mặc định cho mọi nơi dùng thì ghi trong cấu hình:
+
+```yaml
+indicators:
+  price_range: {n: 20}
+```
+
+Một chỉ báo phải tuân theo:
+
+- Trả `NaN` ở mọi dòng trước `min_lookback`.
+- Mỗi dòng chỉ dùng dữ liệu đến dòng đó. Ví dụ `shift(-1)` là nhìn trước tương lai và bị bộ kiểm tra phát hiện.
+- Không chia cho 0 khi khối lượng bằng 0 hoặc giá không đổi.
+
+Xem chỉ báo đã đăng ký bằng `uv run sa indicators list`. Thêm một chỉ báo cũng làm đổi `model_spec_version`, kể cả khi chưa phương pháp nào dùng nó.
+
+## Nguồn dữ liệu
+
+Ví dụ `plugins/plain_csv.py`: nạp tay ba file CSV tên `raw_20241231.csv`, `adjusted_20241231.csv` và `index_20241231.csv`. Cột là `symbol,date,open,high,low,close,volume`, ngày dạng `2024-12-31`, giá tính bằng đồng.
+
+```python
+from datetime import date, datetime
+from io import BytesIO
+from pathlib import Path
+
+import pandas as pd
+
+from stock_analysis.core.models import BarBatch, FetchResult, RawFile
+from stock_analysis.registry import register_datasource
+
+HEADER = b"symbol,date,open,high,low,close,volume\n"
+TYPES = {name: "float64" for name in ("open", "high", "low", "close")}
+TYPES |= {"symbol": "str", "date": "str", "volume": "int64"}
+
+
+@register_datasource("plain_csv")
+class PlainCsvSource:
+    id = "plain_csv"
+    version = "1"
+
+    def __init__(self, *, settings, store, calendar, clock, index_codes):
+        self._store = store  # kho file gốc
+        self._clock = clock
+
+    def fetch(self, session: date) -> FetchResult:
+        return FetchResult(status="not_published", reason="Nguồn này chỉ nạp tay")
+
+    def add_file(self, path: Path, *, store: bool = True) -> RawFile:
+        dataset, day = path.stem.split("_")
+        details = {
+            "source": self.id,
+            "dataset": dataset,
+            "file_date": datetime.strptime(day, "%Y%m%d").date(),
+            "fetched_at": self._clock.now(),
+        }
+        if not store:  # chạy thử: chỉ mô tả, không chép vào kho
+            return self._store.describe(path, **details)
+        content = path.read_bytes()
+        return self._store.add(**details, file_name=path.name, content=content, origin="manual")
+
+    def read_bars(self, files, symbols):
+        return self._read(files.raw, symbols)
+
+    def read_adjusted_bars(self, files, symbols):
+        return self._read(files.adjusted, symbols)
+
+    def read_index_bars(self, files, codes):
+        return self._read(files.index, codes)
+
+    def _read(self, file, symbols) -> BarBatch:
+        content = HEADER if file is None else self._store.read(file)
+        table = pd.read_csv(BytesIO(content), dtype=TYPES)
+        table = table[table["symbol"].isin(symbols)].reset_index(drop=True)
+        fetched_at = self._clock.now() if file is None else file.fetched_at
+        ingested_at = pd.Series(fetched_at, index=table.index, dtype="datetime64[us, UTC]")
+        return BarBatch(
+            bars=table.assign(
+                date=pd.to_datetime(table["date"], format="%Y-%m-%d"),
+                derived=False,
+                source=self.id,
+                ingested_at=ingested_at,
+                file_id="" if file is None else file.file_id,
+            )
+        )
+```
+
+Chọn nguồn này trong cấu hình:
+
+```yaml
+data_source:
+  primary: plain_csv
+```
+
+Rồi nạp file:
+
+```powershell
+uv run sa ingest --file raw_20241231.csv --file adjusted_20241231.csv --file index_20241231.csv
+```
+
+Một nguồn dữ liệu phải tuân theo:
+
+- Đủ năm hàm như ví dụ. Giá tính bằng đồng, `derived` luôn là sai.
+- Lưu file gốc vào kho (`store`) trước, rồi mới đọc từ kho. Nhờ vậy `sa reprocess` dựng lại được dữ liệu mà không cần mạng.
+- File hỏng thì không trả dòng nào.
+
+**Giới hạn hiện tại:** nguồn ngoài chưa có mục cấu hình riêng, nên `settings` luôn là `None`. Địa chỉ hay khóa truy cập phải đặt trong module hoặc đọc từ biến môi trường. Đừng ghi khóa bí mật vào file đưa lên git.
+
+## Cài plugin như một gói riêng
+
+Thay vì đặt vào `plugins/`, gói Python của bạn có thể khai báo entry point trong `pyproject.toml` của nó. Nhóm là `stock_analysis.<loại>`, với loại là `analyzer`, `indicator`, `aggregator` hoặc `datasource`:
+
+```toml
+[project.entry-points."stock_analysis.analyzer"]
+above_sma = "my_package.above_sma"
+```

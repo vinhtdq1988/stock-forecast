@@ -471,18 +471,18 @@ Mẫu một task: `- [ ] T### [P] [US#] việc cần làm, kèm đường dẫn 
 
 **Kiểm tra độc lập**: thêm một phương pháp giả, khai báo trong cấu hình và thấy nó tham gia dự báo. Cần lát 5A–5E của US3.
 
-- [ ] T297 [P] [US5] Tạo `tests/fixtures/plugins/dummy_analyzer.py`: phương pháp giả hợp lệ, luôn cho tín hiệu tăng kèm lý do
-- [ ] T298 [P] [US5] Tạo `tests/fixtures/plugins/cheating_analyzer.py`: phương pháp cố tình dùng giá của phiên kế tiếp
-- [ ] T299 [US5] Viết `tests/unit/test_plugin_discovery.py`: tìm plugin trong `plugins/` và qua entry point; trùng `id` giữa các nguồn báo lỗi khi khởi động
-- [ ] T300 [P] [US5] Viết `tests/integration/test_plugin_extension.py`: chép phương pháp giả vào thư mục plugin tạm, thêm một đoạn cấu hình, thấy nó trong `sa plugins list` và trong phần đóng góp của dự báo; không file nào trong `core/` bị sửa (SC-010)
-- [ ] T301 [P] [US5] Viết `tests/lookahead/test_cheater_detected.py`: bộ test chung bắt được phương pháp gian lận mà không cần test riêng
-- [ ] T302 [P] [US5] Viết `tests/integration/test_cli_plugins.py`: `sa plugins list` (gồm `--kind`) và `sa indicators list` đủ cột theo `contracts/cli.md`; `id` lạ hoặc sai tham số plugin dừng ngay với mã 2, nêu mục sai và lý do
-- [ ] T303 [US5] Xác nhận test thất bại: `uv run pytest tests/unit/test_plugin_discovery.py tests/integration/test_plugin_extension.py tests/lookahead/test_cheater_detected.py tests/integration/test_cli_plugins.py`. `test_cheater_detected.py` có thể đạt ngay, vì bộ test chung đã có từ lát 5C
-- [ ] T304 [US5] Viết `src/stock_analysis/plugin_discovery.py`: nạp plugin từ thư mục `plugins/` và entry point `stock_analysis.<loại>`
-- [ ] T305 [US5] Gọi phần tìm plugin khi khởi động và kiểm tra tham số từng plugin trong `src/stock_analysis/cli/composition.py`
-- [ ] T306 [P] [US5] Viết `src/stock_analysis/cli/commands/plugins.py`: `sa plugins list` và `--kind`
-- [ ] T307 [P] [US5] Viết `src/stock_analysis/cli/commands/indicators.py`: `sa indicators list`
-- [ ] T308 [P] [US5] Viết `docs/plugins.md`: hướng dẫn thêm phương pháp, chỉ báo và nguồn dữ liệu, kèm ví dụ ngắn chạy được
+- [X] T297 [P] [US5] Tạo `tests/fixtures/plugins/dummy_analyzer.py`: phương pháp giả hợp lệ, luôn cho tín hiệu tăng kèm lý do
+- [X] T298 [P] [US5] Tạo `tests/fixtures/plugins/cheating_analyzer.py`: phương pháp cố tình dùng giá của phiên kế tiếp
+- [X] T299 [US5] Viết `tests/unit/test_plugin_discovery.py`: tìm plugin trong `plugins/` và qua entry point; trùng `id` giữa các nguồn báo lỗi khi khởi động
+- [X] T300 [P] [US5] Viết `tests/integration/test_plugin_extension.py`: chép phương pháp giả vào thư mục plugin tạm, thêm một đoạn cấu hình, thấy nó trong `sa plugins list` và trong phần đóng góp của dự báo; không file nào trong `core/` bị sửa (SC-010)
+- [X] T301 [P] [US5] Viết `tests/lookahead/test_cheater_detected.py`: bộ test chung bắt được phương pháp gian lận mà không cần test riêng
+- [X] T302 [P] [US5] Viết `tests/integration/test_cli_plugins.py`: `sa plugins list` (gồm `--kind`) và `sa indicators list` đủ cột theo `contracts/cli.md`; `id` lạ hoặc sai tham số plugin dừng ngay với mã 2, nêu mục sai và lý do
+- [X] T303 [US5] Xác nhận test thất bại: `uv run pytest tests/unit/test_plugin_discovery.py tests/integration/test_plugin_extension.py tests/lookahead/test_cheater_detected.py tests/integration/test_cli_plugins.py`. `test_cheater_detected.py` có thể đạt ngay, vì bộ test chung đã có từ lát 5C
+- [X] T304 [US5] Viết `src/stock_analysis/plugin_discovery.py`: nạp plugin từ thư mục `plugins/` và entry point `stock_analysis.<loại>`
+- [X] T305 [US5] Gọi phần tìm plugin khi khởi động và kiểm tra tham số từng plugin trong `src/stock_analysis/cli/composition.py`
+- [X] T306 [P] [US5] Viết `src/stock_analysis/cli/commands/plugins.py`: `sa plugins list` và `--kind`
+- [X] T307 [P] [US5] Viết `src/stock_analysis/cli/commands/indicators.py`: `sa indicators list`
+- [X] T308 [P] [US5] Viết `docs/plugins.md`: hướng dẫn thêm phương pháp, chỉ báo và nguồn dữ liệu, kèm ví dụ ngắn chạy được
 
 **Điểm kiểm tra**: chạy bước 5 của `quickstart.md`.
 
@@ -492,12 +492,12 @@ Mẫu một task: `- [ ] T### [P] [US#] việc cần làm, kèm đường dẫn 
 
 **Mục đích**: tài liệu cho người mới, và bằng chứng cho từng tiêu chí thành công. Kết quả nghiệm thu ghi chung vào `specs/001-trend-forecast-poc/checklists/acceptance.md`.
 
-- [ ] T309 [P] Viết `README.md`: dự án làm gì, cài đặt, các lệnh chính, cách bật và tắt chạy tự động, tuyên bố miễn trừ
-- [ ] T310 [P] Tạo `CHANGELOG.md` với phiên bản đầu tiên
+- [X] T309 [P] Viết `README.md`: dự án làm gì, cài đặt, các lệnh chính, cách bật và tắt chạy tự động, tuyên bố miễn trừ
+- [X] T310 [P] Tạo `CHANGELOG.md` với phiên bản đầu tiên
 - [ ] T311 Chạy `scripts/check.py` trên Windows và Linux, ghi kết quả và độ phủ vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
 - [ ] T312 Chạy bước 1–3 và 5 của `quickstart.md` trên dữ liệu thật, ghi bằng chứng cho SC-001, SC-002, SC-003, SC-007, SC-008, SC-010 vào `specs/001-trend-forecast-poc/checklists/acceptance.md`. SC-003 cần T153. Thử dựng lại trên cơ sở dữ liệu riêng theo cuối bước 2; không đổi tên hay xóa file đang dùng
-- [ ] T313 Chạy `sa backtest --experiment phase1-baseline` hai lần theo bước 4 của `quickstart.md`, dùng lại thí nghiệm đã đăng ký ở điểm kiểm tra của Phase 6, ghi `result_hash`, kết luận và `next_step` (SC-006, SC-009) vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
-- [ ] T314 Chạy T296 với 2 tiến trình và đo một lần `sa run daily`, ghi thời gian và bộ nhớ (SC-004, SC-005) vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
+- [X] T313 Chạy `sa backtest --experiment phase1-baseline` hai lần theo bước 4 của `quickstart.md`, dùng lại thí nghiệm đã đăng ký ở điểm kiểm tra của Phase 6, ghi `result_hash`, kết luận và `next_step` (SC-006, SC-009) vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
+- [X] T314 Chạy T296 với 2 tiến trình và đo một lần `sa run daily`, ghi thời gian và bộ nhớ (SC-004, SC-005) vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
 - [ ] T316 Sau 10 phiên chạy tự động liên tiếp, chạy `sa health --since <ngày bắt đầu>` và ghi kết quả (SC-011) vào `specs/001-trend-forecast-poc/checklists/acceptance.md`
 
 ---

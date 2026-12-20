@@ -9,7 +9,10 @@ import pytest
 import yaml
 from typer.testing import CliRunner, Result
 
+from stock_analysis.aggregators.weighted_vote import WeightedVote, WeightedVoteParams
 from stock_analysis.cli.app import app
+from stock_analysis.registry import register_aggregator
+from tests.helpers.plugins import isolated_plugins
 
 ROOT = Path(__file__).resolve().parents[2]
 runner = CliRunner()
@@ -68,11 +71,25 @@ def test_commands_write_logs_with_the_run_id(temp_config: Path, workdir: Path) -
     assert {json.loads(line)["run_id"] for line in lines} == {payload["run_id"]}
 
 
-def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
-    override(temp_config, {"aggregator": {"params": {"token": "very-secret-value"}}})
+class TokenParams(WeightedVoteParams):
+    token: str = ""
 
-    result = sa("config", "show", "--config", str(temp_config))
-    code, payload = sa_json("config", "show", "--config", str(temp_config))
+
+class TokenAggregator(WeightedVote):
+    """Cách tổng hợp mẫu có tham số bí mật, vì plugin có sẵn không có tham số nào."""
+
+    id = "needs_token"
+    Params = TokenParams
+
+
+def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
+    aggregator = {"id": "needs_token", "params": {"token": "very-secret-value"}}
+    override(temp_config, {"aggregator": aggregator})
+
+    with isolated_plugins():
+        register_aggregator("needs_token")(TokenAggregator)
+        result = sa("config", "show", "--config", str(temp_config))
+        code, payload = sa_json("config", "show", "--config", str(temp_config))
 
     assert code == 0
     assert "very-secret-value" not in result.output + json.dumps(payload)

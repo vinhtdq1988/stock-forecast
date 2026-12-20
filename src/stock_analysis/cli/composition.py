@@ -9,6 +9,9 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
 
 from stock_analysis import registry
 from stock_analysis.adapters.code_version import read_code_version
@@ -33,7 +36,7 @@ from stock_analysis.config.version import (
 )
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.calendar import TradingCalendar
-from stock_analysis.core.errors import ConfigError
+from stock_analysis.core.errors import ConfigError, ConfigIssue
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
 from stock_analysis.core.models import ConfigVersion
@@ -43,6 +46,7 @@ from stock_analysis.logging_setup import setup_logging
 from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
+from stock_analysis.plugin_discovery import discover_plugins
 
 # Module trong các gói này tự đăng ký plugin khi được import.
 BUILTIN_PLUGIN_PACKAGES = (
@@ -51,6 +55,8 @@ BUILTIN_PLUGIN_PACKAGES = (
     "stock_analysis.analyzers",
     "stock_analysis.aggregators",
 )
+# Plugin thêm ngoài, tính từ thư mục gốc của dự án.
+PLUGINS_DIR = Path("plugins")
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +70,97 @@ def load_builtin_plugins() -> None:
             importlib.import_module(module.name)
 
 
-def build_forecast_model(config: AppConfig) -> ForecastModel:
+def load_plugins(plugins_dir: Path) -> None:
+    """Plugin có sẵn trước, rồi plugin trong `plugins_dir` và entry point."""
+    load_builtin_plugins()
+    discover_plugins(plugins_dir)
+
+
+def check_plugins(config: AppConfig) -> None:
+    """Mọi `id` trong cấu hình phải tồn tại, và tham số của plugin đang dùng phải đúng.
+
+    Gọi lúc khởi động, để lỗi không lộ ra giữa chừng. Phương pháp đang tắt không được khởi tạo.
+    """
+    issues: list[ConfigIssue] = []
+
+    def check(path: str, action: Callable[[], object]) -> bool:
+        try:
+            action()
+        except ConfigError as error:
+            issues.append(ConfigIssue(path, _without_values(error)))
+            return False
+        except Exception as error:  # hàm khởi tạo của plugin ngoài
+            issues.append(ConfigIssue(path, f"{type(error).__name__}: {error}"))
+            return False
+        return True
+
+    plugins = registry.default_registry
+    for position, item in enumerate(config.analyzers):
+        path = f"analyzers.{position}"
+        found = check(f"{path}.id", functools.partial(plugins.get, "analyzer", item.id))
+        if found and item.enabled:
+            check(
+                f"{path}.params",
+                functools.partial(plugins.create, "analyzer", item.id, item.params),
+            )
+
+    aggregator = config.aggregator
+    if check("aggregator.id", functools.partial(plugins.get, "aggregator", aggregator.id)):
+        check(
+            "aggregator.params",
+            functools.partial(plugins.create, "aggregator", aggregator.id, aggregator.params),
+        )
+
+    for name, params in config.indicators.items():
+        path = f"indicators.{name}"
+        if check(path, functools.partial(plugins.create, "indicator", name, params)):
+            defaults = plugins.get("indicator", name).factory.defaults
+            issues += [
+                ConfigIssue(f"{path}.{key}", reason)
+                for key, value in params.items()
+                if (reason := _wrong_type(defaults[key], value))
+            ]
+
+    sources = [("data_source.primary", config.data_source.primary)]
+    sources += [
+        (f"data_source.fallback.{position}", name)
+        for position, name in enumerate(config.data_source.fallback)
+    ]
+    for path, name in sources:
+        check(path, functools.partial(plugins.get, "datasource", name))
+
+    if issues:
+        raise ConfigError("Cấu hình plugin không hợp lệ:", issues)
+
+
+def _without_values(error: ConfigError) -> str:
+    """Lý do lỗi, không kèm giá trị đã nhập: tham số của plugin có thể là bí mật (FR-041)."""
+    cause = error.__cause__
+    if not isinstance(cause, ValidationError):
+        return error.message
+    return "; ".join(
+        f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+        for detail in cause.errors()
+    )
+
+
+def _wrong_type(default: Any, value: Any) -> str | None:
+    """Tham số chỉ báo phải cùng kiểu với giá trị mặc định; số thực nhận cả số nguyên."""
+    if isinstance(default, bool):
+        return None if isinstance(value, bool) else "phải là true hoặc false"
+    if isinstance(default, int):
+        return None if type(value) is int else "phải là số nguyên"
+    if isinstance(default, float):
+        return None if type(value) in (int, float) else "phải là số"
+    return None
+
+
+def build_forecast_model(config: AppConfig, plugins_dir: Path | None = None) -> ForecastModel:
     """Các phương pháp đang bật, cách tổng hợp và engine chỉ báo.
 
     Chạy hằng ngày và backtest dựng mô hình bằng cùng hàm này.
     """
-    load_builtin_plugins()
+    load_plugins(PLUGINS_DIR if plugins_dir is None else plugins_dir)
     enabled = [item for item in config.analyzers if item.enabled]
     return ForecastModel(
         analyzers=tuple(
@@ -85,9 +176,11 @@ def build_forecast_model(config: AppConfig) -> ForecastModel:
     )
 
 
-def forecast_model_factory(config: AppConfig) -> Callable[[], ForecastModel]:
+def forecast_model_factory(
+    config: AppConfig, plugins_dir: Path | None = None
+) -> Callable[[], ForecastModel]:
     """Hàm dựng mô hình gửi được sang tiến trình khác của backtest."""
-    return functools.partial(build_forecast_model, config)
+    return functools.partial(build_forecast_model, config, plugins_dir)
 
 
 @dataclass(frozen=True)
@@ -99,6 +192,10 @@ class AppContext:
     clock: Clock
     repository: SqliteRepository
     base_dir: Path
+
+    @property
+    def plugins_dir(self) -> Path:
+        return self.base_dir / PLUGINS_DIR
 
     @property
     def raw_store(self) -> FileRawStore:
@@ -208,7 +305,7 @@ class AppContext:
                     )
                 }
             )
-        model = build_forecast_model(config)
+        model = build_forecast_model(config, self.plugins_dir)
         code = read_code_version(self.base_dir)
         return AnalysisSetup(
             model=model,
@@ -221,12 +318,12 @@ class AppContext:
 
     def backtest_setup(self) -> BacktestSetup:
         """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày."""
-        load_builtin_plugins()
+        load_plugins(self.plugins_dir)
         code = read_code_version(self.base_dir)
         return BacktestSetup(
             config=self.config,
             version=self._version_of(self.config),
-            model_factory=forecast_model_factory(self.config),
+            model_factory=forecast_model_factory(self.config, self.plugins_dir),
             code_commit=code.commit,
             code_dirty=code.dirty,
             index_code=self.config.universe.indices[0],
@@ -254,9 +351,8 @@ def open_app(config_path: Path | None, *, base_dir: Path = Path(".")) -> Iterato
     close_logging = setup_logging(config.logging, timezone=config.market_rules.timezone)
     repository = SqliteRepository(base_dir / config.storage.db_path)
     try:
-        load_builtin_plugins()
-        for source_id in (config.data_source.primary, *config.data_source.fallback):
-            registry.default_registry.get("datasource", source_id)
+        load_plugins(base_dir / PLUGINS_DIR)
+        check_plugins(config)
         logger.debug("bắt đầu lệnh", extra={"event": "command_start"})
         yield AppContext(
             config=config,
