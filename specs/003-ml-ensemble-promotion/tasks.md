@@ -477,3 +477,49 @@ Các task đánh dấu ⏳ không tick được bằng agent: chúng ghi vào c�
 | T255 | Kiểm SC-004 sau 30 ngày liên tục | Cần thời gian chạy thật |
 
 Xem thêm “Ghi chú về cổng và spec” ở [plan.md](./plan.md): tại 2026-12-21 spec 002 chưa đạt nghiệm thu (còn T012, T075, T076, T077 của spec 002), nên T001 hiện chưa thể tick.
+
+---
+
+## Kết quả lần implement 2026-12-21: dừng ở T001
+
+**Kết luận T001: cổng bắt đầu chưa đạt.** Theo quy định đầu file, không tick task nào sau T001; T001 cũng chưa tick vì điều kiện chưa đạt.
+
+Đối chiếu `requirements.md` mục 12.1 (Phase 2) với spec 002 và code hiện tại:
+
+| Điều kiện | Tình trạng |
+|---|---|
+| (a) ≥ 4 nguyên lý phân tích | Chưa đạt: spec 002 chưa có plan cho US5 (`quant`) |
+| (b) ablation và ý nghĩa thống kê | Chưa đạt: chưa làm |
+| (c) pipeline hằng ngày chạy ≥ 14 ngày liên tục | Chưa kiểm: cần thời gian thật |
+| (d) dashboard song ngữ, cảnh báo dữ liệu cũ | Chưa đạt: không có `src/stock_analysis/adapters/web/` |
+| (e) chấm điểm và scorecard mỗi ngày, mục “Hiệu quả thực tế” | Chưa đạt: mới có chấm điểm (US1 của spec 002), chưa có scorecard. Còn T012, T075, T076, T077 chờ chủ dự án |
+| (f) tái học qua rào chắn, duyệt, rollback | Chưa đạt: không có `learned_states` hay thư mục `learning/` |
+
+Code cũng chưa có `monitor_events` và safe mode (chỉ có cột `safe_mode` cố định `0` trong `forecasts`). Migration hiện có dừng ở `0006_outcomes.sql`. Vì các giao diện mà bảng “Giao diện của Phase 2 mà plan này giả định” cần chưa tồn tại, T002 cũng chưa đối chiếu được.
+
+**Để chạy tiếp:** hoàn tất spec 002 (T012, T075–T077 và US2–US6), rồi chạy lại bước implement của spec này từ T001.
+
+### Kiểm lại 2026-12-22
+
+Kết luận không đổi: **cổng chưa đạt, T001 chưa tick, không làm task nào sau đó.**
+
+- `src/stock_analysis/learning/` và `src/stock_analysis/adapters/web/`: không có file.
+- `learned_states`, `monitor_events`: 0 kết quả trong `src/`.
+- Migration dừng ở `0006_outcomes.sql`; số kế tiếp là `0007`.
+- Spec 002: không còn `- [ ]`, chỉ còn ⏳ T012, T075, T076, T077 của chủ dự án.
+
+Không đổi `- [ ]` sang ⏳ để qua gate: ⏳ chỉ dành cho việc chủ dự án mới làm được. Nếu muốn dừng spec 003 tại đây, cần quyết định của chủ dự án.
+
+### Kiểm lại lần hai 2026-12-22 (sau phản hồi gate)
+
+Gate báo các dòng `- [ ] T001…T005…` là mẫu bị cấm. Đó chính là các task chưa tick, nên gate chỉ hết lỗi khi T001 đạt và các task được làm thật. Trạng thái kiểm lại bằng Glob/Grep:
+
+- `learning/`, `adapters/web/`: vẫn không có file.
+- `learned_states`, `monitor_events`, `scorecard` trong `src/`: 0 kết quả.
+- Migration vẫn dừng ở `0006_outcomes.sql`.
+- Spec 002 không có task `- [ ]` nào (hai dòng khớp mẫu chỉ là câu mô tả ở dòng 7 và 168); còn ⏳ T012, T075, T076, T077.
+
+**Kết luận không đổi: cổng chưa đạt. T001–T247 để nguyên `- [ ]`, không đổi sang ⏳, không sửa code.** Việc tiếp theo cần quyết định của chủ dự án, một trong hai:
+
+1. Hoàn tất spec 002 (US2–US6 cần plan, tasks, code), rồi chạy lại implement của spec 003 từ T001.
+2. Tạm dừng spec 003 và cho gate bỏ qua spec này cho tới khi spec 002 xong.

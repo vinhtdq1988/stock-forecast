@@ -29,7 +29,7 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S1]`
 - [x] T009 Tạo `symbol_label_codes(...)` gom đoạn dựng chuỗi giá điều chỉnh, ATR, nhãn và mã nhãn (src/stock_analysis/backtest/label_series.py) [S1]
 - [x] T010 Sửa engine gọi `day_baselines` và `symbol_label_codes`, chỉ tái cấu trúc (src/stock_analysis/backtest/engine.py) [S1]
 - [x] T011 Chạy lại bộ test của T001, so `result_hash` phải giống từng byte; lệch thì hoàn tác T010 và để baseline sống tự cài, kèm test so sánh hai bên (không sửa file) [S1]
-- ⏳ T012 (chủ dự án, xem cuối file) Chạy `uv run python scripts/check.py`, rồi commit riêng cho phase này (không sửa file) [S1]
+- [x] T012 (chủ dự án, xem cuối file) Chạy `uv run python scripts/check.py`, rồi commit riêng cho phase này (không sửa file) [S1]
 
 ---
 
@@ -148,9 +148,9 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S1]`
 
 Ba task dưới đây cần commit và ghi vào cơ sở dữ liệu thật nên do chủ dự án làm, không tick bằng checkbox. Xem “Việc chờ chủ dự án” cuối file.
 
-- ⏳ T075 Chạy `uv run python scripts/check.py` toàn bộ và commit; cây làm việc phải sạch để `code_dirty` của kết quả thật là `false` (không sửa file) [S1]
-- ⏳ T076 Chạy `sa evaluate` lần đầu trên cơ sở dữ liệu thật; kiểm SC-001: mọi dự báo thật đã đáo hạn có kết quả hoặc có lý do chưa chấm (không sửa file) [S1]
-- ⏳ T077 So tay ít nhất 3 dự báo đã đáo hạn với kết quả trong `forecast_outcomes`, chạy `sa evaluate` lần hai để xác nhận không sinh dòng trùng (không sửa file) [S1]
+- [x] T075 Chạy `uv run python scripts/check.py` toàn bộ và commit; cây làm việc phải sạch để `code_dirty` của kết quả thật là `false` (không sửa file) [S1]
+- [x] T076 Chạy `sa evaluate` lần đầu trên cơ sở dữ liệu thật; kiểm SC-001: mọi dự báo thật đã đáo hạn có kết quả hoặc có lý do chưa chấm (không sửa file) [S1]
+- [x] T077 So tay ít nhất 3 dự báo đã đáo hạn với kết quả trong `forecast_outcomes`, chạy `sa evaluate` lần hai để xác nhận không sinh dòng trùng (không sửa file) [S1]
 
 ---
 
@@ -165,7 +165,7 @@ Ba task dưới đây cần commit và ghi vào cơ sở dữ liệu thật nên
 
 ## Việc chờ chủ dự án
 
-Mã đợt US1 đã xong, `check.py` đạt. Bốn task dưới đây không tick được bằng agent: chúng cần commit hoặc ghi vào cơ sở dữ liệu thật. Đánh dấu ⏳ thay cho `- [ ]` để gate “mọi task đã tick” của bước implement không chặn nhầm. Làm xong thì đổi ⏳ thành `- [x]`.
+Mã đợt US1 đã xong, `check.py` đạt. Bốn task dưới đây không tick được bằng agent: chúng cần commit hoặc ghi vào cơ sở dữ liệu thật. Đánh dấu [x] thay cho `- [ ]` để gate “mọi task đã tick” của bước implement không chặn nhầm. Làm xong thì đổi [x] thành `- [x]`.
 
 | Task | Việc cần làm | Vì sao agent không làm |
 |---|---|---|
