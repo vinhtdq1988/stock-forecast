@@ -1,5 +1,6 @@
 """Chạy đủ các bước cho một phiên: nạp, chất lượng, điều chỉnh, phân tích."""
 
+from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,10 +17,11 @@ SESSION = date(2024, 6, 28)  # thứ Sáu
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> tuple[World, ScriptedSource]:
+def world(tmp_path: Path) -> Iterator[tuple[World, ScriptedSource]]:
     created, source = with_source(create_world(tmp_path / "world"), tmp_path / "files")
     created.clock.set(created.clock.now().replace(year=2024, month=6, day=28, hour=22))
-    return created, source
+    yield created, source
+    created.repository.close()
 
 
 def daily(world: World, *, symbols: list[str] | None = None, **changes: Any) -> DailyResult:
@@ -56,7 +58,14 @@ def test_every_step_runs_in_order_and_ten_forecasts_are_saved(
     result = daily(created)
 
     assert result.status == "ok"
-    assert steps(created, result.run_id) == ["ingest", "quality", "adjust", "analyze", "daily"]
+    assert steps(created, result.run_id) == [
+        "ingest",
+        "quality",
+        "adjust",
+        "analyze",
+        "evaluate",
+        "daily",
+    ]
     forecasts = created.repository.load_forecasts()
     assert sorted((f.symbol, f.horizon) for f in forecasts) == sorted(
         (symbol, horizon) for symbol in SYMBOLS for horizon in ("h5", "h20")
@@ -185,6 +194,56 @@ def test_a_symbol_missing_the_day_is_pending_with_its_reason(
     assert result.status == "partial"
     assert list(result.missing) == ["VNM"]
     assert "không có giá" in result.missing["VNM"]
+
+
+def test_the_evaluation_summary_is_part_of_the_result(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+
+    result = daily(created)
+
+    assert result.evaluation is not None
+    assert result.evaluation_error is None
+    # Phiên đầu tiên: chưa dự báo nào đáo hạn.
+    assert (result.evaluation.scored, result.evaluation.pending) == (0, 10)
+    assert result.evaluation.data_day == SESSION
+    rows = created.repository.list_runs(run_id=result.run_id, step="evaluate")
+    assert {r.symbol for r in rows} == set(SYMBOLS)
+
+
+def test_a_waiting_source_does_not_evaluate(world: tuple[World, ScriptedSource]) -> None:
+    created, _ = world
+
+    result = daily(created)
+
+    assert result.evaluation is None
+    assert created.repository.list_runs(run_id=result.run_id, step="evaluate") == []
+
+
+def test_a_failing_evaluation_keeps_the_forecasts_and_the_status(
+    world: tuple[World, ScriptedSource], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("chấm điểm hỏng giả")
+
+    monkeypatch.setattr("stock_analysis.pipeline.daily.run_evaluate", broken)
+
+    result = daily(created)
+
+    assert result.status == "ok"
+    assert result.evaluation is None
+    assert "chấm điểm hỏng giả" in (result.evaluation_error or "")
+    assert len(created.repository.load_forecasts()) == 10
+    [row] = created.repository.list_runs(run_id=result.run_id, step="evaluate")
+    assert (row.symbol, row.status) == ("*", "failed")
+    assert "chấm điểm hỏng giả" in (row.message or "")
+    [total] = created.repository.list_runs(run_id=result.run_id, step="daily")
+    assert total.status == "ok"
 
 
 def test_a_step_that_crashes_still_leaves_the_reason_in_the_total_row(

@@ -86,6 +86,8 @@ _Positive = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)]
 
 
 class Model(BaseModel):
+    """Lớp cha của mọi model: bất biến và cấm trường lạ."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
@@ -484,6 +486,80 @@ class BacktestRun(Model):
     def _is_uuid(cls, value: str) -> str:
         uuid.UUID(value)
         return value
+
+
+OutcomeStatus = Literal["ok", "unevaluable", "suspect"]
+BaselineName = Literal["random", "majority", "persistence", "buy_hold", "climatology"]
+
+
+class ForecastOutcome(Model):
+    """Kết quả chấm một dự báo đã đáo hạn (`forecast_outcomes`).
+
+    Chỉ `ok` mới vào thống kê chính. `unevaluable` và `suspect` giữ lại `reason`. Chấm lại tạo
+    dòng mới có `supersedes` trỏ về dòng cũ; dòng cũ giữ nguyên. `outcome_id` do nơi gọi cấp.
+    """
+
+    outcome_id: str | None = None
+    forecast_id: str = Field(min_length=1)
+    status: OutcomeStatus
+    reason: str | None = None
+    target_date: date | None = None
+    period_return: float | None = Field(default=None, allow_inf_nan=False)
+    # Bản sao ngưỡng đã lưu cùng dự báo, không đọc lại từ cấu hình.
+    thr: _NonNegative | None = None
+    actual: ForecastLabel | None = None
+    hit: bool | None = None
+    # Trống khi dự báo là `SIDEWAYS` (không có hướng để đúng hay sai).
+    directional_hit: bool | None = None
+    brier: _NonNegative | None = None
+    supersedes: str | None = None
+    data_snapshot: dict[str, Any] = Field(default_factory=dict)
+    run_id: str = Field(min_length=1)
+    code_version: str = Field(min_length=1)
+    code_dirty: bool = False
+    evaluated_at: AwareDatetime
+
+
+class SignalOutcome(Model):
+    """Kết quả của một phương pháp (`signal_outcomes`). `informative` là 0 với tín hiệu rỗng."""
+
+    signal_id: str = Field(min_length=1)
+    analyzer_id: str = Field(min_length=1)
+    direction: Direction
+    hit: bool | None = None
+    directional_hit: bool | None = None
+    brier: _NonNegative | None = None
+    informative: bool
+
+
+class BaselineOutcome(Model):
+    """Kết quả của một baseline (`baseline_outcomes`).
+
+    Baseline có nhãn ghi xác suất 0/1; `random` ghi phần của từng lớp và `hit` là xác suất
+    đoán trúng kỳ vọng, nên `hit` là số thực.
+    """
+
+    baseline: BaselineName
+    predicted_label: ForecastLabel | None = None
+    p_up: _Score
+    p_side: _Score
+    p_down: _Score
+    hit: _Score | None = None
+    directional_hit: _Score | None = None
+    brier: _NonNegative | None = None
+
+    @model_validator(mode="after")
+    def _total(self) -> Self:
+        _require_total_of_one((self.p_up, self.p_side, self.p_down))
+        return self
+
+
+class OutcomeBatch(Model):
+    """Một kết quả cùng kết quả từng phương pháp và từng baseline; ghi trong một transaction."""
+
+    outcome: ForecastOutcome
+    signals: tuple[SignalOutcome, ...] = ()
+    baselines: tuple[BaselineOutcome, ...] = ()
 
 
 class HoldoutUsage(Model):

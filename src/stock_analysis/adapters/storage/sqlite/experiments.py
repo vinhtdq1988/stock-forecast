@@ -82,6 +82,8 @@ def _run(row: sqlite3.Row) -> BacktestRun:
 
 
 class SqliteExperiments(SqliteDatabase):
+    """Lưu sổ thí nghiệm, lần chạy backtest và lần mở cửa sổ khóa trong SQLite."""
+
     def create_experiment(self, experiment: Experiment) -> None:
         values = _experiment_values(experiment)
         self.connection.execute(

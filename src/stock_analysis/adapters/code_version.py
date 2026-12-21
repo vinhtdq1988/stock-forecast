@@ -12,6 +12,8 @@ _TIMEOUT_SECONDS = 30
 
 @dataclass(frozen=True)
 class CodeVersion:
+    """Phiên bản code đang chạy: git commit và cờ có thay đổi chưa commit."""
+
     commit: str
     dirty: bool
 

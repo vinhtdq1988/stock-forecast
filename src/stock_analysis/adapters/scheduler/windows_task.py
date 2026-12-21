@@ -115,6 +115,8 @@ def _describe(xml: str) -> str:
 
 
 class WindowsTaskScheduler:
+    """Cài, gỡ và xem tác vụ chạy tự động bằng Windows Task Scheduler."""
+
     def __init__(self, name: str = TASK_NAME, *, run: Runner = run_schtasks) -> None:
         self._name = name
         self._run = run

@@ -52,6 +52,8 @@ _MISMATCH = (
 
 
 class SqliteActions(SqliteDatabase):
+    """Lưu sự kiện doanh nghiệp, giá điều chỉnh và chỗ lệch trong SQLite."""
+
     def save_symbol_actions(
         self,
         symbol: str,

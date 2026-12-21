@@ -132,6 +132,7 @@ schedule:
   retry_minutes: 30
   wake_to_run: false
 
+evaluation: {revision_tolerance: 0.005}   # dung sai khi chấm lại sau điều chỉnh giá (chấm điểm hằng ngày)
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 ```
 

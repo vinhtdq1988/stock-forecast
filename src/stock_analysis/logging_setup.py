@@ -64,6 +64,8 @@ def _masked(value: Any) -> Any:
 
 
 class JsonFormatter(logging.Formatter):
+    """Ghi nhật ký dạng JSON, mỗi dòng một bản ghi kèm `run_id`, bước và mã."""
+
     def __init__(self, timezone: ZoneInfo) -> None:
         super().__init__()
         self._timezone = timezone
@@ -88,6 +90,8 @@ class JsonFormatter(logging.Formatter):
 
 
 class TextFormatter(logging.Formatter):
+    """Ghi nhật ký dạng chữ dễ đọc cho màn hình."""
+
     def format(self, record: logging.LogRecord) -> str:
         context = run_context.current()
         where = " ".join(part for part in (context.step, context.symbol) if part)

@@ -1,7 +1,13 @@
 # Bốn sự kiện ở bảng cuối research.md R6, dùng cho SC-003.
 #
-# Tỷ lệ và số tiền là giá trị nhớ lại, CHƯA đối chiếu công bố chính thức. Task T153 (việc của
-# người): tra công bố của ít nhất 3 sự kiện, sửa số liệu nếu sai và điền source_ref.
+# Đối chiếu công bố chính thức (T348, ngày 2026-12-21). Cột source_ref ghi văn bản đã đọc:
+#   - MBB: xác nhận đủ tỷ lệ 35% và ngày đăng ký cuối cùng 13/07/2021.
+#   - VNM: xác nhận đủ 950 đồng và 1.500 đồng, ngày đăng ký cuối cùng 25/09/2024.
+#   - SSI: quyết định chỉ xác nhận ngày đăng ký cuối cùng 09/09/2021 cho đợt thưởng và chào bán
+#     cho cổ đông hiện hữu. Tỷ lệ 6:2, 6:1 và giá 10.000 đồng lấy từ báo chí, CHƯA có văn bản gốc.
+#   - VCB: chưa có công bố gốc, source_ref để trống.
+# Ngày không hưởng quyền (ex_date) là phiên giao dịch liền trước ngày đăng ký cuối cùng (T+1),
+# các công bố trên không ghi trực tiếp nên đây là suy ra.
 #
 # previous_close là giá đóng cửa gốc (đồng) của phiên liền trước ngày không hưởng quyền, lấy từ
 # tests/fixtures/cafef/raw.csv. factor và adjusted_close là kết quả tính tay.
@@ -16,7 +22,7 @@
   calculation: "(60.400 + 1/6 × 10.000) / (60.400 × (1 + 1/3 + 1/6)) = 62.066,67 / 90.600"
   factor: 0.685062
   adjusted_close: 41377.78
-  source_ref: ""
+  source_ref: "SSI, Quyết định 34/2021/QĐ-CTHĐQT ngày 13/08/2021 (công văn 1226/2021/CV-SSIHO): ngày đăng ký cuối cùng 09/09/2021. https://www.ssi.com.vn/upload/files/IR/InformationDisclosure/20210813_%20SSI_CBTT_Q%C4%90_CTHDQT_ve_NDKCC_web(1).pdf. Tỷ lệ 6:2, 6:1 và giá 10.000 đồng chưa có văn bản gốc."
 
 - symbol: MBB
   ex_date: 2021-07-12
@@ -27,7 +33,7 @@
   calculation: "1 / (1 + 0,35)"
   factor: 0.740741
   adjusted_close: 31000.00
-  source_ref: ""
+  source_ref: "MBB, công bố kết quả phát hành cổ phiếu trả cổ tức ngày 20/07/2021: tỷ lệ 35%, ngày đăng ký cuối cùng 13/07/2021. https://static2.vietstock.vn/vietstock/2021/7/21/20210721_MBB%20210721%20Result%20of%20stock%20issuance%20for%20dividend%20payment.pdf"
 
 - symbol: VCB
   ex_date: 2025-03-12
@@ -50,4 +56,4 @@
   calculation: "(72.900 − 1.500 − 950) / 72.900"
   factor: 0.966392
   adjusted_close: 70450.00
-  source_ref: ""
+  source_ref: "VNM, công văn 1145/CV-CTS.TC/2024 ngày 22/08/2024: cổ tức cuối năm 2023 là 950 đồng, tạm ứng đợt 1/2024 là 1.500 đồng, ngày đăng ký cuối cùng 25/09/2024. https://static2.vietstock.vn/vietstock/2024/8/23/20240823_vnm_240823_notice_of_2023_2024_cash_dividend_payment.pdf"

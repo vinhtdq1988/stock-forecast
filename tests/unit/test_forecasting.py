@@ -53,7 +53,7 @@ def run(days: list[date], **changes: object) -> list[DayResult]:
         "min_history_sessions": 250,
         "history_start": HISTORY_START,
     }
-    return list(forecast_days(model(), days=days, **{**arguments, **changes}))  # type: ignore[arg-type]
+    return list(forecast_days(model(), days=days, **{**arguments, **changes}))  # type: ignore[arg-type]  # **dict có kiểu rộng
 
 
 def test_one_day_and_a_range_give_the_same_result() -> None:

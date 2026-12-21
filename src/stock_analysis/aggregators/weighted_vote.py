@@ -29,6 +29,8 @@ def _information(signal: Signal, probs: tuple[float, float, float]) -> float:
 
 @register_aggregator("weighted_vote")
 class WeightedVote:
+    """Cách tổng hợp bỏ phiếu có trọng số các tín hiệu thành điểm ba lớp (F6.03)."""
+
     id = "weighted_vote"
     version = "1"
     Params = WeightedVoteParams

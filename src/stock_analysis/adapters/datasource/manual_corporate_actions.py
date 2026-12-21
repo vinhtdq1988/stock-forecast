@@ -25,6 +25,8 @@ _ALLOWED = {"symbol", "ex_date", "type", "ratio", "amount", "price", "source_ref
 
 
 class ManualCorporateActions:
+    """Nguồn sự kiện doanh nghiệp do người dùng nhập trong `config/corporate_actions.yaml`."""
+
     id = "manual_corporate_actions"
 
     def __init__(self, path: Path) -> None:

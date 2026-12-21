@@ -22,6 +22,8 @@ Khi `--json`, mọi lệnh trả về cùng một khung:
 {"run_id": "…", "status": "ok|partial|failed", "items": [], "errors": [{"symbol": "…", "date": "…", "step": "…", "message": "…"}]}
 ```
 
+Khi có cảnh báo không làm đổi trạng thái, khung có thêm khóa `warnings`: danh sách chuỗi. Không có cảnh báo thì không có khóa này. Hiện chỉ `sa analyze`, `sa run daily` và `sa run auto` dùng: cảnh báo “code chưa commit, dự báo này không truy ngược được” khi có dự báo thật được tạo từ cây làm việc chưa commit (constitution V).
+
 ## Dữ liệu
 
 | Lệnh | Việc làm | Tham số riêng |

@@ -39,6 +39,8 @@ class _Answer:
 
 
 class CafefDownloader:
+    """Tải file CafeF: hỏi header trước, tải theo luồng, thử lại và nhận ra địa chỉ bị đổi."""
+
     def __init__(
         self,
         *,

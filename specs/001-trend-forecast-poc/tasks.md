@@ -578,3 +578,64 @@ Constitution yêu cầu mỗi tiêu chí chấp nhận có task tương ứng.
 | US5-1 | T300 |
 | US5-2 | T301 |
 | US5-3 | T302 |
+
+---
+
+## Phase 9: Convergence
+
+Việc còn lại do `/speckit-converge` phát hiện ngày 2026-12-21, sau khi `scripts/check.py` đạt (1270 test, độ phủ 98,19%). Các task `T311`, `T312`, `T316` ở Phase 8 vẫn mở và không lặp lại ở đây.
+
+Quy ước như phần đầu file, trừ một ngoại lệ: các task bổ sung lý do hoặc docstring sửa nhiều file cùng nhóm, vì mỗi chỗ chỉ thêm một dòng chữ.
+
+### 9A. CRITICAL: vi phạm constitution IV (tắt cảnh báo không kèm lý do)
+
+- [X] T330 [P] CRITICAL: Viết `tests/unit/test_lint_suppressions.py`: quét `src/`, `scripts/`, `tests/`; mọi `# noqa` và `# type: ignore` phải có lý do cùng dòng; kèm đoạn mã mẫu vi phạm để chứng minh test bắt được per Constitution IV (missing)
+- [X] T331 Xác nhận test thất bại: `uv run pytest tests/unit/test_lint_suppressions.py`. Hiện có 3 chỗ trong `src/` và khoảng 17 dòng trong `tests/` thiếu lý do
+- [X] T332 [P] CRITICAL: Thêm lý do cùng dòng cho `# noqa: DTZ007` ở `src/stock_analysis/adapters/datasource/cafef_names.py:37` và `cafef_reader.py:80` (chỉ lấy ngày, không cần múi giờ); với `# type: ignore[misc]` ở `src/stock_analysis/pipeline/actions.py:131` thì bỏ hẳn bằng cách thay lambda bằng hàm phụ, hoặc ghi lý do per Constitution IV (contradicts)
+- [X] T333 [P] CRITICAL: Thêm lý do cùng dòng cho các `# noqa` và `# type: ignore` còn thiếu trong `tests/contract/test_clock.py`, `tests/integration/test_cli_reprocess.py`, `tests/integration/test_rebuild_identical.py`, `tests/unit/test_ingest.py`, `tests/integration/test_backtest_usecase.py`, `tests/integration/test_cli_run.py`, `tests/unit/test_forecast_frame.py`, `tests/unit/test_forecasting.py`, `tests/unit/test_holdout.py`, `tests/unit/test_verdict.py`, `tests/unit/test_windows.py` per Constitution IV (contradicts)
+
+### 9B. CRITICAL: vi phạm constitution IV (lớp công khai thiếu docstring)
+
+Quét bằng `ast` thấy 66 lớp công khai thiếu docstring ở 41 file; chưa có công cụ nào chặn.
+
+- [X] T334 [P] CRITICAL: Viết `tests/unit/test_docstrings.py`: mọi lớp có tên không bắt đầu bằng `_` trong `src/stock_analysis/`, và mọi port trong `core/ports.py`, phải có docstring; kèm đoạn mã mẫu vi phạm per Constitution IV (missing)
+- [X] T335 Xác nhận test thất bại: `uv run pytest tests/unit/test_docstrings.py`
+- [X] T336 [P] CRITICAL: Thêm docstring cho lớp công khai trong `src/stock_analysis/core/context.py`, `core/models.py` (`Model`), `core/ports.py` (`JobStatus`), `core/run_context.py`, `core/adjustment/merge.py`, `indicators/engine.py`, `analyzers/momentum.py`, `analyzers/trend.py`, `analyzers/volatility_breakout.py`, `aggregators/weighted_vote.py`, `registry.py` per Constitution IV (missing)
+- [X] T337 [P] CRITICAL: Thêm docstring cho 22 lớp cấu hình thiếu trong `src/stock_analysis/config/schema.py` per Constitution IV (missing)
+- [X] T338 [P] CRITICAL: Thêm docstring cho lớp kết quả và yêu cầu thiếu trong `src/stock_analysis/pipeline/` (`actions.py`, `adjust.py`, `analyze.py`, `auto.py`, `auto_decision.py`, `backtest.py`, `daily.py`, `health.py`, `ingest.py`, `quality.py`) per Constitution IV (missing)
+- [X] T339 [P] CRITICAL: Thêm docstring cho `ErrorItem` trong `src/stock_analysis/cli/output.py`, `Mode` trong `cli/commands/ingest.py`, `JsonFormatter` và `TextFormatter` trong `logging_setup.py` per Constitution IV (missing)
+- [X] T340 [P] CRITICAL: Thêm docstring cho lớp adapter nguồn dữ liệu và hệ thống: `adapters/datasource/cafef_download.py`, `cafef_reader.py`, `inferred_corporate_actions.py`, `manual_corporate_actions.py`, `adapters/scheduler/windows_task.py`, `adapters/system_clock.py`, `adapters/code_version.py` per Constitution IV (missing)
+- [X] T341 [P] CRITICAL: Thêm docstring cho lớp adapter lưu trữ: `adapters/storage/artifacts.py`, `raw_store.py`, `run_lock.py`, và `adapters/storage/sqlite/` (`actions.py`, `bars.py`, `experiments.py`, `forecasts.py`, `quality.py`, `runs.py`) per Constitution IV (missing)
+
+### 9C. CRITICAL: dự báo đã lưu không truy ngược được về code (constitution V)
+
+Cả 30 dự báo trong cơ sở dữ liệu (10 dự báo thật của phiên 18/12/2026 và 20 dự báo thăm dò ngày 28/06/2024) ghi commit `6424898` kèm cờ `code_dirty = 1`, nên không dựng lại được đúng code đã chạy. Dự báo bất biến nên không sửa được. Việc cần làm là chặn tái diễn và ghi nhận.
+
+- [X] T342 [P] CRITICAL: Bổ sung `tests/unit/test_analyze_usecase.py`: khi `code_dirty` là true, dự báo đủ điều kiện là dự báo thật vẫn được lưu nhưng kết quả có cảnh báo “code chưa commit, dự báo này không truy ngược được”; khi sạch thì không có cảnh báo per Constitution V (partial)
+- [X] T343 Xác nhận test thất bại: `uv run pytest tests/unit/test_analyze_usecase.py`
+- [X] T344 CRITICAL: Sửa `src/stock_analysis/pipeline/analyze.py`: thêm cảnh báo nêu trên vào kết quả, để `sa analyze`, `sa run daily` và `sa run auto` đều hiển thị per Constitution V (partial)
+- [X] T345 Ghi vào `specs/001-trend-forecast-poc/checklists/acceptance.md`, mục SC-008: 30 dự báo hiện có không truy ngược được về code (kèm lý do); dự báo thật từ phiên kế tiếp phải tạo trên cây làm việc đã commit per SC-008 (partial)
+
+### 9D. HIGH: SC-003 chưa có bằng chứng thật
+
+T153 đã đánh dấu xong, nhưng cả 4 sự kiện trong `tests/fixtures/real_events.yaml` còn `source_ref` trống và ghi “CHƯA đối chiếu công bố chính thức”. Test hiện đạt vì chỉ so với phép tính tay, không kiểm nguồn.
+
+- [X] T346 [P] Bổ sung `tests/unit/test_adjustment_real_events.py`: ít nhất 3 sự kiện có `source_ref` không rỗng, trong đó ít nhất 1 sự kiện loại `stock_dividend`, `bonus_share` hoặc `rights_issue` per SC-003 (partial)
+- [X] T347 Xác nhận test thất bại: `uv run pytest tests/unit/test_adjustment_real_events.py`
+- [X] T348 **Việc của người** (đã đối chiếu ngày 2026-12-21: MBB, VNM đủ; SSI một phần; VCB chưa có công bố gốc): tra công bố chính thức của ít nhất 3 sự kiện (gồm 1 cổ tức cổ phiếu hoặc phát hành thêm), sửa tỷ lệ và số tiền nếu sai, điền `source_ref` trong `tests/fixtures/real_events.yaml`. Làm lại T153 per SC-003 (partial)
+- [X] T349 Chạy `uv run pytest tests/unit/test_adjustment_real_events.py`; nếu đạt thì cập nhật dòng SC-003 và xóa câu “T153 đã được đánh dấu xong” trong `specs/001-trend-forecast-poc/checklists/acceptance.md`. Sau đó hoàn tất T312 per SC-003 (partial)
+
+### 9E. MEDIUM: lý do của phương pháp `momentum` dễ hiểu nhầm
+
+Tín hiệu quá bán hoặc quá mua có thể do RSI, Stochastic hoặc CCI, nhưng lý do luôn in `RSI=…`. Ví dụ “Động lượng quá bán (RSI=40)” trong khi ngưỡng quá bán của RSI là 30.
+
+- [X] T350 [P] Bổ sung `tests/unit/test_analyzer_momentum.py`: khi quá bán hoặc quá mua chỉ do Stochastic hoặc CCI, lý do nêu đúng chỉ báo đã vượt ngưỡng và không nêu RSI như nguyên nhân per FR-019 (partial)
+- [X] T351 Xác nhận test thất bại: `uv run pytest tests/unit/test_analyzer_momentum.py`
+- [X] T352 Sửa `src/stock_analysis/analyzers/momentum.py`: lý do liệt kê các chỉ báo đã vượt ngưỡng kèm giá trị; tăng `version` từ `"1"` lên `"2"` vì đầu ra đổi (constitution III). Lưu ý: `model_spec_version` đổi, nên dự báo thật sau thay đổi này thuộc phiên bản mô hình khác (FR-026) per FR-019 (partial)
+- [X] T353 Cập nhật `tests/golden/expected.json` cho đầu ra mới của `momentum`, sau khi tự kiểm vài giá trị bằng tay per Constitution III (partial)
+
+### 9F. LOW: kết nối SQLite không được đóng trong test
+
+`scripts/check.py` báo 34 cảnh báo, phần lớn là `ResourceWarning: unclosed database`. Trên Windows, kết nối mở làm file cơ sở dữ liệu tạm khó xóa.
+
+- [X] T354 [P] Đóng repository ở cuối fixture, bằng `yield` rồi `close()`, trong `tests/unit/test_daily.py` (`world`), `tests/unit/test_experiments.py` và `tests/unit/test_load_actions.py`; chạy lại `uv run python scripts/check.py` để chắc số `ResourceWarning` về 0 per Constitution IV (partial)

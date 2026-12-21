@@ -14,7 +14,7 @@ VIETNAM = "Asia/Ho_Chi_Minh"
 
 FACTORIES: dict[str, Callable[[str], Clock]] = {
     "system": SystemClock,
-    "fake": lambda zone: FakeClock(datetime(2024, 6, 28, 22), ZoneInfo(zone)),  # noqa: DTZ001
+    "fake": lambda zone: FakeClock(datetime(2024, 6, 28, 22), ZoneInfo(zone)),  # noqa: DTZ001 - đồng hồ giả, múi giờ do test gắn
 }
 
 

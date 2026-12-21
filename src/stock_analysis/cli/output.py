@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ErrorItem:
+    """Một lỗi hiển thị cho người dùng, kèm mã, ngày và bước nếu có."""
+
     message: str
     symbol: str | None = None
     date: str | None = None
@@ -49,6 +51,8 @@ class CommandResult:
     items: list[dict[str, Any]] = field(default_factory=list)
     errors: list[ErrorItem] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
+    # Cảnh báo không đổi trạng thái; khi `--json` chỉ có khóa `warnings` nếu danh sách không rỗng.
+    warnings: list[str] = field(default_factory=list)
 
     def fail(self, error: Exception, step: str) -> None:
         self.status = "failed"
@@ -78,10 +82,14 @@ def _emit(result: CommandResult, *, as_json: bool) -> None:
             "items": result.items,
             "errors": [asdict(error) for error in result.errors],
         }
+        if result.warnings:
+            payload["warnings"] = result.warnings
         typer.echo(json.dumps(payload, ensure_ascii=False, default=str))
         return
     for line in result.lines:
         typer.echo(line)
+    for warning in result.warnings:
+        typer.echo(f"Cảnh báo: {warning}", err=True)
     for error in result.errors:
         typer.echo(f"Lỗi: {error.message}", err=True)
     typer.echo(f"run_id: {result.run_id}")

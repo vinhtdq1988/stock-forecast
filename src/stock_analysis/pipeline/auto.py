@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AutoResult:
+    """Kết quả một lần `sa run auto`: việc đã làm, phiên đích và lý do."""
+
     action: Action
     session: date
     # Các mã chưa xong lúc quyết định.

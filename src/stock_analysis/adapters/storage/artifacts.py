@@ -24,6 +24,8 @@ _HASHED_WINDOW_KEYS = ("id", "start", "end", "actual_sessions")
 
 
 class FileArtifactStore:
+    """Lưu kết quả backtest thành file trong thư mục `artifacts_dir`."""
+
     def __init__(self, artifacts_dir: Path) -> None:
         self.root = artifacts_dir / "backtests"
 

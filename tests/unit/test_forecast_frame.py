@@ -83,7 +83,7 @@ def test_missing_signals_are_not_an_error(signals: list[Signal]) -> None:
 
 @pytest.mark.parametrize(("direction", "label"), [(1, "UP"), (0, "SIDEWAYS")])
 def test_a_single_opinion_is_uncertain(direction: int, label: str) -> None:
-    signals = [signal("a", direction, 1.0, 1.0), signal("b"), signal("c")]  # type: ignore[arg-type]
+    signals = [signal("a", direction, 1.0, 1.0), signal("b"), signal("c")]  # type: ignore[arg-type]  # hướng do test tham số hóa
 
     result = forecast(signals)
 

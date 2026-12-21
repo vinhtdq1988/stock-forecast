@@ -58,6 +58,8 @@ def judge_breakout(
 
 @register_analyzer("volatility_breakout")
 class VolatilityBreakoutAnalyzer:
+    """Phương pháp biến động và phá vỡ: nén giá rồi vượt đỉnh hoặc đáy (F5.04)."""
+
     id = "volatility_breakout"
     version = "1"
     Params = VolatilityBreakoutParams

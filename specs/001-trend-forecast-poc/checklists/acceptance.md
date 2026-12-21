@@ -18,7 +18,7 @@ Nơi ghi kết quả các task kiểm tra thủ công và bằng chứng cho t�
 | `scripts/check.py` | Đạt trên Windows. **Chưa chạy trên Linux** | T311 |
 | SC-001 | Đạt | T312 |
 | SC-002 | Đạt | T312 |
-| SC-003 | **Chưa đạt**: số liệu sự kiện chưa đối chiếu công bố chính thức | T312 |
+| SC-003 | Đạt, kèm một hạn chế: số liệu của SSI và VCB chưa có công bố gốc đầy đủ (xem mục SC-003) | T312 |
 | SC-004 | Đạt, có một lần đo vượt mốc do tải chậm | T314 |
 | SC-005 | Đạt | T314 |
 | SC-006 | Đạt | T313 |
@@ -65,17 +65,31 @@ Từ năm 2015, báo cáo chất lượng (`9089d61f-0618-4b75-a4b8-22030165a6f5
 
 **Dựng lại từ dữ liệu thô.** Dựng trên `data/db/rebuild_check.sqlite` (đã xóa sau khi so). Năm bảng `daily_bars`, `source_adjusted_bars`, `index_bars`, `corporate_actions`, `adjusted_bars` khác bản đang dùng 0 dòng.
 
-**SC-003: chưa đạt.**
+**SC-003: đạt (đối chiếu ngày 2026-12-21).**
 
-- `tests/unit/test_adjustment_real_events.py` đạt: giá điều chỉnh khớp phép tính tay.
-- Nhưng cả 4 sự kiện trong [real_events.yaml](../../../tests/fixtures/real_events.yaml) còn `source_ref` trống, và file ghi rõ tỷ lệ, số tiền “CHƯA đối chiếu công bố chính thức”.
-- T153 đã được đánh dấu xong trong tasks.md, nhưng file chưa phản ánh việc đó. Cần tra công bố của ít nhất 3 sự kiện (gồm 1 cổ tức cổ phiếu hoặc phát hành thêm), điền `source_ref`, rồi chạy lại test.
+- `tests/unit/test_adjustment_real_events.py` đạt: giá điều chỉnh khớp phép tính tay, và 3/4 sự kiện trong [real_events.yaml](../../../tests/fixtures/real_events.yaml) có `source_ref` là công bố chính thức.
+
+| Sự kiện | Mức xác nhận từ công bố gốc |
+|---|---|
+| MBB, cổ tức cổ phiếu 35% | Đủ: tỷ lệ 35%, ngày đăng ký cuối cùng 13/07/2021 |
+| VNM, cổ tức tiền 950 + 1.500 đồng | Đủ: hai mức tiền, ngày đăng ký cuối cùng 25/09/2024 |
+| SSI, thưởng 6:2 và quyền mua 6:1 giá 10.000 đồng | Một phần: quyết định chỉ nêu ngày đăng ký cuối cùng 09/09/2021. Tỷ lệ và giá lấy từ báo chí |
+| VCB, cổ tức cổ phiếu 49,5% | Chưa có công bố gốc, chỉ có báo chí |
+
+- Ngày không hưởng quyền trong file là phiên liền trước ngày đăng ký cuối cùng, được suy ra, không có trong văn bản.
+- Còn nợ: tìm công bố gốc có tỷ lệ của SSI và của VCB.
 
 ## Dự báo và plugin (T312: bước 3 và 5)
 
 - `sa analyze --date 2024-06-28` chạy hai lần: mỗi lần 10 dự báo, nội dung giống hệt, khác `run_id`. Không bản nào là dự báo thật.
 - **SC-007:** test trong `tests/lookahead/` đạt cho cả 22 chỉ báo và 3 phương pháp có sẵn.
 - **SC-008:** cả 20 dự báo trên nối về đủ 3 tín hiệu, bản chụp cấu hình `f0a491626e1e` và mốc file gốc dùng đến. Hạn chế: dự báo ghi commit `6424898` kèm cờ “có thay đổi chưa commit”, nên chưa lấy lại được đúng code đã chạy. Hãy commit trước khi tích lũy dự báo thật.
+
+**SC-008: ghi nhận từ Phase 9 (T345).**
+
+- **30 dự báo hiện có không truy ngược được về code.** Gồm 10 dự báo thật của phiên 18/12/2026 và 20 dự báo thăm dò ngày 28/06/2024. Cả 30 ghi commit `6424898` kèm `code_dirty = 1`, tức code lúc chạy có thay đổi chưa commit nên không dựng lại được đúng code đã chạy. Dự báo bất biến nên không sửa; hệ thống chỉ ghi nhận hạn chế này.
+- **Từ nay có cảnh báo.** Khi tạo dự báo thật từ cây làm việc chưa commit, `sa analyze`, `sa run daily` và `sa run auto` in “code chưa commit, dự báo này không truy ngược được…” (T344).
+- **Việc cần làm:** dự báo thật từ phiên kế tiếp phải được tạo trên cây làm việc đã commit. Chỉ khi đó SC-008 mới đạt đủ.
 - **SC-010:** `tests/integration/test_plugin_extension.py` đạt, và Phase 7 không sửa file nào trong `core/`.
 
 ## Backtest (T313)

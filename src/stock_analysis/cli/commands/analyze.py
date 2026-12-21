@@ -3,9 +3,9 @@
 import contextlib
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -25,11 +25,16 @@ from stock_analysis.reporting.forecast_view import forecast_item, forecast_lines
 
 
 def run_with_disclaimer(
-    step: str, *, as_json: bool, action: Callable[[CommandResult], None]
+    step: str,
+    *,
+    as_json: bool,
+    action: Callable[[CommandResult], None],
+    extras: Mapping[str, Any] | None = None,
 ) -> None:
     """Như `run_command`, nhưng kèm tuyên bố miễn trừ song ngữ ở đầu ra (có dự báo).
 
     Với `--json` tuyên bố nằm ở trường `disclaimer`; ngược lại là hai dòng cuối màn hình.
+    `extras` là các khóa thêm vào khung JSON; `action` điền vào đó trong lúc chạy.
     """
     captured = io.StringIO()
     try:
@@ -38,7 +43,8 @@ def run_with_disclaimer(
     finally:
         text = captured.getvalue()
         if as_json:
-            typer.echo(json.dumps(disclaimer.add_to_json(json.loads(text)), ensure_ascii=False))
+            payload = {**json.loads(text), **(extras or {})}
+            typer.echo(json.dumps(disclaimer.add_to_json(payload), ensure_ascii=False))
         else:
             typer.echo(disclaimer.add_to_console(text), nl=False)
 
@@ -49,6 +55,7 @@ def fill_result(result: CommandResult, report: AnalyzeResult, *, problems: bool 
     `problems=False` khi nơi gọi tự báo mã chưa xong (lệnh `sa run`).
     """
     result.status = report.status
+    result.warnings += report.warnings
     for item in report.symbols:
         by_id = {signal.signal_id or "": signal for signal in item.signals}
         for forecast in item.forecasts:

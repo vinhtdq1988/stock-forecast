@@ -30,6 +30,8 @@ class SymbolFacts:
 
 @dataclass(frozen=True)
 class Decision:
+    """Quyết định của `sa run auto`: làm gì, cho phiên nào, với những mã nào và vì sao."""
+
     action: Action
     session: date
     symbols: tuple[str, ...]

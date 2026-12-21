@@ -57,6 +57,8 @@ class BoundIndicator:
 
 
 class Registry:
+    """Sổ đăng ký plugin theo loại và `id`; từ chối `id` trùng hoặc lạ."""
+
     def __init__(self) -> None:
         self._entries: dict[tuple[Kind, str], PluginEntry] = {}
 

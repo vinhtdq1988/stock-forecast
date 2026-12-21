@@ -23,6 +23,11 @@ class IndicatorProvider(Protocol):
 
 
 class AnalysisContext:
+    """Dữ liệu chỉ đọc mà một phương pháp phân tích được dùng cho mã và ngày `as_of`.
+
+    Đọc ngày sau `as_of` gây `LookAheadError`.
+    """
+
     def __init__(
         self,
         *,

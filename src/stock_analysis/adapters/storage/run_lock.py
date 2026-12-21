@@ -44,6 +44,8 @@ def process_exists(pid: int) -> bool:
 
 
 class FileRunLock:
+    """Khóa bằng file để mỗi lúc chỉ có một lần chạy tự động."""
+
     def __init__(self, path: Path) -> None:
         self._path = path
 

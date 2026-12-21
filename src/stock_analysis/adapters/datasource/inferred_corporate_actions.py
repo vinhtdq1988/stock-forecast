@@ -33,6 +33,8 @@ _CACHE_FORMAT = 1
 
 
 class InferredCorporateActions:
+    """Nguồn sự kiện suy ra từ chênh lệch giữa giá gốc và giá điều chỉnh của CafeF (R6)."""
+
     id = "inferred_corporate_actions"
 
     def __init__(

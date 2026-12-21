@@ -8,9 +8,11 @@ from stock_analysis.analyzers.momentum import (
     Judgement,
     MomentumAnalyzer,
     add_divergence,
+    build_reasons,
     judge_state,
 )
 from stock_analysis.config.schema import MomentumParams
+from stock_analysis.core.models import Reason
 from tests.helpers.analysis import context_at
 from tests.helpers.bars import rising
 from tests.helpers.indicators import load_builtin_plugins
@@ -85,6 +87,64 @@ def test_the_three_ways_to_add_a_divergence() -> None:
     assert add_divergence(bullish, -1, PARAMS) == NONE
     assert add_divergence(bullish, 0, PARAMS) == bullish
     assert add_divergence(NONE, -1, PARAMS) == (-1, 0.5, 0.5)
+
+
+def reasons_for(rsi: float, k: float, cci: float, *, adx: float = 15) -> list[Reason]:
+    """Lý do của tín hiệu trong thị trường đi ngang với các giá trị chỉ báo cho trước."""
+    values = {"rsi": rsi, "k": k, "cci": cci, "adx": adx, "plus_di": 20.0, "minus_di": 20.0}
+    judged = judge_state(**values, params=PARAMS)
+    return build_reasons(values, judged, 0, PARAMS)
+
+
+@pytest.mark.parametrize(
+    ("rsi", "k", "cci", "named", "not_named"),
+    [
+        # Chỉ Stochastic dưới 20: RSI = 40 chưa quá bán nên không được nêu.
+        (40, 10, 0, ["Stochastic %K=10"], ["RSI", "CCI"]),
+        # Chỉ CCI dưới −100.
+        (40, 50, -150, ["CCI=-150"], ["RSI", "Stochastic"]),
+        # Chỉ RSI dưới 30.
+        (24, 50, 0, ["RSI=24"], ["Stochastic", "CCI"]),
+        # Cả ba cùng quá bán.
+        (24, 10, -150, ["RSI=24", "Stochastic %K=10", "CCI=-150"], []),
+        # Quá mua do Stochastic và CCI, RSI chưa vượt 70.
+        (60, 90, 150, ["Stochastic %K=90", "CCI=150"], ["RSI"]),
+    ],
+)
+def test_the_reason_names_only_the_indicators_that_crossed_a_threshold(
+    rsi: float, k: float, cci: float, named: list[str], not_named: list[str]
+) -> None:
+    [reason] = reasons_for(rsi, k, cci)
+
+    for text in named:
+        assert text in reason.text
+    for text in not_named:
+        assert text not in reason.text
+    assert set(reason.values) - {"adx"} == {
+        {"RSI": "rsi", "Stochastic": "k", "CCI": "cci"}[text.split("=")[0].split(" ")[0]]
+        for text in named
+    }
+
+
+def test_the_reason_keeps_its_code_and_the_market_state() -> None:
+    [oversold] = reasons_for(40, 10, 0)
+    [overbought] = reasons_for(60, 90, 150)
+
+    assert oversold.code == "MOMENTUM_OVERSOLD"
+    assert overbought.code == "MOMENTUM_OVERBOUGHT"
+    assert "quá bán" in oversold.text
+    assert "quá mua" in overbought.text
+    assert "đi ngang (ADX=15)" in oversold.text
+
+
+def test_a_trend_continuation_reason_still_names_the_rsi() -> None:
+    values = {"rsi": 65.0, "k": 85.0, "cci": 90.0, "adx": 30.0, "plus_di": 30.0, "minus_di": 10.0}
+    judged = judge_state(**values, params=PARAMS)
+
+    [reason] = build_reasons(values, judged, 0, PARAMS)
+
+    assert reason.code == "MOMENTUM_CONTINUE_UP"
+    assert "RSI=65" in reason.text
 
 
 def dips(*points: tuple[int, float], size: int = 80, base: float = 100.0) -> np.ndarray:

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from stock_analysis.adapters.code_version import CodeVersion
 from stock_analysis.cli.app import app
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from tests.helpers.cafef_zip import build_zip
@@ -108,6 +109,43 @@ def test_options_choose_symbols_horizons_and_analyzers(ingested: Path) -> None:
     [item] = payload["items"]
     assert (item["symbol"], item["horizon"]) == ("MBB", "h5")
     assert [c["analyzer_id"] for c in item["contributions"]] == ["trend"]
+
+
+def code_is(monkeypatch: pytest.MonkeyPatch, *, dirty: bool) -> None:
+    monkeypatch.setattr(
+        "stock_analysis.cli.composition.read_code_version",
+        lambda directory: CodeVersion(commit="abc1234", dirty=dirty),
+    )
+
+
+def test_a_live_forecast_from_uncommitted_code_shows_a_warning(
+    ingested: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check(ingested)
+    code_is(monkeypatch, dirty=True)
+
+    code, payload = sa_json(ingested, "analyze", "--date", "2026-12-18")
+    screen = sa(ingested, "analyze", "--date", "2026-12-18")
+
+    # Dữ liệu mẫu chỉ có giá ngày 18/12/2026 cho một số mã nên kết quả có thể là `partial`.
+    assert code in (0, 1)
+    assert any(item["live_eligible"] for item in payload["items"])
+    [warning] = payload["warnings"]
+    assert "code chưa commit" in warning
+    assert "không truy ngược được" in warning
+    assert "Cảnh báo: code chưa commit" in screen.output
+
+
+def test_clean_code_shows_no_warning(ingested: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    check(ingested)
+    code_is(monkeypatch, dirty=False)
+
+    _, payload = sa_json(ingested, "analyze", "--date", "2026-12-18")
+    screen = sa(ingested, "analyze", "--date", "2026-12-18")
+
+    assert any(item["live_eligible"] for item in payload["items"])
+    assert "warnings" not in payload
+    assert "Cảnh báo" not in screen.output
 
 
 @pytest.mark.parametrize(

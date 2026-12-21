@@ -4,13 +4,13 @@ from stock_analysis.adapters.storage.sqlite import migrator
 from stock_analysis.adapters.storage.sqlite.actions import SqliteActions
 from stock_analysis.adapters.storage.sqlite.bars import SqliteBars
 from stock_analysis.adapters.storage.sqlite.experiments import SqliteExperiments
-from stock_analysis.adapters.storage.sqlite.forecasts import SqliteForecasts
+from stock_analysis.adapters.storage.sqlite.outcomes import SqliteOutcomes
 from stock_analysis.adapters.storage.sqlite.quality import SqliteQuality
 from stock_analysis.adapters.storage.sqlite.runs import SqliteRuns
 
 
 class SqliteRepository(
-    SqliteRuns, SqliteBars, SqliteActions, SqliteQuality, SqliteForecasts, SqliteExperiments
+    SqliteRuns, SqliteBars, SqliteActions, SqliteQuality, SqliteOutcomes, SqliteExperiments
 ):
     """Kho dữ liệu trên một file SQLite."""
 

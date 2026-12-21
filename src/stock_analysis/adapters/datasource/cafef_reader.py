@@ -32,6 +32,8 @@ Row = tuple[str, date, float, float, float, float, int]
 
 @dataclass(frozen=True)
 class ParsedFile:
+    """Kết quả đọc một file CafeF: bảng giá, lỗi từng dòng, lỗi từng mã và cảnh báo."""
+
     bars: pd.DataFrame
     row_errors: tuple[RowError, ...]
     symbol_errors: dict[str, str]
@@ -77,7 +79,7 @@ def _number(text: str, decimal: str) -> float:
 def _parse(row: list[str], positions: dict[str, int], fmt: CsvFormat, multiplier: float) -> Row:
     if len(row) <= max(positions.values()):
         raise ValueError("thiếu trường")
-    day = datetime.strptime(row[positions["date"]], fmt.date_format).date()  # noqa: DTZ007
+    day = datetime.strptime(row[positions["date"]], fmt.date_format).date()  # noqa: DTZ007 - chỉ lấy ngày
     open_, high, low, close = (
         round(_number(row[positions[name]], fmt.decimal) * multiplier, 6) for name in _PRICES
     )

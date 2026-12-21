@@ -22,6 +22,11 @@ from stock_analysis.pipeline.ingest import IngestReport, run_ingest
 
 
 class Mode(StrEnum):
+    """Chế độ nạp (F1.03).
+
+    `backfill` nạp theo khoảng ngày người dùng chỉ định; `incremental` nạp từ phiên đã lưu mới nhất.
+    """
+
     BACKFILL = "backfill"
     INCREMENTAL = "incremental"
 

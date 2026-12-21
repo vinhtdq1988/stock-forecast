@@ -32,7 +32,7 @@ def register(world: BacktestWorld, name: str = "phase1", **changes: object) -> N
         hypothesis="h5 tốt hơn đoán mò",
         criteria="mục 11",
         now=world.clock.now(),
-        **changes,  # type: ignore[arg-type]
+        **changes,  # type: ignore[arg-type]  # **dict có kiểu rộng
     )
 
 
@@ -45,7 +45,7 @@ def backtest(world: BacktestWorld, **request: object) -> BacktestOutcome:
         calendar=context.calendar,
         clock=context.clock,
         manual=context.manual_actions(),
-        request=BacktestRequest(**request),  # type: ignore[arg-type]
+        request=BacktestRequest(**request),  # type: ignore[arg-type]  # **dict có kiểu rộng
     )
 
 

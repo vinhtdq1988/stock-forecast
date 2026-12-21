@@ -97,6 +97,8 @@ class BacktestSetup:
 
 @dataclass(frozen=True)
 class BacktestRequest:
+    """Yêu cầu chạy backtest: thí nghiệm, khoảng ngày và có mở cửa sổ khóa hay không."""
+
     experiment_id: str = EXPLORATION
     start: date | None = None
     end: date | None = None

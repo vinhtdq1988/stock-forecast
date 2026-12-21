@@ -74,7 +74,7 @@ def test_an_event_after_the_cutoff_changes_neither_data_nor_labels() -> None:
 
 def window(name: str, month: int, status: str) -> EvaluationWindow:
     start = date(2020, month, 1)
-    return EvaluationWindow(name, start, date(2020, month, 28), 20, status)  # type: ignore[arg-type]
+    return EvaluationWindow(name, start, date(2020, month, 28), 20, status)  # type: ignore[arg-type]  # trạng thái là chuỗi trong test
 
 
 WINDOWS = [
@@ -101,7 +101,7 @@ def test_the_earliest_locked_window_is_opened_and_recorded() -> None:
 
     found, remaining = open_holdout(
         WINDOWS,
-        repository=ledger,  # type: ignore[arg-type]
+        repository=ledger,  # type: ignore[arg-type]  # sổ ghi giả thay repository
         experiment_id="phase1",
         run_id="run",
         config_version="cfg",

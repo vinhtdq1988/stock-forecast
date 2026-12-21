@@ -61,6 +61,8 @@ def judge(
 
 @register_analyzer("trend")
 class TrendAnalyzer:
+    """Phương pháp xu thế: gộp năm thành phần theo trọng số của từng khung (F5.02)."""
+
     id = "trend"
     version = "1"
     Params = TrendParams

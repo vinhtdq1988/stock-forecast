@@ -54,6 +54,8 @@ def step_status(errors: Sequence[str | None]) -> StepStatus:
 
 @dataclass
 class SymbolQuality:
+    """Kết quả kiểm tra chất lượng của một mã: số vấn đề theo quy tắc và lý do bị bỏ qua."""
+
     symbol: str
     issues: dict[str, int] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
@@ -63,6 +65,8 @@ class SymbolQuality:
 
 @dataclass
 class QualityResult:
+    """Kết quả bước `quality`: từng mã, từng chỉ số, cảnh báo và đường dẫn báo cáo."""
+
     run_id: str
     report_path: Path
     symbols: list[SymbolQuality]

@@ -66,6 +66,8 @@ class SymbolSummary:
 
 @dataclass
 class IngestReport:
+    """Tóm tắt bước nạp dữ liệu: từng mã, từng chỉ số và trạng thái nguồn."""
+
     symbols: list[SymbolSummary] = field(default_factory=list)
     indices: list[SymbolSummary] = field(default_factory=list)
     session: date | None = None

@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo
 
 
 class SystemClock:
+    """Đồng hồ thật, trả giờ hiện tại theo múi giờ trong cấu hình."""
+
     def __init__(self, timezone: str) -> None:
         self._timezone = ZoneInfo(timezone)
 

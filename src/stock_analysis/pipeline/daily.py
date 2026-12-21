@@ -14,11 +14,17 @@ from typing import Literal
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.models import ALL_SYMBOLS, RunRecord, RunStatus, Trigger
-from stock_analysis.core.ports import AnalysisRepository, Clock, MarketDataSource
+from stock_analysis.core.ports import (
+    AnalysisRepository,
+    Clock,
+    EvaluationRepository,
+    MarketDataSource,
+)
 from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.adjust import run_adjust
 from stock_analysis.pipeline.analyze import AnalysisSetup, AnalyzeResult, run_analyze
 from stock_analysis.pipeline.auto_decision import pending_symbols
+from stock_analysis.pipeline.evaluate import EvaluateResult, run_evaluate
 from stock_analysis.pipeline.ingest import (
     IngestReport,
     SymbolSummary,
@@ -37,6 +43,8 @@ STEP = "daily"
 
 @dataclass
 class DailyResult:
+    """Kết quả `sa run daily` cho một phiên: trạng thái và báo cáo từng bước."""
+
     run_id: str
     session: date
     status: DailyStatus
@@ -46,13 +54,16 @@ class DailyResult:
     analysis: AnalyzeResult | None = None
     # Mã chưa có dự báo thật cho mọi khung và lý do.
     missing: dict[str, str] = field(default_factory=dict)
+    # Chấm điểm là bước phụ: lỗi không đổi `status`, chỉ để lại lý do ở `evaluation_error`.
+    evaluation: EvaluateResult | None = None
+    evaluation_error: str | None = None
 
 
 def run_daily(
     setup: AnalysisSetup,
     *,
     source: MarketDataSource,
-    repository: AnalysisRepository,
+    repository: EvaluationRepository,
     sources: ActionSources,
     calendar: TradingCalendar,
     clock: Clock,
@@ -116,7 +127,7 @@ def _run_steps(
     setup: AnalysisSetup,
     *,
     source: MarketDataSource,
-    repository: AnalysisRepository,
+    repository: EvaluationRepository,
     sources: ActionSources,
     calendar: TradingCalendar,
     clock: Clock,
@@ -177,6 +188,17 @@ def _run_steps(
         session=session,
         trigger=trigger,
     )
+    evaluation, evaluation_error = _evaluate(
+        setup,
+        selected=selected,
+        repository=repository,
+        calendar=calendar,
+        clock=clock,
+        reports_dir=reports_dir,
+        session=session,
+        run_id=run_id,
+        trigger=trigger,
+    )
 
     state = SessionState(repository, config)
     pending = pending_symbols(state.facts(session, version, selected), config.labels.horizons)
@@ -191,7 +213,56 @@ def _run_steps(
     else:
         status = "partial"
     text = "; ".join(f"{symbol}: {reason}" for symbol, reason in missing.items())
-    return DailyResult(run_id, session, status, text, report, analysis, missing)
+    return DailyResult(
+        run_id, session, status, text, report, analysis, missing, evaluation, evaluation_error
+    )
+
+
+def _evaluate(
+    setup: AnalysisSetup,
+    *,
+    selected: list[str],
+    repository: EvaluationRepository,
+    calendar: TradingCalendar,
+    clock: Clock,
+    reports_dir: Path,
+    session: date,
+    run_id: str,
+    trigger: Trigger,
+) -> tuple[EvaluateResult | None, str | None]:
+    """Chấm các dự báo đã đáo hạn. Lỗi ở đây không được làm hỏng dự báo mới đã lưu."""
+    started_at = clock.now()
+    try:
+        return (
+            run_evaluate(
+                setup,
+                repository=repository,
+                calendar=calendar,
+                clock=clock,
+                reports_dir=reports_dir,
+                data_day=session,
+                symbols=selected,
+                trigger=trigger,
+            ),
+            None,
+        )
+    except Exception as error:  # bước phụ: ghi lại rồi đi tiếp
+        logger.exception("chấm điểm lỗi", extra={"event": "daily_evaluate_failed"})
+        text = f"{type(error).__name__}: {error}"
+        repository.save_run(
+            RunRecord(
+                run_id=run_id,
+                step="evaluate",
+                symbol=ALL_SYMBOLS,
+                target_session=session,
+                trigger=trigger,
+                status="failed",
+                started_at=started_at,
+                finished_at=clock.now(),
+                message=text,
+            )
+        )
+        return None, text
 
 
 def _why(symbol: str, reasons: dict[str, str], analysis: AnalyzeResult | None) -> str:

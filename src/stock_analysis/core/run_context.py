@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class RunContext:
+    """Ngữ cảnh của lần chạy hiện tại (`run_id`, bước, mã), tự gắn vào mọi dòng nhật ký."""
+
     run_id: str | None = None
     step: str | None = None
     symbol: str | None = None

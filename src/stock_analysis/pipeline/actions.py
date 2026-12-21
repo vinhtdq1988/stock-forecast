@@ -8,6 +8,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 
 import pandas as pd
 
@@ -49,6 +50,8 @@ class ActionSources:
 
 @dataclass
 class SymbolActions:
+    """Kết quả xử lý sự kiện doanh nghiệp của một mã."""
+
     symbol: str
     actions: tuple[CorporateAction, ...] = ()
     actions_hash: str = ""
@@ -59,6 +62,8 @@ class SymbolActions:
 
 @dataclass
 class LoadedActions:
+    """Kết quả xử lý sự kiện doanh nghiệp của mọi mã, kèm cảnh báo."""
+
     symbols: list[SymbolActions] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -128,7 +133,7 @@ def _derived_changes(
         (listed >= pd.Timestamp(first)) & (listed <= pd.Timestamp(adjusted.latest_raw))
     ]
     files = [
-        AdjustedFile(file.file_date, lambda file=file: adjusted.bars(file, symbol))  # type: ignore[misc]
+        AdjustedFile(file.file_date, partial(adjusted.bars, file, symbol))
         for file in adjusted.files
     ]
     computed = derive_missing(real, files, actions, set(sessions.dt.date))

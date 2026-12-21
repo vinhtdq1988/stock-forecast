@@ -1087,7 +1087,7 @@
     "strength": 0.7882819794584501
    }
   },
-  "version": "1"
+  "version": "2"
  },
  "analyzer:trend": {
   "values": {
@@ -3329,7 +3329,7 @@
     "uncertain": true
    }
   },
-  "version": "adjustment@adjustment@1,aggregator:weighted_vote@1,analyzer:momentum@1,analyzer:trend@1,analyzer:volatility_breakout@1,indicator:adx@1,indicator:atr@1,indicator:bollinger@1,indicator:cci@1,indicator:chaikin_ad@1,indicator:donchian@1,indicator:ema@1,indicator:ichimoku@1,indicator:keltner@1,indicator:macd@1,indicator:mfi@1,indicator:obv@1,indicator:roc@1,indicator:rsi@1,indicator:sar@1,indicator:sma@1,indicator:stochastic@1,indicator:volatility@1,indicator:volume_ratio@1,indicator:vwap@1,indicator:williams_r@1,labels@labels@1,forecast_frame@1"
+  "version": "adjustment@adjustment@1,aggregator:weighted_vote@1,analyzer:momentum@2,analyzer:trend@1,analyzer:volatility_breakout@1,indicator:adx@1,indicator:atr@1,indicator:bollinger@1,indicator:cci@1,indicator:chaikin_ad@1,indicator:donchian@1,indicator:ema@1,indicator:ichimoku@1,indicator:keltner@1,indicator:macd@1,indicator:mfi@1,indicator:obv@1,indicator:roc@1,indicator:rsi@1,indicator:sar@1,indicator:sma@1,indicator:stochastic@1,indicator:volatility@1,indicator:volume_ratio@1,indicator:vwap@1,indicator:williams_r@1,labels@labels@1,forecast_frame@1"
  },
  "indicator:adx": {
   "values": {

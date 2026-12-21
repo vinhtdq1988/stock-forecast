@@ -250,8 +250,8 @@ def test_waits_when_the_source_has_no_data_yet(
 @pytest.mark.parametrize(
     ("now", "session"),
     [
-        (datetime(2024, 6, 28, 16), SESSION),  # noqa: DTZ001
-        (datetime(2024, 6, 28, 10), EARLIER),  # noqa: DTZ001
+        (datetime(2024, 6, 28, 16), SESSION),  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
+        (datetime(2024, 6, 28, 10), EARLIER),  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
         (datetime(2024, 6, 30, 22), SESSION),  # noqa: DTZ001 - Chủ nhật
     ],
 )

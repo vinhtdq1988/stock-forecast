@@ -17,6 +17,7 @@ from stock_analysis.core.models import (
     AdjustmentMismatch,
     BacktestRun,
     BarBatch,
+    BaselineOutcome,
     Combination,
     ConfigVersion,
     CorporateAction,
@@ -25,15 +26,18 @@ from stock_analysis.core.models import (
     Experiment,
     FetchResult,
     Forecast,
+    ForecastOutcome,
     HoldoutUsage,
     Instrument,
     Origin,
+    OutcomeBatch,
     QualityIssue,
     RawFile,
     RawFileSet,
     RunRecord,
     RunStatus,
     Signal,
+    SignalOutcome,
 )
 
 
@@ -305,8 +309,51 @@ class ForecastRepository(Protocol):
         ...
 
 
-class AnalysisRepository(QualityRunRepository, ForecastRepository, Protocol):
-    """Những gì bước phân tích và chạy hằng ngày cần."""
+class OutcomeRepository(Protocol):
+    """Kết quả chấm điểm. Chỉ thêm: chấm lại tạo dòng mới trỏ về dòng cũ, không sửa dòng cũ."""
+
+    def save_outcomes(self, batches: Sequence[OutcomeBatch]) -> None:
+        """Lưu cả bộ (kết quả, tín hiệu, baseline) trong một transaction; lỗi thì không lưu gì.
+
+        Mọi `ForecastOutcome` phải có `outcome_id`.
+        """
+        ...
+
+    def load_outcomes(
+        self,
+        *,
+        forecast_id: str | None = None,
+        scoring_only: bool = False,
+        history: bool = False,
+    ) -> list[ForecastOutcome]:
+        """Kết quả hiện hành (chưa bị thay thế), cũ nhất trước.
+
+        `scoring_only` chỉ lấy các dòng thuộc thống kê chính; `history` lấy cả dòng đã bị thay.
+        """
+        ...
+
+    def load_signal_outcomes(self, outcome_id: str) -> list[SignalOutcome]:
+        """Kết quả từng phương pháp của một dòng kết quả."""
+        ...
+
+    def load_baseline_outcomes(self, outcome_id: str) -> list[BaselineOutcome]:
+        """Kết quả từng baseline của một dòng kết quả."""
+        ...
+
+    def forecasts_without_outcome(self, *, symbol: str | None = None) -> list[Forecast]:
+        """Dự báo chưa có dòng kết quả nào (kể cả `unevaluable`), tạo sớm nhất trước."""
+        ...
+
+
+class AnalysisRepository(QualityRunRepository, ForecastRepository, OutcomeRepository, Protocol):
+    """Những gì bước phân tích, chấm điểm và chạy hằng ngày cần.
+
+    Gồm cả kết quả chấm điểm vì `sa run daily` chấm ngay sau khi phân tích.
+    """
+
+
+class EvaluationRepository(AnalysisRepository, Protocol):
+    """Những gì bước chấm điểm cần: dữ liệu giá, sự kiện, chất lượng, dự báo và kết quả."""
 
 
 class ExperimentRepository(Protocol):
@@ -409,6 +456,8 @@ class JobSpec:
 
 @dataclass(frozen=True)
 class JobStatus:
+    """Trạng thái của tác vụ chạy tự động: đã cài hay chưa, kèm mô tả."""
+
     installed: bool
     description: str = ""
 

@@ -1,11 +1,12 @@
 """`sa run daily` và `sa run auto`."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
 from stock_analysis.cli.commands.analyze import fill_result, run_with_disclaimer
+from stock_analysis.cli.commands.evaluate import evaluation_line, evaluation_summary
 from stock_analysis.cli.composition import open_app
 from stock_analysis.cli.output import (
     CommandResult,
@@ -25,14 +26,29 @@ commands = typer.Typer(
 )
 
 
-def _add_forecasts(result: CommandResult, outcome: DailyResult) -> None:
+def _add_forecasts(
+    result: CommandResult, outcome: DailyResult, extras: dict[str, Any] | None = None
+) -> None:
+    """Thêm dự báo và tóm tắt chấm điểm. Chấm điểm lỗi chỉ là cảnh báo, không đổi trạng thái."""
     if outcome.analysis is not None:
         fill_result(result, outcome.analysis, problems=False)
+    if outcome.evaluation is not None:
+        if extras is not None:
+            extras["evaluation"] = evaluation_summary(outcome.evaluation)
+        result.warnings += outcome.evaluation.warnings
+        result.lines.append(evaluation_line(outcome.evaluation))
+    if outcome.evaluation_error is not None:
+        result.warnings.append(
+            f"Chấm điểm không chạy được, dự báo mới vẫn đã lưu: {outcome.evaluation_error}. "
+            "Chạy `sa evaluate` để chấm lại."
+        )
 
 
-def fill_daily(result: CommandResult, outcome: DailyResult) -> None:
+def fill_daily(
+    result: CommandResult, outcome: DailyResult, extras: dict[str, Any] | None = None
+) -> None:
     """Kết quả của một phiên chạy tay: mã chưa xong và nguồn chưa có file đều là lỗi."""
-    _add_forecasts(result, outcome)
+    _add_forecasts(result, outcome, extras)
     result.status = "failed" if outcome.status == "waiting" else outcome.status
     day = outcome.session.isoformat()
     for symbol, reason in outcome.missing.items():
@@ -53,6 +69,7 @@ def daily(
     as_json: JsonOption = False,
 ) -> None:
     """Chạy đủ các bước cho một phiên."""
+    extras: dict[str, Any] = {}
 
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
@@ -78,15 +95,16 @@ def daily(
                     session=session,
                     symbols=parse_symbols(symbols),
                 )
-            fill_daily(result, outcome)
+            fill_daily(result, outcome, extras)
             result.lines.append(f"Phiên {session}: {outcome.status}")
 
-    run_with_disclaimer("run_daily", as_json=as_json, action=action)
+    run_with_disclaimer("run_daily", as_json=as_json, action=action, extras=extras)
 
 
 @commands.command()
 def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Tự xét có việc cần làm không rồi chạy. Dành cho bộ lập lịch."""
+    extras: dict[str, Any] = {}
 
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
@@ -110,7 +128,7 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
                 }
             )
             if outcome.daily is not None:
-                _add_forecasts(result, outcome.daily)
+                _add_forecasts(result, outcome.daily, extras)
             result.status = outcome.status
             result.lines.append(outcome.reason)
             if outcome.status != "ok":
@@ -118,7 +136,7 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
                     ErrorItem(outcome.reason, date=outcome.session.isoformat(), step="daily")
                 )
 
-    run_with_disclaimer("run_auto", as_json=as_json, action=action)
+    run_with_disclaimer("run_auto", as_json=as_json, action=action, extras=extras)
 
 
 def register(app: typer.Typer) -> None:

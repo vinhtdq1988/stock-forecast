@@ -31,6 +31,8 @@ _UPSERT_RUN = (
 
 
 class SqliteRuns(SqliteDatabase):
+    """Lưu nhật ký các lần chạy và bản chụp cấu hình trong SQLite."""
+
     def save_run(self, record: RunRecord) -> None:
         values = record.model_dump(mode="json")
         self.connection.execute(_UPSERT_RUN, [values[name] for name in _RUN_COLUMNS])

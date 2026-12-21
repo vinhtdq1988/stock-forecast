@@ -96,6 +96,7 @@ def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
     item = payload["items"][0]
     assert len(item["config_version"]) == len(item["model_spec_version"]) == 12
     assert item["config"]["labels"]["k"] == 0.5
+    assert item["config"]["evaluation"] == {"revision_tolerance": 0.005}
     assert item["model_spec_version"] in result.stdout
     assert "history_start" in result.stdout
 
@@ -145,7 +146,7 @@ def test_status_then_migrate_then_status(temp_config: Path, workdir: Path) -> No
     code, migrated = sa_json("db", "migrate", "--config", config)
     assert code == 0
     assert migrated["items"][0]["previous_version"] == 0
-    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"]
+    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 6
 
     _, after = sa_json("db", "status", "--config", config)
     assert after["items"][0]["pending"] == 0

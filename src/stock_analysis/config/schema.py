@@ -68,6 +68,8 @@ def _require_unique(values: list[str], what: str) -> None:
 
 
 class SymbolConfig(FrozenModel):
+    """Một mã trong danh mục theo dõi."""
+
     symbol: Annotated[str, Field(pattern=r"^[A-Z0-9]+$")]
     exchange: Name
     sector: Name
@@ -77,6 +79,8 @@ class SymbolConfig(FrozenModel):
 
 
 class UniverseConfig(FrozenModel):
+    """Danh sách mã và chỉ số được theo dõi."""
+
     symbols: Annotated[tuple[SymbolConfig, ...], Field(strict=False, min_length=1)]
     indices: Names
 
@@ -88,11 +92,15 @@ class UniverseConfig(FrozenModel):
 
 
 class ExchangeRule(FrozenModel):
+    """Quy tắc của một sàn: biên độ giá và lô giao dịch."""
+
     price_band: Annotated[float, Field(gt=0, lt=1)]
     lot_size: PositiveInt
 
 
 class MarketRulesConfig(FrozenModel):
+    """Quy tắc thị trường: múi giờ, giờ mở cửa, giờ chốt dữ liệu và luật từng sàn."""
+
     timezone: str
     open_time: ClockTime
     data_cutoff_time: ClockTime
@@ -110,6 +118,8 @@ class MarketRulesConfig(FrozenModel):
 
 
 class StorageConfig(FrozenModel):
+    """Nơi lưu cơ sở dữ liệu, kho file thô và kết quả backtest."""
+
     backend: Literal["sqlite"]
     db_path: ConfigPath
     raw_dir: ConfigPath
@@ -117,6 +127,8 @@ class StorageConfig(FrozenModel):
 
 
 class LoggingConfig(FrozenModel):
+    """Cấu hình nhật ký: mức, thư mục và cách xoay vòng file."""
+
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
     dir: ConfigPath
     max_bytes: PositiveInt
@@ -144,6 +156,8 @@ class CsvColumns(FrozenModel):
 
 
 class CsvFormat(FrozenModel):
+    """Định dạng file CSV của CafeF: mã hóa, dấu phân cách, tên cột, đơn vị."""
+
     encoding: Name
     delimiter: Annotated[str, Field(min_length=1, max_length=1)]
     decimal: Annotated[str, Field(min_length=1, max_length=1)]
@@ -153,6 +167,8 @@ class CsvFormat(FrozenModel):
 
 
 class CsvCafefConfig(FrozenModel):
+    """Cấu hình nguồn `csv_cafef`: tải tự động, địa chỉ, thử lại và định dạng."""
+
     auto_download: bool
     base_url: Name
     timeout_seconds: PositiveFloat
@@ -162,12 +178,16 @@ class CsvCafefConfig(FrozenModel):
 
 
 class DataSourceConfig(FrozenModel):
+    """Nguồn giá chính, nguồn dự phòng và cấu hình từng nguồn."""
+
     primary: Name
     fallback: Names
     csv_cafef: CsvCafefConfig
 
 
 class CorporateActionsConfig(FrozenModel):
+    """Cấu hình xử lý sự kiện doanh nghiệp: file nhập tay và việc tự suy ra."""
+
     file: ConfigPath
     infer_missing: bool
     inferred_min_change: PositiveFloat
@@ -175,6 +195,8 @@ class CorporateActionsConfig(FrozenModel):
 
 
 class QualityConfig(FrozenModel):
+    """Ngưỡng của các quy tắc kiểm tra chất lượng dữ liệu."""
+
     price_jump_tolerance: NonNegativeFloat
     max_zero_volume_streak: NonNegativeInt
     min_history_sessions: PositiveInt
@@ -182,6 +204,8 @@ class QualityConfig(FrozenModel):
 
 
 class AnalysisConfig(FrozenModel):
+    """Cấu hình chung của bước phân tích."""
+
     history_start: dt.date
 
 
@@ -205,6 +229,8 @@ class ComponentWeights(FrozenModel):
 
 
 class TrendParams(FrozenModel):
+    """Tham số của phương pháp xu thế (`trend`)."""
+
     fast: PositiveInt = 20
     slow: PositiveInt = 50
     slope_sessions: PositiveInt = 5
@@ -228,6 +254,8 @@ class TrendParams(FrozenModel):
 
 
 class MomentumParams(FrozenModel):
+    """Tham số của phương pháp động lượng (`momentum`)."""
+
     rsi_low: Annotated[float, Field(gt=0, lt=50)] = 30.0
     rsi_high: Annotated[float, Field(gt=50, lt=100)] = 70.0
     stoch_low: NonNegativeFloat = 20.0
@@ -248,6 +276,8 @@ class MomentumParams(FrozenModel):
 
 
 class VolatilityBreakoutParams(FrozenModel):
+    """Tham số của phương pháp biến động và phá vỡ (`volatility_breakout`)."""
+
     squeeze_percentile: Annotated[float, Field(gt=0, lt=1)] = 0.2
     squeeze_window: PositiveInt = 120
     squeeze_lookback: PositiveInt = 5
@@ -273,6 +303,8 @@ BUILTIN_ANALYZER_PARAMS: Mapping[str, type[FrozenModel]] = {
 
 
 class AnalyzerConfig(FrozenModel):
+    """Khai báo một phương pháp phân tích: `id`, bật tắt, trọng số, tham số."""
+
     id: Name
     enabled: bool
     weight: NonNegativeFloat
@@ -307,6 +339,8 @@ class AnalyzerConfig(FrozenModel):
 
 
 class AggregatorConfig(FrozenModel):
+    """Cấu hình cách tổng hợp tín hiệu thành dự báo."""
+
     id: Name
     params: dict[str, Any]
     min_signals: PositiveInt
@@ -317,6 +351,8 @@ class AggregatorConfig(FrozenModel):
 
 
 class LabelsConfig(FrozenModel):
+    """Cách gán nhãn tăng, giảm, đi ngang cho từng khung dự báo."""
+
     horizons: Annotated[dict[str, PositiveInt], Field(min_length=1)]
     method: Literal["atr", "fixed"]
     k: PositiveFloat
@@ -334,6 +370,8 @@ class LabelsConfig(FrozenModel):
 
 
 class TestWindowsConfig(FrozenModel):
+    """Các cửa sổ kiểm tra của backtest, gồm phần dữ liệu bị khóa."""
+
     first: dt.date
     last: dt.date
     length_months: PositiveInt
@@ -357,12 +395,16 @@ class TestWindowsConfig(FrozenModel):
 
 
 class BootstrapConfig(FrozenModel):
+    """Tham số block bootstrap để tính khoảng tin cậy."""
+
     samples: PositiveInt
     block_multiple: PositiveInt
     confidence: Annotated[float, Field(gt=0, lt=1)]
 
 
 class BacktestConfig(FrozenModel):
+    """Cấu hình backtest: cửa sổ, huấn luyện, baseline và bootstrap."""
+
     test_windows: TestWindowsConfig
     window: Literal["expanding"]
     min_train_sessions: PositiveInt
@@ -374,7 +416,16 @@ class BacktestConfig(FrozenModel):
     seed: int
 
 
+class EvaluationConfig(FrozenModel):
+    """Chấm điểm hằng ngày. `revision_tolerance` là mức lệch (tỉ lệ) của `close` thô ngày dự
+    báo so với `ref_close` đã lưu; vượt mức này thì nguồn đã sửa dữ liệu quá khứ."""
+
+    revision_tolerance: Annotated[float, Field(ge=0)] = 0.005
+
+
 class ScheduleConfig(FrozenModel):
+    """Cấu hình chạy tự động: ngày bắt đầu, giờ chạy, thử lại, đánh thức máy."""
+
     active_from: dt.date | None
     first_run_time: ClockTime
     retry_minutes: PositiveInt
@@ -396,6 +447,8 @@ class AppConfig(FrozenModel):
     aggregator: AggregatorConfig
     labels: LabelsConfig
     backtest: BacktestConfig
+    # Có mặc định để file cấu hình cũ (và hợp đồng phase 1) vẫn hợp lệ.
+    evaluation: EvaluationConfig = EvaluationConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig
 

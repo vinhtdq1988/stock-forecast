@@ -16,6 +16,8 @@ from stock_analysis.core.models import ActionBatch, CorporateAction, RejectedEnt
 
 @dataclass(frozen=True)
 class MergedActions:
+    """Kết quả hợp nhất hai nguồn sự kiện doanh nghiệp: các sự kiện và cảnh báo."""
+
     actions: tuple[CorporateAction, ...]
     warnings: tuple[str, ...]
 

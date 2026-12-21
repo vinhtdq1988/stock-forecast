@@ -11,6 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from stock_analysis.config.schema import parse_config
+from stock_analysis.config.version import config_version, model_spec_version
 from stock_analysis.core.errors import ConfigError
 
 CONTRACT = (
@@ -217,3 +218,43 @@ def test_params_of_unknown_analyzer_are_left_to_the_plugin() -> None:
     data["analyzers"].append({"id": "mine", "enabled": True, "weight": 1.0, "params": {"x": 1}})
 
     assert parse_config(data).analyzers[-1].params == {"x": 1}
+
+
+def test_evaluation_tolerance_defaults_to_half_a_percent() -> None:
+    config = parse_config(contract_defaults())
+
+    assert config.evaluation.revision_tolerance == 0.005
+
+
+def test_evaluation_tolerance_can_be_set() -> None:
+    data = contract_defaults()
+    data["evaluation"] = {"revision_tolerance": 0.01}
+
+    assert parse_config(data).evaluation.revision_tolerance == 0.01
+
+
+@pytest.mark.parametrize("value", [-0.001, -1])
+def test_a_negative_evaluation_tolerance_is_rejected(value: float) -> None:
+    data = contract_defaults()
+    data["evaluation"] = {"revision_tolerance": value}
+
+    assert "evaluation.revision_tolerance" in issue_paths(data)
+
+
+def test_an_unknown_evaluation_key_is_rejected_with_its_path() -> None:
+    data = contract_defaults()
+    data["evaluation"] = {"revision_tolerance": 0.005, "surprise": 1}
+
+    assert "evaluation.surprise" in issue_paths(data)
+
+
+def test_evaluation_does_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["evaluation"] = {"revision_tolerance": 0.02}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)

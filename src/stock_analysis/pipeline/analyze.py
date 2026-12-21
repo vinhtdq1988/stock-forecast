@@ -57,6 +57,8 @@ class AnalysisSetup:
 
 @dataclass
 class SymbolAnalysis:
+    """Kết quả phân tích của một mã: tín hiệu, dự báo, lý do bỏ qua và lỗi."""
+
     symbol: str
     status: RunStatus = "ok"
     skip_reasons: tuple[str, ...] = ()
@@ -69,9 +71,12 @@ class SymbolAnalysis:
 
 @dataclass
 class AnalyzeResult:
+    """Kết quả phân tích của mọi mã trong một ngày."""
+
     run_id: str
     as_of: date
     symbols: list[SymbolAnalysis]
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def status(self) -> StepStatus:
@@ -238,6 +243,22 @@ def _message(item: SymbolAnalysis) -> str | None:
     return None
 
 
+def _traceability_warnings(setup: AnalysisSetup, items: Sequence[SymbolAnalysis]) -> list[str]:
+    """Cảnh báo khi dự báo thật được tạo từ code chưa commit (constitution V, SC-008).
+
+    Dự báo bất biến nên vẫn được lưu; cờ `code_dirty` đã ghi cùng dự báo, còn cảnh báo giúp người
+    chạy biết cần commit trước phiên kế tiếp.
+    """
+    live = sum(forecast.live_eligible for item in items for forecast in item.forecasts)
+    if not setup.code_dirty or live == 0:
+        return []
+    return [
+        f"code chưa commit, dự báo này không truy ngược được về đúng code đã chạy "
+        f"({live} dự báo thật, commit gần nhất {setup.code_commit}). "
+        "Hãy commit trước phiên kế tiếp."
+    ]
+
+
 def run_analyze(
     setup: AnalysisSetup,
     *,
@@ -306,4 +327,6 @@ def run_analyze(
                 message=_message(item),
             )
         )
-    return AnalyzeResult(run_id=run_id, as_of=target, symbols=items)
+    return AnalyzeResult(
+        run_id=run_id, as_of=target, symbols=items, warnings=_traceability_warnings(setup, items)
+    )

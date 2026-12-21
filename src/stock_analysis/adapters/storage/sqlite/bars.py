@@ -90,6 +90,8 @@ def _typed(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 class SqliteBars(SqliteDatabase):
+    """Lưu giá gốc, giá điều chỉnh của nguồn và chỉ số trong SQLite, mỗi mã một transaction."""
+
     def save_instruments(self, instruments: Sequence[Instrument]) -> None:
         rows = [
             [{**item.model_dump(mode="json"), "status": item.status}[name] for name in _INSTRUMENT]

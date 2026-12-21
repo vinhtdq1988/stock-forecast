@@ -55,7 +55,7 @@ def test_rebuilding_gives_the_same_price_tables(
     fixed_clock(datetime(2024, 6, 28, 22))  # noqa: DTZ001 - giờ Việt Nam
     ingest(temp_config, tmp_path / "a", date(2024, 6, 28))
     assert sa(temp_config, "adjust").exit_code == 0
-    fixed_clock(datetime(2026, 12, 18, 22))  # noqa: DTZ001
+    fixed_clock(datetime(2026, 12, 18, 22))  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
     ingest(temp_config, tmp_path / "b", date(2026, 12, 18))
     assert sa(temp_config, "adjust").exit_code == 0
     before = snapshot(workdir)

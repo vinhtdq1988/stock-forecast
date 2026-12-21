@@ -47,6 +47,8 @@ class SessionHealth:
 
 @dataclass
 class HealthReport:
+    """Báo cáo sức khỏe: lần chạy gần nhất, ngày dữ liệu mới nhất, dung lượng, từng phiên."""
+
     last_run: RunRecord | None
     latest_data: date | None
     raw_bytes: int

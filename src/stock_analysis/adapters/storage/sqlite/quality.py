@@ -15,6 +15,8 @@ _INSERT = (
 
 
 class SqliteQuality(SqliteDatabase):
+    """Lưu các vấn đề chất lượng dữ liệu trong SQLite."""
+
     def save_issues(self, issues: Sequence[QualityIssue]) -> None:
         records = [issue.model_dump(mode="json") for issue in issues]
         with transaction(self.connection) as connection:

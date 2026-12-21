@@ -32,6 +32,8 @@ def _write_atomically(path: Path, content: bytes) -> None:
 
 
 class FileRawStore:
+    """Kho file thô: ghi nguyên bản, không ghi đè, kiểm mã băm mỗi lần đọc."""
+
     def __init__(self, root: Path) -> None:
         self.root = root
 

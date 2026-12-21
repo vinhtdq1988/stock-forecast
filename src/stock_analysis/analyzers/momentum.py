@@ -84,10 +84,46 @@ def add_divergence(state: Judgement, divergence: int, params: MomentumParams) ->
     return NO_OPINION
 
 
+_LABELS = {"rsi": "RSI", "k": "Stochastic %K", "cci": "CCI"}
+
+
+def build_reasons(
+    values: dict[str, float], state: Judgement, divergence: int, params: MomentumParams
+) -> list[Reason]:
+    """Lý do của tín hiệu. Trong thị trường đi ngang chỉ nêu chỉ báo đã vượt ngưỡng."""
+    rsi, adx = values["rsi"], values["adx"]
+    reasons = []
+    if state[0]:
+        if adx < params.adx_trend:
+            condition = "quá bán" if state[0] > 0 else "quá mua"
+            code = "MOMENTUM_OVERSOLD" if state[0] > 0 else "MOMENTUM_OVERBOUGHT"
+            votes = _excesses(rsi, values["k"], values["cci"], params)
+            crossed = [
+                name for name, (voted, _) in zip(_LABELS, votes, strict=True) if voted == state[0]
+            ]
+            detail = ", ".join(f"{_LABELS[name]}={values[name]:.0f}" for name in crossed)
+            text = f"Động lượng {condition} ({detail}) trong thị trường đi ngang (ADX={adx:.0f})"
+            shown = {name: values[name] for name in crossed}
+        else:
+            trend = "tăng" if state[0] > 0 else "giảm"
+            code = "MOMENTUM_CONTINUE_UP" if state[0] > 0 else "MOMENTUM_CONTINUE_DOWN"
+            text = f"RSI={rsi:.0f} ủng hộ xu hướng {trend} (ADX={adx:.0f})"
+            shown = {"rsi": rsi}
+        reasons.append(Reason(code=code, text=text, values={**shown, "adx": adx}))
+    if divergence:
+        code = "DIVERGENCE_UP" if divergence > 0 else "DIVERGENCE_DOWN"
+        kind = "dương" if divergence > 0 else "âm"
+        reasons.append(Reason(code=code, text=f"Phân kỳ {kind} RSI", values={"rsi": rsi}))
+    return reasons
+
+
 @register_analyzer("momentum")
 class MomentumAnalyzer:
+    """Phương pháp động lượng: RSI, Stochastic, CCI, phân kỳ (F5.03)."""
+
     id = "momentum"
-    version = "1"
+    # Bản 2: lý do nêu đúng chỉ báo đã vượt ngưỡng thay vì luôn nêu RSI (FR-019).
+    version = "2"
     Params = MomentumParams
 
     def __init__(self, params: MomentumParams) -> None:
@@ -124,31 +160,9 @@ class MomentumAnalyzer:
             window=self.params.divergence_window,
         )
         result = add_divergence(state, divergence, self.params)
-        reasons = self._reasons(values, state, divergence) if result[0] else []
+        reasons = build_reasons(values, state, divergence, self.params) if result[0] else []
         metadata = {**values, "divergence": divergence}
         return [self._signal(ctx, horizon, result, reasons, metadata) for horizon in ctx.horizons]
-
-    def _reasons(self, values: dict[str, float], state: Judgement, divergence: int) -> list[Reason]:
-        rsi, adx = values["rsi"], values["adx"]
-        reasons = []
-        if state[0]:
-            if adx < self.params.adx_trend:
-                condition = "quá bán" if state[0] > 0 else "quá mua"
-                code = "MOMENTUM_OVERSOLD" if state[0] > 0 else "MOMENTUM_OVERBOUGHT"
-                text = (
-                    f"Động lượng {condition} (RSI={rsi:.0f}) trong thị trường đi ngang "
-                    f"(ADX={adx:.0f})"
-                )
-            else:
-                trend = "tăng" if state[0] > 0 else "giảm"
-                code = "MOMENTUM_CONTINUE_UP" if state[0] > 0 else "MOMENTUM_CONTINUE_DOWN"
-                text = f"RSI={rsi:.0f} ủng hộ xu hướng {trend} (ADX={adx:.0f})"
-            reasons.append(Reason(code=code, text=text, values={"rsi": rsi, "adx": adx}))
-        if divergence:
-            code = "DIVERGENCE_UP" if divergence > 0 else "DIVERGENCE_DOWN"
-            kind = "dương" if divergence > 0 else "âm"
-            reasons.append(Reason(code=code, text=f"Phân kỳ {kind} RSI", values={"rsi": rsi}))
-        return reasons
 
     def _signal(
         self,

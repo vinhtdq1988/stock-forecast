@@ -22,6 +22,22 @@ def test_there_are_enough_events_with_at_least_one_share_issue() -> None:
     assert types & {"stock_dividend", "bonus_share", "rights_issue"}
 
 
+def test_at_least_three_events_cite_an_official_announcement() -> None:
+    """SC-003: số liệu phải được đối chiếu công bố chính thức, không chỉ so với phép tính tay."""
+    cited = [case for case in EVENTS if str(case.get("source_ref") or "").strip()]
+    share_issues = [
+        case
+        for case in cited
+        if {event["type"] for event in case["events"]}
+        & {"stock_dividend", "bonus_share", "rights_issue"}
+    ]
+
+    assert len(cited) >= 3, (
+        f"Chỉ {len(cited)}/{len(EVENTS)} sự kiện có source_ref; cần tra công bố chính thức (T348)"
+    )
+    assert share_issues, "Chưa có sự kiện cổ tức cổ phiếu hoặc phát hành thêm nào có source_ref"
+
+
 @pytest.mark.parametrize("case", EVENTS, ids=lambda case: f"{case['symbol']}-{case['ex_date']}")
 def test_adjusted_price_matches_the_hand_calculation(case: dict[str, Any]) -> None:
     previous: date = case["previous_date"]

@@ -1,6 +1,6 @@
 """`sa run auto`: chọn phiên đích và việc cần làm theo lịch, đồng hồ và trạng thái đã lưu (R8)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -199,8 +199,10 @@ class Setup:
 
 
 @pytest.fixture
-def auto(tmp_path: Path) -> Setup:
-    return Setup(tmp_path)
+def auto(tmp_path: Path) -> Iterator[Setup]:
+    found = Setup(tmp_path)
+    yield found
+    found.world.repository.close()
 
 
 def test_before_the_run_time_with_the_session_done_it_exits_at_once(auto: Setup) -> None:
@@ -268,6 +270,28 @@ def test_after_the_next_session_opens_the_miss_is_recorded_once_with_a_reason(
     ]
     assert [(r.status, r.target_session) for r in rows] == [("failed", FRIDAY)]
     assert auto.forecasts() == []
+
+
+def test_a_failing_evaluation_neither_fails_the_session_nor_asks_for_a_rerun(
+    auto: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auto.source.publish(FRIDAY)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("chấm điểm hỏng giả")
+
+    monkeypatch.setattr("stock_analysis.pipeline.daily.run_evaluate", broken)
+
+    first = auto.run(at(FRIDAY, 22))
+    fetches = len(auto.source.fetches)
+    again = auto.run(at(date(2024, 6, 29), 10))
+
+    assert first.daily is not None
+    assert (first.status, first.daily.status) == ("ok", "ok")
+    assert first.daily.evaluation_error is not None
+    assert len(auto.forecasts()) == 10
+    assert (again.action, again.status) == ("exit", "ok")
+    assert len(auto.source.fetches) == fetches
 
 
 def test_a_holiday_makes_no_new_session_and_exits_when_the_last_one_is_done(auto: Setup) -> None:

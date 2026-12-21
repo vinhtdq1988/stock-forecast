@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
+from stock_analysis.adapters.code_version import CodeVersion
 from stock_analysis.adapters.storage.raw_store import FileRawStore
 from stock_analysis.adapters.storage.run_lock import FileRunLock
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
@@ -77,7 +78,7 @@ def source(
         config=config,
         repository=SqliteRepository(workdir / "unused.sqlite"),
         store=store,
-        source=None,  # type: ignore[arg-type]
+        source=None,  # type: ignore[arg-type]  # cố ý không có nguồn giá
         clock=clock,
         calendar=TradingCalendar.from_yaml(ROOT / "config" / "holidays_vn.yaml"),
     )
@@ -102,6 +103,115 @@ def test_daily_gives_ten_live_forecasts_and_the_disclaimer(
     )
     assert all(f["live_eligible"] for f in forecasts)
     assert payload["disclaimer"] == {"vi": VIETNAMESE, "en": ENGLISH}
+
+
+def test_daily_reports_the_evaluation_summary(temp_config: Path, source: ScriptedSource) -> None:
+    source.publish(FRIDAY)
+
+    code, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+    screen = sa(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert code == 0
+    assert payload["evaluation"] == {
+        "scored": 0,
+        "pending": 10,
+        "unevaluable": 0,
+        "suspect": 0,
+        "superseded": 0,
+    }
+    # Lần chạy thứ hai lưu thêm 10 dự báo nên có 20 dự báo đang chờ.
+    assert "Đã chấm 0 dự báo, chờ dữ liệu 20" in screen.stdout
+
+
+def test_auto_reports_the_evaluation_summary(
+    temp_config: Path, source: ScriptedSource, clock: FakeClock
+) -> None:
+    source.publish(FRIDAY)
+    clock.set(at(FRIDAY, 22, 30))
+
+    code, payload = sa_json(temp_config, "run", "auto")
+
+    assert (code, payload["status"]) == (0, "ok")
+    assert payload["evaluation"]["pending"] == 10
+
+
+def test_a_failing_evaluation_is_a_warning_not_a_failure(
+    temp_config: Path, source: ScriptedSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=False)
+    source.publish(FRIDAY)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("chấm điểm hỏng giả")
+
+    monkeypatch.setattr("stock_analysis.pipeline.daily.run_evaluate", broken)
+
+    code, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert (code, payload["status"], payload["errors"]) == (0, "ok", [])
+    assert "evaluation" not in payload
+    [warning] = payload["warnings"]
+    assert "Chấm điểm không chạy được" in warning
+    assert "chấm điểm hỏng giả" in warning
+    assert len([i for i in payload["items"] if "horizon" in i]) == 10
+
+
+def code_is(monkeypatch: pytest.MonkeyPatch, *, dirty: bool) -> None:
+    monkeypatch.setattr(
+        composition,
+        "read_code_version",
+        lambda directory: CodeVersion(commit="abc1234", dirty=dirty),
+    )
+
+
+def test_daily_warns_when_live_forecasts_come_from_uncommitted_code(
+    temp_config: Path, source: ScriptedSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=True)
+    source.publish(FRIDAY)
+
+    code, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert (code, payload["status"]) == (0, "ok")
+    [warning] = payload["warnings"]
+    assert "code chưa commit" in warning
+    assert "không truy ngược được" in warning
+
+
+def test_the_screen_shows_the_warning_of_daily(
+    temp_config: Path, source: ScriptedSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=True)
+    source.publish(FRIDAY)
+
+    screen = sa(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert "Cảnh báo: code chưa commit" in screen.output
+
+
+def test_auto_warns_when_live_forecasts_come_from_uncommitted_code(
+    temp_config: Path, source: ScriptedSource, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=True)
+    source.publish(FRIDAY)
+    clock.set(at(FRIDAY, 22, 30))
+
+    code, payload = sa_json(temp_config, "run", "auto")
+
+    assert (code, payload["status"]) == (0, "ok")
+    [warning] = payload["warnings"]
+    assert "code chưa commit" in warning
+
+
+def test_daily_with_committed_code_has_no_warning(
+    temp_config: Path, source: ScriptedSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=False)
+    source.publish(FRIDAY)
+
+    _, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert "warnings" not in payload
 
 
 def test_daily_without_a_file_fails_and_says_why(temp_config: Path, source: ScriptedSource) -> None:

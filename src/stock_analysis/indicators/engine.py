@@ -15,6 +15,8 @@ from stock_analysis.registry import BoundIndicator, Registry, default_registry
 
 
 class IndicatorEngine:
+    """Gọi chỉ báo theo `id` và tham số, có bộ nhớ đệm theo mã, tham số và mã băm dữ liệu."""
+
     def __init__(
         self,
         overrides: Mapping[str, Mapping[str, Any]] | None = None,

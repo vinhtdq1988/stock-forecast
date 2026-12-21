@@ -93,6 +93,8 @@ def _day(value: date | None) -> str | None:
 
 
 class SqliteForecasts(SqliteDatabase):
+    """Lưu tín hiệu và dự báo trong SQLite; không có thao tác sửa hay xóa."""
+
     def save_forecasts(
         self, run_id: str, signals: Sequence[Signal], forecasts: Sequence[Forecast]
     ) -> None:

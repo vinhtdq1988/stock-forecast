@@ -1,6 +1,7 @@
 """Phân tích một ngày trên pipeline thật: bỏ qua, cô lập lỗi, phiên bản và lưu."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -25,12 +26,18 @@ def template(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def world(template: Path, tmp_path: Path) -> World:
-    return copy_world(template, tmp_path / "world")
+def world(template: Path, tmp_path: Path) -> Iterator[World]:
+    found = copy_world(template, tmp_path / "world")
+    yield found
+    found.repository.close()
 
 
 def analyze(
-    world: World, *, analyzers: Sequence[str] | None = None, **changes: Any
+    world: World,
+    *,
+    analyzers: Sequence[str] | None = None,
+    code_dirty: bool | None = None,
+    **changes: Any,
 ) -> AnalyzeResult:
     arguments: dict[str, Any] = {
         "repository": world.repository,
@@ -41,6 +48,8 @@ def analyze(
     }
     run_context.start_run()  # như một lệnh mới; không dùng lại run_id của test trước
     setup = app_context(world).analysis_setup(analyzers)
+    if code_dirty is not None:  # ép cờ để test không phụ thuộc cây làm việc thật
+        setup = replace(setup, code_dirty=code_dirty)
     return run_analyze(setup, **{**arguments, **changes})
 
 
@@ -83,6 +92,33 @@ def test_the_latest_session_is_the_default_day(world: World) -> None:
     result = analyze(world, as_of=None)
 
     assert result.as_of == date(2026, 12, 18)
+
+
+def test_a_live_forecast_from_uncommitted_code_is_saved_with_a_warning(world: World) -> None:
+    result = analyze(world, as_of=None, code_dirty=True)
+
+    # Dữ liệu mẫu chỉ có giá ngày 18/12/2026 cho một số mã; mã khác bị bỏ qua.
+    saved = world.repository.load_forecasts()
+    assert saved
+    assert all(f.live_eligible and f.code_dirty for f in saved)
+    [warning] = result.warnings
+    assert "code chưa commit" in warning
+    assert "không truy ngược được" in warning
+
+
+def test_clean_code_gives_no_warning(world: World) -> None:
+    result = analyze(world, as_of=None, code_dirty=False)
+
+    assert world.repository.load_forecasts()
+    assert all(f.live_eligible and not f.code_dirty for f in world.repository.load_forecasts())
+    assert result.warnings == []
+
+
+def test_exploratory_forecasts_from_uncommitted_code_give_no_warning(world: World) -> None:
+    result = analyze(world, code_dirty=True)  # ngày 28/06/2024: không phải dự báo thật
+
+    assert not any(f.live_eligible for f in world.repository.load_forecasts())
+    assert result.warnings == []
 
 
 @pytest.mark.parametrize("day", [date(2024, 6, 29), date(2030, 1, 2)])

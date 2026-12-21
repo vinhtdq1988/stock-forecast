@@ -42,7 +42,7 @@ def test_both_measures_decide_the_verdict(
     ],
 )
 def test_the_horizon_verdict_covers_every_baseline(verdicts: list[str], expected: str) -> None:
-    assert overall(verdicts) == expected  # type: ignore[arg-type]
+    assert overall(verdicts) == expected  # type: ignore[arg-type]  # kết luận là chuỗi trong test
 
 
 @pytest.mark.parametrize(
@@ -54,7 +54,7 @@ def test_the_horizon_verdict_covers_every_baseline(verdicts: list[str], expected
     ],
 )
 def test_the_next_step_follows_the_h5_verdict(verdict: str, step: str) -> None:
-    found = next_step({"h5": verdict, "h20": "not_better"}, missing_symbols=[], missing_windows=[])  # type: ignore[dict-item]
+    found = next_step({"h5": verdict, "h20": "not_better"}, missing_symbols=[], missing_windows=[])  # type: ignore[dict-item]  # kết luận là chuỗi trong test
 
     assert found == (step, None)
 

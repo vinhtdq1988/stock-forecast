@@ -227,18 +227,23 @@ def _forecast(data: _Data, versions: str) -> dict[str, Any]:
 
 def build_snapshot(directory: Path) -> Snapshot:
     load_builtin_plugins()
-    data = _Data(create_world(directory))
-    components: Snapshot = {
-        "adjustment": _adjustment(data),
-        "labels": _labels(data),
-        **_indicators(data),
-        **_analyzers(data),
-        **_aggregator(data),
-    }
-    versions = ",".join(
-        [f"{name}@{part['version']}" for name, part in sorted(components.items())] + [FRAME_VERSION]
-    )
-    components["forecast"] = _forecast(data, versions)
+    world = create_world(directory)
+    try:
+        data = _Data(world)
+        components: Snapshot = {
+            "adjustment": _adjustment(data),
+            "labels": _labels(data),
+            **_indicators(data),
+            **_analyzers(data),
+            **_aggregator(data),
+        }
+        versions = ",".join(
+            [f"{name}@{part['version']}" for name, part in sorted(components.items())]
+            + [FRAME_VERSION]
+        )
+        components["forecast"] = _forecast(data, versions)
+    finally:
+        world.repository.close()
     # Cùng dạng với dữ liệu đọc từ file.
     loaded: Snapshot = json.loads(json.dumps(components, allow_nan=False))
     return loaded

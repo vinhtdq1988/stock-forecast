@@ -21,7 +21,7 @@ DEFAULT = WindowSettings(
 
 
 def windows(**changes: object) -> list[EvaluationWindow]:
-    return evaluation_windows(DEFAULT, calendar=CALENDAR, **changes)  # type: ignore[arg-type]
+    return evaluation_windows(DEFAULT, calendar=CALENDAR, **changes)  # type: ignore[arg-type]  # **dict có kiểu rộng
 
 
 def test_the_default_gives_sixteen_reusable_and_four_locked_windows() -> None:

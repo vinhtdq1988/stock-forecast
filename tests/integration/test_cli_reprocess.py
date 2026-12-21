@@ -72,7 +72,7 @@ def test_rebuild_gives_identical_tables(
     (fixtures / "raw.csv").write_text(
         text[:start] + "VCB,20240627,1,1,1,1,1" + text[end:], encoding="utf-8-sig"
     )
-    fixed_clock(datetime(2024, 6, 28, 23))  # noqa: DTZ001
+    fixed_clock(datetime(2024, 6, 28, 23))  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
     assert ingest(temp_config, tmp_path / "b", fixtures=fixtures) == 0
     before = snapshot(workdir)
     assert len(before["daily_bars_history"]) == 1
@@ -125,12 +125,12 @@ def test_price_rejected_before_cutoff_stays_rejected(
     tmp_path: Path,
     fixed_clock: Callable[[datetime], None],
 ) -> None:
-    fixed_clock(datetime(2024, 6, 28, 10))  # noqa: DTZ001
+    fixed_clock(datetime(2024, 6, 28, 10))  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
     ingest(temp_config, tmp_path / "in")
     before = snapshot(workdir)
     assert max(row[1] for row in before["daily_bars"]) == "2024-06-27"
     delete_database(workdir)
-    fixed_clock(datetime(2024, 7, 5, 22))  # noqa: DTZ001
+    fixed_clock(datetime(2024, 7, 5, 22))  # noqa: DTZ001 - giờ Việt Nam, đồng hồ giả
 
     assert sa(temp_config, "reprocess").exit_code == 0
 

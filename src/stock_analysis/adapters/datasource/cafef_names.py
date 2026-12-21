@@ -34,7 +34,7 @@ def parse_zip_name(name: str) -> tuple[Dataset, date]:
         if match is None:
             continue
         try:
-            day = datetime.strptime(match.group(1), "%d%m%Y").date()  # noqa: DTZ007
+            day = datetime.strptime(match.group(1), "%d%m%Y").date()  # noqa: DTZ007 - chỉ lấy ngày
         except ValueError:
             break
         return dataset, day

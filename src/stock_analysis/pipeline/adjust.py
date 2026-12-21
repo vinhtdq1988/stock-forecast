@@ -48,6 +48,8 @@ class SymbolAdjustment:
 
 @dataclass
 class AdjustResult:
+    """Kết quả bước `adjust`: từng mã, cảnh báo và đường dẫn báo cáo."""
+
     run_id: str
     report_path: Path
     symbols: list[SymbolAdjustment]
