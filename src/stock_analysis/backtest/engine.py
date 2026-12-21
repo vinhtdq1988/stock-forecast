@@ -20,28 +20,24 @@ import pandas as pd
 
 from stock_analysis.backtest import baselines
 from stock_analysis.backtest.holdout import SymbolData
+from stock_analysis.backtest.label_series import symbol_label_codes
 from stock_analysis.backtest.training import (
     CLASSES,
     TrainingSchedule,
     class_counts,
     embargo_sessions,
-    label_codes,
     last_training_position,
     require_training,
 )
 from stock_analysis.backtest.windows import EvaluationWindow
 from stock_analysis.config.schema import AppConfig
-from stock_analysis.core.adjustment.series import adjust_series
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import StockAnalysisError
 from stock_analysis.core.forecasting import ForecastModel, forecast_days
-from stock_analysis.core.labels import make_labels
 from stock_analysis.core.models import Forecast
 
 logger = logging.getLogger(__name__)
 
-# Số phiên của ATR dùng cho ngưỡng nhãn (F6.01).
-_ATR_SESSIONS = 14
 _SHARES = ("up", "side", "down")
 # Cột của `forecasts.parquet`, chưa có `run_id`.
 COLUMNS = (
@@ -171,21 +167,17 @@ def _symbol_rows(
     if not days:
         return [], SymbolOutcome(symbol, skip_reason="Không có giá trong các cửa sổ kiểm tra")
 
-    adjusted = adjust_series(history, data.actions, as_of=settings.cutoff)
-    atr = model.indicators.compute(symbol, "atr", adjusted, n=_ATR_SESSIONS)["atr"]
-    sessions = calendar.trading_days(
-        max(settings.history_start, calendar.valid_from),
-        min(settings.cutoff, calendar.valid_through),
+    series = symbol_label_codes(
+        history,
+        data.actions,
+        symbol=symbol,
+        cutoff=settings.cutoff,
+        history_start=settings.history_start,
+        labels=model.labels,
+        indicators=model.indicators,
+        calendar=calendar,
     )
-    adjusted_days = list(adjusted["date"].dt.date)
-    codes = {
-        horizon: label_codes(
-            make_labels(adjusted, horizon, labels=model.labels, calendar=calendar, atr14=atr),
-            adjusted_days,
-            sessions,
-        )
-        for horizon in model.labels.horizons
-    }
+    sessions, codes = series.sessions, series.codes
     schedule = TrainingSchedule(sessions, anchor=settings.anchor, refit_every=settings.refit_every)
 
     rows: list[Row] = []
@@ -229,26 +221,25 @@ def _symbol_rows(
                 horizon=horizon,
             )
             actual = int(codes[horizon][position])
-            climatology = baselines.climatology(counts)
-            random = baselines.random_shares(
+            day = baselines.day_baselines(
                 counts,
+                codes[horizon],
+                position,
+                sessions_ahead,
                 draws=settings.random_draws,
                 seed=settings.seed,
                 key=f"{symbol}|{horizon}|{result.as_of}",
             )
-            usual = CLASSES[baselines.majority(counts)]
             row = _row(forecast, _window_of(result.as_of, settings.windows))
             row |= {
                 "actual": CLASSES[actual] if actual >= 0 else None,
-                "majority": usual,
-                "buy_hold": CLASSES[baselines.buy_hold()],
-                "persistence": CLASSES[
-                    baselines.persistence(codes[horizon], position, sessions_ahead)
-                ],
-                "climatology": usual,
+                "majority": day.majority,
+                "buy_hold": day.buy_hold,
+                "persistence": day.persistence,
+                "climatology": day.climatology_label,
             }
-            for name, values in (("climatology", climatology), ("random", random)):
-                row |= {f"{name}_{part}": float(values[i]) for i, part in enumerate(_SHARES)}
+            for name, values in (("climatology", day.climatology), ("random", day.random)):
+                row |= {f"{name}_{part}": values[i] for i, part in enumerate(_SHARES)}
             rows.append(row)
 
     error = "; ".join(

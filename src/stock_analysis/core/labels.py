@@ -18,6 +18,11 @@ LABELS_VERSION = "labels@1"
 Label = Literal["UP", "SIDEWAYS", "DOWN"]
 
 
+def classify_return(change: float, threshold: float) -> Label:
+    """Nhãn của một lợi suất: vượt `threshold` là `UP`/`DOWN`, đúng bằng ngưỡng là `SIDEWAYS`."""
+    return "UP" if change > threshold else "DOWN" if change < -threshold else "SIDEWAYS"
+
+
 def make_labels(
     bars: pd.DataFrame,
     horizon: str,
@@ -55,7 +60,5 @@ def make_labels(
             threshold = labels.fixed_pct[horizon]
         if math.isnan(threshold):
             continue
-        change = target / close - 1
-        label: Label = "UP" if change > threshold else "DOWN" if change < -threshold else "SIDEWAYS"
-        result[key] = label
+        result[key] = classify_return(target / close - 1, threshold)
     return result
