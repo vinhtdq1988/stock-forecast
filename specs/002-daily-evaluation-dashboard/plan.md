@@ -4,7 +4,7 @@
 
 ## Ghi chú về phạm vi và spec
 
-**Phạm vi plan này: chỉ User Story 1 (US1).** Spec (mục “Giả định – Cổng h5”) và `requirements.md` mục 11 quy định: khi backtest h5 kết luận “chưa đủ dữ liệu”, chỉ làm phần chấm điểm. Các báo cáo hiện tại đều kết luận như vậy. US2–US6 chưa có thiết kế ở đây. Khi cổng mở (h5 “tốt hơn”) hoặc chủ dự án sửa mục 11, lập plan riêng cho từng đợt theo thứ tự US2 → US6.
+**Phạm vi plan này: chỉ User Story 1 (US1).** Khi lập plan này, `requirements.md` mục 11 còn quy định: h5 “chưa đủ dữ liệu” thì chỉ làm chấm điểm. Ngày 2026-12-22 chủ dự án đã sửa mục 11 (v0.9) để làm toàn bộ Phase 2. US2–US6 chưa có thiết kế ở đây; lập plan riêng cho từng đợt theo thứ tự US2 → US6.
 
 **Spec không mâu thuẫn, nhưng có 2 chỗ chưa rõ.** Plan chọn cách xử lý sau; chủ dự án đổi ý thì sửa plan, không cần sửa spec:
 

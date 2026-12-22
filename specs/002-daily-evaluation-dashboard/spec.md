@@ -33,10 +33,10 @@ Phase 2 chỉ bắt đầu khi Phase 1 đạt nghiệm thu (`requirements.md` m�
 | Kết luận h5 | Được làm |
 |---|---|
 | Tốt hơn | Toàn bộ spec này |
-| Chưa đủ dữ liệu | **Chỉ User Story 1**, đồng thời tiếp tục thu thập dự báo thật |
+| Chưa đủ dữ liệu | **Toàn bộ spec này** (từ `requirements.md` v0.9; trước đó chỉ User Story 1) |
 | Không tốt hơn | Không làm gì trong spec này; quay lại sửa phương pháp phân tích |
 
-**Hiện trạng 2026-12-20:** các báo cáo backtest đều kết luận h5 “chưa đủ dữ liệu”, nên hiện chỉ User Story 1 được làm. Các story còn lại vẫn được đặc tả đầy đủ để sẵn sàng khi cổng mở. Muốn làm sớm hơn phải sửa quy tắc ở `requirements.md` mục 11 trước (xem Giả định).
+**Hiện trạng 2026-12-22:** các báo cáo backtest đều kết luận h5 “chưa đủ dữ liệu”. Chủ dự án đã sửa mục 11 (`requirements.md` v0.9, mục 21) nên toàn bộ US1–US6 được làm. US1 đã xong; US2–US6 cần plan riêng theo thứ tự US2 → US6 (xem Giả định).
 
 ### Tính năng gộp trong spec
 
@@ -59,7 +59,7 @@ Mã `FR-0xx` là yêu cầu riêng của spec này; mã trong ngoặc là yêu c
 
 **Là** chủ hệ thống, **tôi muốn** hệ thống tự chấm các dự báo thật vừa đáo hạn, kèm kết quả baseline cho cùng mã và ngày, **để** biết dự báo thật có thắng baseline hay không.
 
-*Vì sao P1:* dữ liệu thật tích lũy chậm, không tạo lại được; và đây là phần duy nhất được làm khi h5 “chưa đủ dữ liệu”.
+*Vì sao P1:* dữ liệu thật tích lũy chậm, không tạo lại được; và đây là phần phải làm trước vì không có nó thì các phần sau không có dữ liệu để đo.
 
 **Yêu cầu**
 
@@ -245,7 +245,7 @@ Chất lượng dự báo không phải điều kiện nghiệm thu. “Không t
 - Các cửa sổ 2025–2026 còn khóa nên chưa được dùng để học (FR-033). Trọng số học dựa trên dữ liệu đến hết 2024, các cửa sổ đã mở và dữ liệu sau 2026. Muốn khác phải sửa constitution.
 - Khung h20 cần 20 phiên mới có kết quả và tái học cũng 20 phiên một lần, nên SC-004 thực tế cần ít nhất 21 phiên. Dự báo thật tích lũy từ Phase 1 có thể rút ngắn.
 - Khi lập plan nên chia đợt theo thứ tự ưu tiên US1 → US6, mỗi đợt dùng được độc lập.
-- **Cổng h5.** Giữ nguyên quy tắc ở `requirements.md` mục 11: plan chỉ triển khai US1; US2–US6 chờ cổng mở. Nếu chủ dự án muốn làm sớm hơn, phải sửa mục 11 trước.
+- **Cổng h5.** Chủ dự án đã sửa `requirements.md` mục 11 ngày 2026-12-22 (v0.9): h5 “chưa đủ dữ liệu” thì làm toàn bộ Phase 2. Plan US1 đã xong; US2–US6 lập plan riêng từng đợt. Nếu h5 chuyển sang “không tốt hơn” thì dừng theo mục 11.
 - **Nguồn dữ liệu thứ hai (US4).** Chọn nguồn bằng một khảo sát ngắn khi bắt đầu US4. Chấp nhận tài khoản miễn phí tại công ty chứng khoán là “miễn phí” (theo `docs/review.md` mục 4, D1); không cài gói mã đóng lên máy chủ nếu có API trực tiếp. Chủ dự án xác nhận lựa chọn cuối trước khi bắt đầu US4.
 - **Đích sao lưu (US2).** Chủ dự án cung cấp đích sao lưu ngoài máy chủ trước khi bắt đầu US2. Chưa có thì US2 không nghiệm thu được phần sao lưu (FR-010, SC-007).
 - **Hai cổng 14 và 21 phiên.** Giữ 14 phiên cho SC-002. SC-004 nghiệm thu riêng, dùng dự báo thật từ Phase 1 để rút ngắn thời gian chờ, và báo cáo nghiệm thu ghi rõ cách tính (`docs/review.md` M7).

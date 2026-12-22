@@ -180,7 +180,7 @@ Lát 1.6 chỉ cần lát 1.4, nên có thể làm trước lát 1.5 để tích
 **Sau khi qua cổng**, phạm vi Phase 2 phụ thuộc kết luận backtest của h5 (`requirements.md` mục 11):
 
 - “Tốt hơn” → làm Phase 2 đầy đủ.
-- “Chưa đủ dữ liệu” → tiếp tục thu thập dự báo thật và chỉ làm trước F7.09.
+- “Chưa đủ dữ liệu” → làm Phase 2 đầy đủ, bắt đầu bằng F7.09 để dự báo thật tích lũy sớm (đổi từ `requirements.md` v0.9, ngày 2026-12-22).
 - “Không tốt hơn” → dừng, sửa phương pháp phân tích rồi đánh giá lại.
 
 ### Phase 2

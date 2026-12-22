@@ -523,3 +523,27 @@ Gate báo các dòng `- [ ] T001…T005…` là mẫu bị cấm. Đó chính l�
 
 1. Hoàn tất spec 002 (US2–US6 cần plan, tasks, code), rồi chạy lại implement của spec 003 từ T001.
 2. Tạm dừng spec 003 và cho gate bỏ qua spec này cho tới khi spec 002 xong.
+
+### Kiểm lại lần ba 2026-12-22
+
+**Kết luận T001: cổng chưa đạt.** Không tick task nào, không sửa code.
+
+- Có thay đổi so với lần trước: `specs/002-daily-evaluation-dashboard/tasks.md` nay đã tick T012, T075, T076, T077 (không còn việc chờ trong phần US1 của spec 002).
+- Điều kiện a–f của `requirements.md` mục 12.1 vẫn chưa đạt vì code của US2–US6 spec 002 chưa có:
+  - Glob `src/stock_analysis/learning/**` và `src/stock_analysis/adapters/web/**`: không có file.
+  - Grep `learned_states`, `monitor_events`, `scorecard` trong `src/`: 0 kết quả.
+  - Migration vẫn dừng ở `0006_outcomes.sql`; số kế tiếp là `0007`.
+- Vì vậy T002 (đối chiếu bảng giao diện) cũng không làm được: các giao diện cần đối chiếu chưa tồn tại.
+
+Quyết định cần chủ dự án vẫn như hai lựa chọn ở trên. Agent không đổi `- [ ]` sang ⏳ để qua gate.
+
+### Kiểm lại lần bốn 2026-12-22 (sau phản hồi gate lần ba)
+
+**Kết luận T001: cổng chưa đạt.** Gate lại báo các dòng `- [ ] T001…T005…`; đó là task chưa làm, không phải lỗi định dạng. Không tick task nào, không sửa code.
+
+- Glob `src/stock_analysis/learning/**`, `src/stock_analysis/adapters/web/**`: không có file.
+- Grep `learned_states`, `monitor_events`, `scorecard` trong `src/`: 0 kết quả.
+- Migration vẫn dừng ở `0006_outcomes.sql`.
+- Spec 002: không có dòng `- [ ]` nào.
+
+Gate này chỉ hết lỗi khi spec 002 xong US2–US6 rồi T001 đạt, hoặc khi chủ dự án quyết định tạm dừng spec 003 và cho gate bỏ qua.

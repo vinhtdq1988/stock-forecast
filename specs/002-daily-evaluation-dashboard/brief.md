@@ -27,10 +27,10 @@ Phase 2 chỉ bắt đầu khi Phase 1 đạt nghiệm thu (`requirements.md` m�
 | Kết luận h5 | Được làm |
 |---|---|
 | Tốt hơn | Toàn bộ spec này |
-| Chưa đủ dữ liệu | **Chỉ User Story 1** (chấm điểm dự báo), đồng thời tiếp tục thu thập dự báo thật |
+| Chưa đủ dữ liệu | **Toàn bộ spec này** (từ `requirements.md` v0.9; trước đó chỉ User Story 1) |
 | Không tốt hơn | Không làm gì trong spec này; quay lại sửa phương pháp phân tích |
 
-**Hiện trạng ngày 2026-12-20:** các báo cáo backtest đã chạy đều kết luận h5 “chưa đủ dữ liệu”, nên hiện chỉ User Story 1 được làm. Muốn làm thêm phần khác phải sửa quy tắc ở `requirements.md` mục 11 trước.
+**Hiện trạng ngày 2026-12-22:** các báo cáo backtest đều kết luận h5 “chưa đủ dữ liệu”. Chủ dự án đã sửa mục 11 để làm toàn bộ spec này.
 
 ### Tính năng gộp trong spec
 

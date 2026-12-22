@@ -4,8 +4,8 @@
 | Mục | Nội dung |
 |---|---|
 | Tên mã dự án | `stock-analysis` |
-| Phiên bản tài liệu | 0.8 (chạy bù vào ngày nghỉ) |
-| Ngày | 2026-12-19 |
+| Phiên bản tài liệu | 0.9 (mở cổng Phase 2 khi h5 chưa đủ dữ liệu) |
+| Ngày | 2026-12-22 |
 | Trạng thái | Draft – đã chốt phạm vi Phase 1 theo [spec 001](../specs/001-trend-forecast-poc/spec.md). |
 | Giai đoạn hiện tại | **PoC** – dùng nguồn dữ liệu **miễn phí**, **5 mã VN30** chọn ngẫu nhiên (xem 12.2) |
 
@@ -20,6 +20,7 @@
 | 0.6 | Áp dụng các quyết định ngày 2026-12-19 trong [spec 001](../specs/001-trend-forecast-poc/spec.md): Phase 1 chỉ dùng file CafeF (FR-101, FR-102, FR-110, FR-111); cách tính “đúng hướng”, bỏ mục tiêu 55% (G-03, FR-703, M11); chạy tự động và dự báo thật từ Phase 1 (FR-901…904, FR-1004); quy tắc quyết định sang Phase 2 (mục 11); nhiều cửa sổ kiểm tra 6 tháng (FR-702, 12.3); bổ sung theo review (FR-303, FR-607, FR-706, FR-1108); nhiều sự kiện trong cùng ngày, tín hiệu không mang thông tin và phiên thiếu ở file giá gốc (FR-302, FR-303, FR-601, FR-602). Chi tiết ở mục 19. |
 | 0.7 | Ba quyết định ngày 2026-12-19 để không việc làm tay nào chặn Phase 1: thiếu thông tin sự kiện doanh nghiệp thì dùng hệ số suy ra từ CafeF (FR-105, FR-303, A-02, 12.1, R-04); mặc định tự tải file CafeF (FR-101, A-01, NFR-11); lịch nghỉ theo Nhà nước (FR-304). Chi tiết ở mục 20. |
 | 0.8 | Sửa mâu thuẫn trong FR-902: ngày nghỉ không tạo phiên mới, nhưng vẫn chạy bù phiên gần nhất chưa xong. Bản trước: `archive/requirements-v0.7.md`. |
+| 0.9 | Mục 11: khi h5 “chưa đủ dữ liệu”, làm Phase 2 đầy đủ thay vì chỉ làm chấm điểm. Quyết định của chủ dự án ngày 2026-12-22, sửa sau khi đã thấy kết quả backtest. Chi tiết ở mục 21. Bản trước: `archive/requirements-v0.8.md`. |
 
 ---
 
@@ -503,9 +504,11 @@ Bước tiếp theo dựa trên kết luận chung của khung **h5**:
 |---|---|---|
 | Tốt hơn | Tốt hơn **mọi** baseline | Làm Phase 2 đầy đủ |
 | Không tốt hơn | Không tốt hơn **ít nhất một** baseline | Dừng, sửa phương pháp phân tích rồi đánh giá lại |
-| Chưa đủ dữ liệu để kết luận | Các trường hợp còn lại | Tiếp tục thu thập dự báo thật, và chỉ làm trước phần chấm điểm dự báo của Phase 2 (FR-712, FR-1101, FR-1102) |
+| Chưa đủ dữ liệu để kết luận | Các trường hợp còn lại | Làm Phase 2 đầy đủ, bắt đầu bằng chấm điểm dự báo (FR-712, FR-1101, FR-1102) để dự báo thật tích lũy sớm nhất. Quy tắc cũ (chỉ làm chấm điểm) đã bị thay từ v0.9, xem mục 21 |
 
-Quy tắc này phải được ghi vào sổ thí nghiệm trước backtest đầu tiên (FR-1110).
+Quy tắc này phải được ghi vào sổ thí nghiệm trước backtest đầu tiên (FR-1110). Việc sửa ở v0.9 làm sau backtest nên phải được ghi vào sổ như một thay đổi quy tắc có lý do, không coi là quy tắc đăng ký trước.
+
+Mở Phase 2 khi h5 “chưa đủ dữ liệu” **không phải** kết luận rằng phương pháp có lợi thế. Kết luận “không có lợi thế” vẫn hợp lệ, và nếu h5 chuyển sang “không tốt hơn” thì áp dụng dòng tương ứng ở bảng trên.
 
 ---
 
@@ -706,3 +709,19 @@ Chủ dự án chốt ngày 2026-12-19. Số liệu và cách làm ở [research
 | 3 | Lịch nghỉ theo Nhà nước, HOSE không có lịch đặc biệt | FR-304 | Năm 2027 có thêm ngày nghỉ mới 27/07. Danh sách đầy đủ ở research.md R13 |
 
 Bản trước lưu tại `archive/requirements-v0.6.md`.
+
+---
+
+## 21. Ghi chú cập nhật (v0.9) – mở cổng Phase 2
+
+Chủ dự án quyết định ngày 2026-12-22.
+
+| Mục | Nội dung |
+|---|---|
+| Thay đổi | Mục 11, dòng “Chưa đủ dữ liệu để kết luận”: từ “chỉ làm chấm điểm” thành “làm Phase 2 đầy đủ” |
+| Lý do | Cổng bắt đầu của spec 003 (Phase 3) cần Phase 2 đạt nghiệm thu (12.1). Với quy tắc cũ, cổng này không bao giờ đạt khi h5 còn “chưa đủ dữ liệu”. Thêm dự báo thật và kiểm định (ablation, ý nghĩa thống kê) cũng là cách để có đủ dữ liệu kết luận |
+| Rủi ro | Quy tắc bị sửa sau khi đã thấy kết quả backtest. Phần chấm điểm vẫn làm trước, nên không mất dữ liệu thật. Mọi thay đổi cấu trúc ở Phase 2 vẫn phải đăng ký thí nghiệm trước (FR-1110, FR-030) |
+| Không đổi | Dòng “Không tốt hơn” (dừng, sửa phương pháp). Chất lượng dự báo vẫn không phải điều kiện nghiệm thu |
+| Việc tiếp theo | Ghi thay đổi này vào sổ thí nghiệm (`sa experiment`). Lập plan US2–US6 của spec 002 |
+
+Bản trước lưu tại `archive/requirements-v0.8.md`.
