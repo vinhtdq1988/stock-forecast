@@ -571,3 +571,31 @@ class HoldoutUsage(Model):
     run_id: str = Field(min_length=1)
     config_version: str = Field(min_length=1)
     opened_at: AwareDatetime
+
+
+AlertKind = Literal[
+    "pipeline_failed", "pipeline_missed", "data_stale", "disk_high", "backup_failed"
+]
+AlertStatus = Literal["open", "resolved"]
+# `auto`: hết điều kiện; `ack`: người dùng xác nhận.
+AlertResolution = Literal["auto", "ack"]
+
+
+class Alert(Model):
+    """Một cảnh báo vận hành (FR-011). Chỉ có một dòng `open` cho mỗi `(kind, subject)`.
+
+    `alert_id` do kho dữ liệu cấp. Khác với dự báo, cảnh báo được phép đổi (số lần thấy, đóng)
+    vì chỉ là thông tin vận hành; sự kiện gốc nằm ở `pipeline_runs`.
+    """
+
+    alert_id: int | None = None
+    kind: AlertKind
+    # Đối tượng của cảnh báo: một phiên, một phiên và bước, `data`, `disk` hoặc `backup`.
+    subject: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    first_seen_at: AwareDatetime
+    last_seen_at: AwareDatetime
+    occurrences: int = Field(default=1, ge=1)
+    status: AlertStatus = "open"
+    resolved_at: AwareDatetime | None = None
+    resolution: AlertResolution | None = None

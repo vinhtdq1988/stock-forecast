@@ -19,6 +19,7 @@ from stock_analysis.cli.app import app
 from stock_analysis.cli.composition import AppContext
 from stock_analysis.config.loader import load_config
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from tests.helpers.clock import VIETNAM, FakeClock
 from tests.helpers.pipeline_world import ROOT, SYMBOLS, World
@@ -154,6 +155,29 @@ def test_a_failing_evaluation_is_a_warning_not_a_failure(
     assert "Chấm điểm không chạy được" in warning
     assert "chấm điểm hỏng giả" in warning
     assert len([i for i in payload["items"] if "horizon" in i]) == 10
+
+
+def test_a_failing_post_step_is_a_warning_naming_the_step_not_a_failure(
+    temp_config: Path, source: ScriptedSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code_is(monkeypatch, dirty=False)
+    source.publish(FRIDAY)
+
+    def broken(context: StepContext) -> StepOutcome:
+        raise RuntimeError("tái học hỏng giả")
+
+    monkeypatch.setattr(AppContext, "post_steps", lambda self: [PostStep("learn", broken)])
+
+    code, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+    screen = sa(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert (code, payload["status"], payload["errors"]) == (0, "ok", [])
+    [warning] = payload["warnings"]
+    assert "learn" in warning
+    assert "tái học hỏng giả" in warning
+    assert len([i for i in payload["items"] if "horizon" in i]) == 10
+    assert screen.exit_code == 0
+    assert "Cảnh báo: Bước phụ learn lỗi" in screen.output
 
 
 def code_is(monkeypatch: pytest.MonkeyPatch, *, dirty: bool) -> None:

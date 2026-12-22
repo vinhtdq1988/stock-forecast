@@ -12,7 +12,13 @@ import pytest
 
 from stock_analysis.config.schema import LoggingConfig
 from stock_analysis.core import run_context
-from stock_analysis.logging_setup import LOG_FILE, setup_logging
+from stock_analysis.logging_setup import (
+    LOG_FILE,
+    clear_secret_values,
+    mask,
+    register_secret_value,
+    setup_logging,
+)
 
 
 def config(directory: Path, **changes: Any) -> LoggingConfig:
@@ -109,6 +115,64 @@ def test_secrets_are_masked_in_file_and_on_screen(
     text = (log_dir / LOG_FILE).read_text(encoding="utf-8") + screen.getvalue()
     assert value not in text
     assert "***" in text
+
+
+@pytest.fixture
+def no_registered_secrets() -> Iterator[None]:
+    """Mỗi test bắt đầu và kết thúc với danh sách giá trị bí mật trống."""
+    clear_secret_values()
+    yield
+    clear_secret_values()
+
+
+def test_stock_pass_is_masked_like_the_other_secret_names(
+    log_dir: Path, screen: io.StringIO
+) -> None:
+    log.info(
+        "đăng nhập với STOCK_PASS=mat-khau-ssh-123 vào máy chủ",
+        extra={"env": {"STOCK_PASS": "x1y2"}},
+    )
+
+    text = (log_dir / LOG_FILE).read_text(encoding="utf-8") + screen.getvalue()
+    assert "mat-khau-ssh-123" not in text
+    assert "x1y2" not in text
+
+
+def test_a_registered_value_is_masked_even_inside_a_sentence_without_a_keyword(
+    log_dir: Path, screen: io.StringIO, no_registered_secrets: None
+) -> None:
+    register_secret_value("Gia-tri-ngau-nhien-9")
+
+    log.error(
+        "không kết nối được tới Gia-tri-ngau-nhien-9 ở cổng 22",
+        extra={"host": "a-Gia-tri-ngau-nhien-9"},
+    )
+
+    text = (log_dir / LOG_FILE).read_text(encoding="utf-8") + screen.getvalue()
+    assert "Gia-tri-ngau-nhien-9" not in text
+    assert "không kết nối được tới *** ở cổng 22" in text
+
+
+def test_a_registered_value_is_masked_in_exception_text(
+    log_dir: Path, no_registered_secrets: None
+) -> None:
+    register_secret_value("Gia-tri-ngau-nhien-9")
+
+    try:
+        raise RuntimeError("lỗi với Gia-tri-ngau-nhien-9")
+    except RuntimeError:
+        log.exception("hỏng")
+
+    assert "Gia-tri-ngau-nhien-9" not in (log_dir / LOG_FILE).read_text(encoding="utf-8")
+
+
+def test_a_very_short_value_is_not_registered_so_ordinary_text_stays_readable(
+    no_registered_secrets: None,
+) -> None:
+    register_secret_value("ab")
+    register_secret_value("")
+
+    assert mask("abc và ab") == "abc và ab"
 
 
 def test_run_ids_are_not_masked(log_dir: Path) -> None:

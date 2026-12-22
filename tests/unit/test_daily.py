@@ -9,6 +9,7 @@ import pytest
 
 from stock_analysis.core import run_context
 from stock_analysis.pipeline.daily import DailyResult, run_daily
+from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from tests.helpers.analysis_world import app_context
 from tests.helpers.pipeline_world import SYMBOLS, World, create_world
 from tests.helpers.scripted_source import ScriptedSource, with_source
@@ -244,6 +245,166 @@ def test_a_failing_evaluation_keeps_the_forecasts_and_the_status(
     assert "chấm điểm hỏng giả" in (row.message or "")
     [total] = created.repository.list_runs(run_id=result.run_id, step="daily")
     assert total.status == "ok"
+
+
+def recording_step(name: str, calls: list[StepContext], *, fail: bool = False) -> PostStep:
+    """Bước phụ giả: ghi lại ngữ cảnh nhận được, và ném lỗi nếu `fail`."""
+
+    def run(context: StepContext) -> StepOutcome:
+        calls.append(context)
+        if fail:
+            raise RuntimeError(f"{name} hỏng giả")
+        return StepOutcome(f"{name} xong")
+
+    return PostStep(name, run)
+
+
+def test_a_failing_post_step_keeps_the_forecasts_the_status_and_the_next_step(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+    calls: list[StepContext] = []
+    post = [recording_step("report", calls), recording_step("learn", calls, fail=True)]
+
+    result = daily(created, post_steps=post)
+
+    assert result.status == "ok"
+    assert len(created.repository.load_forecasts()) == 10
+    [learn] = created.repository.list_runs(run_id=result.run_id, step="learn")
+    assert (learn.status, learn.symbol, learn.target_session) == ("failed", "*", SESSION)
+    assert "learn hỏng giả" in (learn.message or "")
+    [report] = created.repository.list_runs(run_id=result.run_id, step="report")
+    assert (report.status, report.message) == ("ok", "report xong")
+    assert [(step.name, step.status) for step in result.post_steps] == [
+        ("learn", "failed"),
+        ("report", "ok"),
+    ]
+    assert [call.run_id for call in calls] == [result.run_id] * 2
+    [total] = created.repository.list_runs(run_id=result.run_id, step="daily")
+    assert total.status == "ok"
+
+
+def test_the_real_monitor_runs_as_a_post_step_and_writes_its_row(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+
+    result = daily(created, post_steps=app_context(created).post_steps())
+
+    assert result.status == "ok"
+    assert [(step.name, step.status) for step in result.post_steps] == [("monitor", "ok")]
+    [row] = created.repository.list_runs(run_id=result.run_id, step="monitor")
+    assert (row.status, row.symbol, row.target_session) == ("ok", "*", SESSION)
+    # Dòng của `run_daily` và của `run_monitor` chung một khóa nên chỉ có một dòng.
+    assert len(created.repository.list_runs(step="monitor")) == 1
+
+
+def test_a_step_without_a_registered_post_step_leaves_no_row(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+
+    result = daily(created)
+
+    assert result.post_steps == []
+    for step in ("monitor", "learn", "report"):
+        assert created.repository.list_runs(run_id=result.run_id, step=step) == []
+
+
+def test_a_post_step_runs_only_when_it_is_selected(world: tuple[World, ScriptedSource]) -> None:
+    created, source = world
+    source.publish(SESSION)
+    calls: list[StepContext] = []
+
+    daily(created, post_steps=[recording_step("report", calls)], steps=["evaluate", "monitor"])
+
+    assert calls == []
+
+
+def test_a_waiting_source_runs_no_post_step(world: tuple[World, ScriptedSource]) -> None:
+    created, _ = world
+    calls: list[StepContext] = []
+
+    result = daily(created, post_steps=[recording_step("report", calls)])
+
+    assert result.status == "waiting"
+    assert calls == []
+
+
+def test_a_normal_run_lets_post_steps_notify_and_a_backfill_does_not(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+    calls: list[StepContext] = []
+    post = [recording_step("report", calls)]
+
+    daily(created, post_steps=post)
+    daily(created, post_steps=post, backfill=True)
+
+    assert [call.notify for call in calls] == [True, False]
+
+
+def test_a_backfill_is_complete_when_every_horizon_has_a_forecast_in_this_run(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+    # Giờ đã quá giờ mở cửa phiên kế tiếp: dự báo bù không bao giờ là dự báo thật.
+    created.clock.set(created.clock.now().replace(day=1, month=7))
+
+    normal = daily(created)
+    backfilled = daily(created, backfill=True)
+
+    assert not any(f.live_eligible for f in created.repository.load_forecasts())
+    assert normal.status == "failed"
+    assert backfilled.status == "ok"
+    assert backfilled.missing == {}
+
+
+def test_a_backfill_with_a_symbol_missing_the_day_is_partial(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION, missing=[("VNM", SESSION)])
+    created.clock.set(created.clock.now().replace(day=1, month=7))
+
+    result = daily(created, backfill=True)
+
+    assert result.status == "partial"
+    assert list(result.missing) == ["VNM"]
+
+
+def test_a_run_without_the_analyze_step_makes_no_forecast(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+
+    result = daily(created, steps=["ingest", "quality", "adjust"])
+
+    assert result.status == "ok"
+    assert created.repository.load_forecasts() == []
+    assert created.repository.list_runs(run_id=result.run_id, step="analyze") == []
+    assert created.repository.list_runs(run_id=result.run_id, step="evaluate") == []
+
+
+def test_a_run_without_the_ingest_step_never_calls_the_source(
+    world: tuple[World, ScriptedSource],
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+    daily(created)
+    calls = len(source.fetches)
+
+    result = daily(created, steps=["analyze"])
+
+    assert len(source.fetches) == calls
+    assert created.repository.list_runs(run_id=result.run_id, step="ingest") == []
+    assert len(created.repository.load_forecasts()) == 20
 
 
 def test_a_step_that_crashes_still_leaves_the_reason_in_the_total_row(

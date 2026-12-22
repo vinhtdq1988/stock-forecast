@@ -1,6 +1,13 @@
-# Mô hình dữ liệu: chấm điểm hằng ngày (đợt US1)
+# Mô hình dữ liệu: chấm điểm hằng ngày (đợt US1) và cảnh báo (đợt US2)
 
-Migration: `0006_outcomes.sql` (phiên bản schema 6). Ba bảng mới chỉ thêm, không sửa, không xóa; hai view đọc từ chúng. Bảng `forecasts` và `signals` của spec 001 giữ nguyên.
+Hai migration:
+
+| Migration | Phiên bản schema | Nội dung |
+|---|---|---|
+| `0006_outcomes.sql` | 6 | Đợt US1: ba bảng kết quả chấm, chỉ thêm, không sửa, không xóa; hai view đọc từ chúng |
+| `0007_alerts.sql` | 7 | Đợt US2: bảng `alerts` (**được sửa**), xem mục cuối file |
+
+Bảng `forecasts` và `signals` của spec 001 giữ nguyên.
 
 ## Bảng
 
@@ -77,3 +84,59 @@ Khóa có giá trị mặc định trong schema (`EvaluationConfig`), nên `conf
 
 - Ngày dữ liệu mới nhất có thể sớm hơn ngày lịch hiện tại vì ngày lễ (ví dụ 30/04/2020 nghỉ, nên ngày cuối là 29/04/2020).
 - Chấm điểm dùng giá điều chỉnh tại ngày đích (`adjust_series(as_of=target)`), cùng bộ sự kiện cho cả hai mức giá. Cổ tức hay chia tách trong khoảng chờ không làm nhãn thành “giảm”.
+
+---
+
+# Đợt US2: cảnh báo vận hành
+
+## Bảng `alerts`
+
+Khác `forecasts` và `forecast_outcomes`, bảng này **được sửa**: phát hiện lại cùng điều kiện thì cập nhật, hết điều kiện thì đóng. Nó chỉ chứa thông tin vận hành, không dùng để tính thống kê. Sự kiện gốc vẫn nằm ở `pipeline_runs` (chỉ thêm).
+
+| Cột | Ý nghĩa |
+|---|---|
+| `alert_id` | Khóa chính, tự tăng |
+| `kind` | Một trong 5 loại ở bảng quy tắc dưới đây (có `CHECK`) |
+| `subject` | Đối tượng: một phiên (`2026-12-18`), `<phiên>:<bước>`, `data`, `disk` hoặc `backup` |
+| `message` | Nội dung cho người đọc |
+| `first_seen_at`, `last_seen_at` | Lần đầu và lần cuối thấy điều kiện |
+| `occurrences` | Số lần phát hiện (mỗi lần `monitor` thấy lại thì cộng 1) |
+| `status` | `open` hoặc `resolved` |
+| `resolved_at`, `resolution` | Thời điểm đóng; `auto` (hết điều kiện) hoặc `ack` (người dùng xác nhận). Cả hai `NULL` khi còn mở, và chỉ khi còn mở (`CHECK`) |
+
+### Gom trùng bằng ràng buộc dữ liệu
+
+Index duy nhất `alerts_one_open` trên `(kind, subject)` **chỉ cho dòng `status = 'open'`**. Phát hiện lại cùng điều kiện là `INSERT ... ON CONFLICT DO UPDATE`: cập nhật `last_seen_at`, `message` và `occurrences`, không sinh dòng mới. Sau khi đóng, cùng `(kind, subject)` xuất hiện lại thì sinh dòng mới, vì dòng cũ không còn nằm trong index.
+
+## Quy tắc cảnh báo của bước `monitor`
+
+`monitor` chạy mỗi chu kỳ của `sa run loop`, mỗi lần `run_daily` cho phiên gần nhất, và khi gọi `sa alerts check`.
+
+| `kind` | Điều kiện | `subject` | Đóng khi |
+|---|---|---|---|
+| `pipeline_missed` | `build_health` báo phiên `missed` (quá hạn mà không có lần chạy nào) | `<phiên>` | **Chỉ** bằng `sa alerts ack`, vì phiên lỡ không tự lành |
+| `pipeline_failed` | Phiên chưa đủ dự báo thật nhưng có lần chạy; hoặc dòng bước phụ (`evaluate`, `monitor`, `learn`, `report`) của phiên gần nhất ở trạng thái `failed` | `<phiên>` hoặc `<phiên>:<bước>` | Có dòng `ok` mới hơn cho cùng phiên hoặc bước |
+| `data_stale` | Ngày dữ liệu mới nhất cách phiên đích hơn `monitoring.data_stale_sessions` phiên (mặc định 1) | `data` | Hết cách |
+| `disk_high` | Đĩa chứa `data/` đã dùng quá `monitoring.disk_percent_max` (mặc định 80%); đúng 80% chưa báo | `disk` | Xuống dưới ngưỡng |
+| `backup_failed` | Dòng `backup` gần nhất `failed`, hoặc không có dòng `ok` nào trong `backup.max_age_hours` giờ (chỉ khi `backup.enabled`) | `backup` | Có dòng `backup` `ok` mới hơn |
+
+Dòng `pipeline_runs` của bước `monitor` cố ý **không có `target_session`**. Nếu có, lần `monitor` đầu tiên làm phiên đang bị lỡ trông như “đã có lần chạy”, và cảnh báo `pipeline_missed` mất.
+
+## Bước phụ trong `pipeline_runs`
+
+Từ đợt này, mỗi bước phụ (`evaluate`, `monitor`, `learn`, `report`) ghi một dòng `pipeline_runs`, `ok` hoặc `failed`. Bước nào chưa có nội dung (`learn`, `report`) thì **không ghi dòng `ok` giả**. Dòng sao lưu có `step = 'backup'`; dòng đầu tiên của `sa run loop` trên Linux có `step = 'schedule_install'` (mốc bắt đầu đếm phiên lỡ của `sa health`, xem `pipeline/install_marker.py`).
+
+## Cấu hình
+
+Đều có mặc định trong schema, nên file cấu hình cũ vẫn hợp lệ. `config_version` đổi, `model_spec_version` không đổi.
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `monitoring.disk_percent_max` | `80` | Ngưỡng đĩa đầy, trong `(0, 100]` |
+| `monitoring.data_stale_sessions` | `1` | Số phiên dữ liệu được phép cũ |
+| `backup.enabled` | `false` | Bật sao lưu tự động trong `sa run loop` |
+| `backup.every_hours` | `24` | Khoảng cách giữa hai lần sao lưu tự động |
+| `backup.max_age_hours` | `36` | Quá ngần này giờ chưa có bản `ok` thì cảnh báo; không nhỏ hơn `every_hours` |
+| `backup.keep_daily`, `keep_weekly`, `keep_monthly` | `7`, `4`, `6` | Chính sách giữ bản (mỗi giá trị ≥ 1) |
+
+Địa chỉ kho và mật khẩu kho **không** nằm trong cấu hình (schema từ chối khóa như vậy); chúng chỉ nằm ở biến môi trường `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`.

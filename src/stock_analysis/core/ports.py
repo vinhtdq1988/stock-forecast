@@ -1,6 +1,6 @@
 """Giao diện mà lõi cần ở bên ngoài. Adapter cài đặt chúng; lõi không biết adapter nào."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -15,6 +15,8 @@ from stock_analysis.core.context import AnalysisContext
 from stock_analysis.core.models import (
     ActionBatch,
     AdjustmentMismatch,
+    Alert,
+    AlertKind,
     BacktestRun,
     BarBatch,
     BaselineOutcome,
@@ -354,6 +356,92 @@ class AnalysisRepository(QualityRunRepository, ForecastRepository, OutcomeReposi
 
 class EvaluationRepository(AnalysisRepository, Protocol):
     """Những gì bước chấm điểm cần: dữ liệu giá, sự kiện, chất lượng, dự báo và kết quả."""
+
+
+class AlertRepository(Protocol):
+    """Cảnh báo vận hành. Mỗi `(kind, subject)` chỉ có một cảnh báo đang mở."""
+
+    def raise_alert(self, kind: AlertKind, subject: str, message: str, *, at: datetime) -> Alert:
+        """Mở cảnh báo mới, hoặc cập nhật cảnh báo đang mở của cùng `(kind, subject)`.
+
+        Cập nhật thì tăng `occurrences`, đặt `last_seen_at = at` và đổi `message`; `first_seen_at`
+        giữ nguyên. Trả về cảnh báo sau khi lưu.
+        """
+        ...
+
+    def resolve_alerts(
+        self, kind: AlertKind, subjects: Collection[str] | None, *, at: datetime
+    ) -> list[Alert]:
+        """Đóng (`resolution = 'auto'`) các cảnh báo đang mở của `kind` có `subject` trong
+        `subjects`; `None` là mọi `subject`. Trả về các cảnh báo vừa đóng."""
+        ...
+
+    def acknowledge(self, alert_id: int, *, at: datetime) -> Alert:
+        """Đóng một cảnh báo theo yêu cầu người dùng (`resolution = 'ack'`).
+
+        Mã lạ hoặc cảnh báo đã đóng thì báo `ConfigError`.
+        """
+        ...
+
+    def list_alerts(self, *, include_resolved: bool = False) -> list[Alert]:
+        """Mặc định chỉ các cảnh báo đang mở; theo thứ tự thấy lần đầu."""
+        ...
+
+
+class DailyRepository(EvaluationRepository, AlertRepository, Protocol):
+    """Những gì `run_daily` và bước `monitor` cần: chấm điểm cộng cảnh báo."""
+
+
+@dataclass(frozen=True)
+class SnapshotInfo:
+    """Một bản sao lưu trong kho: mã và thời điểm tạo."""
+
+    snapshot_id: str
+    created_at: datetime
+
+
+class BackupStore(Protocol):
+    """Kho sao lưu ngoài máy chủ, có mã hóa và chính sách giữ bản (restic hoặc kho giả)."""
+
+    def backup(self, directory: Path) -> SnapshotInfo:
+        """Đẩy toàn bộ nội dung `directory` lên kho thành một snapshot."""
+        ...
+
+    def list(self) -> Sequence[SnapshotInfo]:
+        """Các snapshot, cũ nhất trước."""
+        ...
+
+    def restore(self, snapshot_id: str | None, to: Path) -> None:
+        """Lấy nội dung của snapshot (mặc định: mới nhất) về thẳng `to`, đúng như thư mục đã
+        đẩy lên. Snapshot lạ hoặc kho rỗng thì báo `BackupError`."""
+        ...
+
+    def forget(self, *, keep_daily: int, keep_weekly: int, keep_monthly: int) -> None:
+        """Xóa snapshot cũ theo chính sách giữ."""
+        ...
+
+    def check(self) -> None:
+        """Kiểm tra kho còn nguyên vẹn và giải mã được; hỏng thì báo `BackupError`."""
+        ...
+
+
+class BackupRepository(RunRepository, AlertRepository, Protocol):
+    """Những gì `run_backup` cần: nhật ký chạy, cảnh báo và bản chụp cơ sở dữ liệu."""
+
+    def snapshot(self, to: Path) -> None:
+        """Ghi bản chụp nhất quán của cơ sở dữ liệu vào file `to`, dù đang có kết nối khác ghi.
+
+        Không được chép thẳng file đang mở: file SQLite sống có thể đang ghi dở.
+        """
+        ...
+
+
+class DiskProbe(Protocol):
+    """Đo đĩa chứa thư mục dữ liệu."""
+
+    def used_percent(self) -> float:
+        """Phần trăm đã dùng, từ 0 đến 100."""
+        ...
 
 
 class ExperimentRepository(Protocol):

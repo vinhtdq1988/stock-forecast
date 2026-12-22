@@ -80,7 +80,7 @@ extra_checks = true
 
 # Các thư viện này không kèm kiểu dữ liệu.
 [[tool.mypy.overrides]]
-module = ["pandas.*", "psutil.*", "pyarrow.*", "talib.*", "yaml.*"]
+module = ["pandas.*", "paramiko.*", "psutil.*", "pyarrow.*", "talib.*", "yaml.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

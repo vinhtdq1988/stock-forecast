@@ -246,7 +246,10 @@ Chất lượng dự báo không phải điều kiện nghiệm thu. “Không t
 - Khung h20 cần 20 phiên mới có kết quả và tái học cũng 20 phiên một lần, nên SC-004 thực tế cần ít nhất 21 phiên. Dự báo thật tích lũy từ Phase 1 có thể rút ngắn.
 - Khi lập plan nên chia đợt theo thứ tự ưu tiên US1 → US6, mỗi đợt dùng được độc lập.
 - **Cổng h5.** Chủ dự án đã sửa `requirements.md` mục 11 ngày 2026-12-22 (v0.9): h5 “chưa đủ dữ liệu” thì làm toàn bộ Phase 2. Plan US1 đã xong; US2–US6 lập plan riêng từng đợt. Nếu h5 chuyển sang “không tốt hơn” thì dừng theo mục 11.
-- **Nguồn dữ liệu thứ hai (US4).** Chọn nguồn bằng một khảo sát ngắn khi bắt đầu US4. Chấp nhận tài khoản miễn phí tại công ty chứng khoán là “miễn phí” (theo `docs/review.md` mục 4, D1); không cài gói mã đóng lên máy chủ nếu có API trực tiếp. Chủ dự án xác nhận lựa chọn cuối trước khi bắt đầu US4.
-- **Đích sao lưu (US2).** Chủ dự án cung cấp đích sao lưu ngoài máy chủ trước khi bắt đầu US2. Chưa có thì US2 không nghiệm thu được phần sao lưu (FR-010, SC-007).
+- **Nguồn dữ liệu thứ hai (US4).** Chọn nguồn bằng một khảo sát ngắn khi bắt đầu US4; ưu tiên nguồn có API trực tiếp, miễn phí. Chấp nhận tài khoản miễn phí tại công ty chứng khoán là “miễn phí” (theo `docs/review.md` mục 4, D1); không cài gói mã đóng lên máy chủ nếu có API trực tiếp. Chủ dự án xác nhận lựa chọn cuối trước khi bắt đầu US4.
+- **Đích sao lưu (US2).** Chủ dự án cung cấp đích sao lưu ngoài máy chủ trước khi bắt đầu US2. Chưa có thì US2 vẫn làm nhưng phần sao lưu không nghiệm thu được (FR-010, SC-007).
+- **Giá trị số của rào chắn tái học (FR-034).** Số mẫu hiệu dụng tối thiểu, giới hạn mức thay đổi, mức co về trọng số đều và mức “không kém hơn” chưa có số. Plan US6 đặt giá trị mặc định cấu hình được, hiệu chỉnh trên dữ liệu phát triển (không dùng cửa sổ khóa) và ghi vào thí nghiệm đăng ký trước.
+- **Mức ý nghĩa thống kê (FR-028).** Plan US5 chọn một mức đã hiệu chỉnh theo số biến thể đã thử và ghi vào thí nghiệm đăng ký trước khi chạy; không đổi sau khi thấy kết quả.
+- **Hệ điều hành máy chủ (US2).** Plan US2 chọn một bản Linux phổ biến có hỗ trợ dài hạn. Bước kiểm tra cấu hình (FR-008) dừng và báo rõ nếu máy không khớp.
 - **Hai cổng 14 và 21 phiên.** Giữ 14 phiên cho SC-002. SC-004 nghiệm thu riêng, dùng dự báo thật từ Phase 1 để rút ngắn thời gian chờ, và báo cáo nghiệm thu ghi rõ cách tính (`docs/review.md` M7).
 - **Đợt phát hành đầu tiên.** US1 được phát hành độc lập (chỉ chấm điểm, chưa có dashboard). Cho đến khi US3 sẵn sàng, kết quả chấm điểm xem được qua báo cáo hằng ngày hiện có.

@@ -19,6 +19,7 @@ from pydantic import (
     Field,
     PlainSerializer,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -423,6 +424,38 @@ class EvaluationConfig(FrozenModel):
     revision_tolerance: Annotated[float, Field(ge=0)] = 0.005
 
 
+class MonitoringConfig(FrozenModel):
+    """Ngưỡng của bước `monitor` (FR-011). `disk_percent_max` là phần trăm đĩa chứa `data/` đã
+    dùng; `data_stale_sessions` là số phiên dữ liệu được phép cũ hơn phiên đích."""
+
+    disk_percent_max: Annotated[float, Field(gt=0, le=100)] = 80
+    data_stale_sessions: NonNegativeInt = 1
+
+
+class BackupConfig(FrozenModel):
+    """Sao lưu ra ngoài máy chủ (FR-010). Địa chỉ kho và mật khẩu kho **không** nằm ở đây, chỉ
+    nằm trong biến môi trường `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` của máy chủ.
+
+    `every_hours`: khoảng cách giữa hai lần sao lưu; `max_age_hours`: quá tuổi này mà chưa có bản
+    mới thì `monitor` báo `backup_failed`. `keep_*`: số bản giữ theo ngày, tuần, tháng.
+    """
+
+    enabled: bool = False
+    every_hours: PositiveInt = 24
+    max_age_hours: PositiveInt = 36
+    keep_daily: PositiveInt = 7
+    keep_weekly: PositiveInt = 4
+    keep_monthly: PositiveInt = 6
+
+    @field_validator("max_age_hours")
+    @classmethod
+    def _not_shorter_than_the_interval(cls, value: int, info: ValidationInfo) -> int:
+        every = info.data.get("every_hours")
+        if every is not None and value < every:
+            raise ValueError(f"không được nhỏ hơn every_hours ({every})")
+        return value
+
+
 class ScheduleConfig(FrozenModel):
     """Cấu hình chạy tự động: ngày bắt đầu, giờ chạy, thử lại, đánh thức máy."""
 
@@ -449,6 +482,8 @@ class AppConfig(FrozenModel):
     backtest: BacktestConfig
     # Có mặc định để file cấu hình cũ (và hợp đồng phase 1) vẫn hợp lệ.
     evaluation: EvaluationConfig = EvaluationConfig()
+    monitoring: MonitoringConfig = MonitoringConfig()
+    backup: BackupConfig = BackupConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig
 

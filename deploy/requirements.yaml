@@ -1,0 +1,27 @@
+# Cấu hình máy chủ tối thiểu để cài hệ thống (requirements.md, C-01).
+# `scripts/deploy.py` đọc file này trước khi cài; thiếu mục nào thì dừng và nêu mục đó.
+
+min_cpus: 2
+
+# Máy "2 GB" thường báo ít hơn 2 GiB (phần bị nhân hệ điều hành giữ lại), nên cho phép thiếu
+# tối đa `ram_tolerance_gib`. Với 2 và 0,1: cần ít nhất 1,9 GiB.
+# Đã hạ từ 4 GiB / 20 GiB để chạy trên máy chủ dùng chung (2,4 GiB RAM, ~10 GiB đĩa trống).
+# Máy ít RAM có thể hết bộ nhớ khi dựng image; nếu gặp, thêm swap.
+min_ram_gib: 2
+ram_tolerance_gib: 0.1
+
+# Chỗ trống còn lại trên ổ chứa /opt (image Docker, dữ liệu, bản sao lưu tạm).
+min_free_disk_gib: 8
+
+supported_os:
+  - id: ubuntu
+    version_id: "24.04"
+    name: Ubuntu Server 24.04 LTS
+
+# Các cổng phải còn trống. Hiện để trống vì hệ thống chưa mở cổng nào ra ngoài
+# (docker-compose.yml không có `ports`), và máy chủ đang dùng chung cổng 80 với phần mềm khác.
+# Khi làm dashboard, thêm lại cổng mà nó dùng.
+ports_free: []
+
+# Chỉ cảnh báo, không chặn: container tự đặt TZ riêng.
+timezone: Asia/Ho_Chi_Minh

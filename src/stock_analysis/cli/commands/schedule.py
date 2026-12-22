@@ -6,12 +6,11 @@ from pathlib import Path
 
 import typer
 
-from stock_analysis.cli.composition import AppContext, open_app
+from stock_analysis.cli.composition import open_app
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.core.errors import ConfigError
-from stock_analysis.core.models import ALL_SYMBOLS, RunRecord
 from stock_analysis.core.ports import JobSpec
-from stock_analysis.pipeline.health import INSTALL_STEP
+from stock_analysis.pipeline.install_marker import record_first_install
 
 commands = typer.Typer(help="Lịch chạy tự động (Windows Task Scheduler).", no_args_is_help=True)
 
@@ -24,26 +23,6 @@ def _sa_program() -> Path:
         if found is not None:
             return Path(found).resolve()
     raise ConfigError("Không tìm thấy chương trình `sa`; hãy chạy lệnh này bằng `uv run sa`")
-
-
-def _record_first_install(context: AppContext, run_id: str, message: str) -> None:
-    """Lần cài đầu là mốc bắt đầu đếm phiên bị lỡ của `sa health`."""
-    context.repository.migrate()
-    if context.repository.list_runs(step=INSTALL_STEP):
-        return
-    now = context.clock.now()
-    context.repository.save_run(
-        RunRecord(
-            run_id=run_id,
-            step=INSTALL_STEP,
-            symbol=ALL_SYMBOLS,
-            trigger="manual",
-            status="ok",
-            started_at=now,
-            finished_at=now,
-            message=message,
-        )
-    )
 
 
 @commands.command()
@@ -63,7 +42,10 @@ def install(config: ConfigOption = None, as_json: JsonOption = False) -> None:
             )
             context.job_scheduler().install(spec)
             message = f"Đã cài tác vụ chạy mỗi {spec.interval_minutes} phút từ {spec.working_dir}"
-            _record_first_install(context, result.run_id, message)
+            context.repository.migrate()
+            record_first_install(
+                context.repository, context.clock, run_id=result.run_id, message=message
+            )
             result.items.append(
                 {
                     "installed": True,

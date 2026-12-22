@@ -1,0 +1,180 @@
+"""Kiểm tĩnh các file container, không cần Docker: user không phải root, chỉ phụ thuộc chạy (không
+`paramiko`), không để lọt dữ liệu và bí mật vào image, compose có giới hạn và tự khởi động lại."""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from tests.helpers.pipeline_world import ROOT
+
+GIB = 1024**3
+SECRET_VALUE = re.compile(r"(password|passwd|pass|secret|token)\s*[:=]\s*\S+", re.IGNORECASE)
+
+
+def instructions(text: str) -> list[tuple[str, str]]:
+    """Các lệnh của Dockerfile (đã nối dòng `\\`), bỏ dòng chú thích: `(TÊN, phần còn lại)`."""
+    joined = re.sub(r"\\\s*\n", " ", text)
+    found = []
+    for line in joined.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            name, _, rest = line.partition(" ")
+            found.append((name.upper(), rest.strip()))
+    return found
+
+
+@pytest.fixture(scope="module")
+def dockerfile() -> list[tuple[str, str]]:
+    return instructions((ROOT / "Dockerfile").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def compose() -> dict[str, Any]:
+    loaded = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def memory_bytes(text: str) -> int:
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kmg]?)b?", str(text).strip().lower())
+    assert match, f"không đọc được giới hạn bộ nhớ {text!r}"
+    unit = {"": 1, "k": 1024, "m": 1024**2, "g": GIB}[match.group(2)]
+    return int(float(match.group(1)) * unit)
+
+
+# --- Dockerfile --------------------------------------------------------------------------------
+
+
+def test_the_image_starts_from_python_313_slim(dockerfile: list[tuple[str, str]]) -> None:
+    bases = [rest for name, rest in dockerfile if name == "FROM"]
+
+    assert bases
+    assert all(
+        base.split()[0].startswith(("python:3.13-slim", "ghcr.io/astral-sh/uv")) for base in bases
+    )
+    assert any(base.startswith("python:3.13-slim") for base in bases)
+
+
+def test_the_process_does_not_run_as_root(dockerfile: list[tuple[str, str]]) -> None:
+    users = [rest for name, rest in dockerfile if name == "USER"]
+
+    assert users
+    assert users[-1].split(":")[0] not in {"root", "0"}
+
+
+def test_dependencies_are_installed_from_the_lock_without_the_deploy_group(
+    dockerfile: list[tuple[str, str]],
+) -> None:
+    commands = [rest for name, rest in dockerfile if name == "RUN"]
+
+    syncs = [command for command in commands if "uv sync" in command]
+    assert syncs
+    assert all("--locked" in sync and "--no-default-groups" in sync for sync in syncs)
+
+
+def test_the_image_has_no_paramiko_and_no_deploy_tool(dockerfile: list[tuple[str, str]]) -> None:
+    text = "\n".join(f"{name} {rest}" for name, rest in dockerfile).lower()
+
+    assert "paramiko" not in text
+    assert "deploy.py" not in text
+
+
+def test_the_image_installs_restic(dockerfile: list[tuple[str, str]]) -> None:
+    text = " ".join(rest for name, rest in dockerfile if name == "RUN")
+
+    assert re.search(r"\brestic\b", text)
+
+
+def test_the_container_checks_the_age_of_the_heartbeat(dockerfile: list[tuple[str, str]]) -> None:
+    checks = [rest for name, rest in dockerfile if name == "HEALTHCHECK"]
+
+    assert len(checks) == 1
+    assert "loop.heartbeat" in checks[0]
+
+
+def test_the_timezone_is_vietnam(dockerfile: list[tuple[str, str]]) -> None:
+    environment = " ".join(rest for name, rest in dockerfile if name == "ENV")
+
+    assert re.search(r"\bTZ[= ]\"?Asia/Ho_Chi_Minh", environment)
+
+
+def test_the_default_command_is_the_loop(dockerfile: list[tuple[str, str]]) -> None:
+    starts = [rest for name, rest in dockerfile if name in {"CMD", "ENTRYPOINT"}]
+
+    assert starts
+    assert "loop" in starts[-1]
+
+
+def test_the_dockerfile_holds_no_secret_value(dockerfile: list[tuple[str, str]]) -> None:
+    text = "\n".join(f"{name} {rest}" for name, rest in dockerfile)
+
+    assert not SECRET_VALUE.search(text)
+
+
+# --- .dockerignore -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("entry", ["data", ".env", ".venv", ".git", "secrets"])
+def test_dockerignore_keeps_data_and_secrets_out_of_the_image(entry: str) -> None:
+    lines = {
+        line.strip().strip("/").removesuffix("/**")
+        for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+
+    assert entry in lines
+
+
+# --- docker-compose.yml ------------------------------------------------------------------------
+
+
+def app_service(compose: dict[str, Any]) -> dict[str, Any]:
+    service = compose["services"]["app"]
+    assert isinstance(service, dict)
+    return service
+
+
+def test_compose_restarts_the_app_unless_stopped(compose: dict[str, Any]) -> None:
+    assert app_service(compose)["restart"] == "unless-stopped"
+
+
+def test_compose_runs_the_loop(compose: dict[str, Any]) -> None:
+    command = app_service(compose).get("command")
+
+    assert command is not None
+    assert "loop" in (command if isinstance(command, str) else " ".join(command))
+
+
+def test_compose_limits_memory_below_4_gib(compose: dict[str, Any]) -> None:
+    service = app_service(compose)
+    limit = service.get("mem_limit") or service["deploy"]["resources"]["limits"]["memory"]
+
+    assert 0 < memory_bytes(limit) < 4 * GIB
+
+
+def test_compose_reads_secrets_from_the_env_file_only(compose: dict[str, Any]) -> None:
+    service = app_service(compose)
+
+    assert service["env_file"] in (".env", [".env"])
+    assert "environment" not in service or not SECRET_VALUE.search(str(service["environment"]))
+
+
+def test_compose_mounts_data_and_config_from_the_server_directory(compose: dict[str, Any]) -> None:
+    volumes = [str(volume) for volume in app_service(compose)["volumes"]]
+
+    assert any(v.startswith("/opt/stock-analysis/data:") for v in volumes)
+    assert any(v.startswith("/opt/stock-analysis/config:") for v in volumes)
+
+
+def test_compose_holds_no_secret_value() -> None:
+    text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+
+    assert not SECRET_VALUE.search(text)
+
+
+def test_the_files_exist() -> None:
+    for name in ("Dockerfile", ".dockerignore", "docker-compose.yml"):
+        assert Path(ROOT / name).is_file(), name

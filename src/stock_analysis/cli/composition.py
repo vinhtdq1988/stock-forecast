@@ -4,6 +4,7 @@ import functools
 import importlib
 import importlib.util
 import logging
+import os
 import pkgutil
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -14,6 +15,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from stock_analysis import registry
+from stock_analysis.adapters.backup.restic import (
+    BACKUP_VARIABLES,
+    PASSWORD_VARIABLE,
+    REPOSITORY_VARIABLE,
+    ResticBackupStore,
+    subprocess_runner,
+)
 from stock_analysis.adapters.code_version import read_code_version
 from stock_analysis.adapters.datasource.inferred_corporate_actions import (
     InferredCorporateActions,
@@ -25,6 +33,7 @@ from stock_analysis.adapters.storage.raw_store import FileRawStore
 from stock_analysis.adapters.storage.run_lock import FileRunLock
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.adapters.system_clock import SystemClock
+from stock_analysis.adapters.system_probe import SystemDiskProbe
 from stock_analysis.aggregators.frame import FRAME_VERSION
 from stock_analysis.config.loader import load_config
 from stock_analysis.config.schema import AppConfig
@@ -40,12 +49,22 @@ from stock_analysis.core.errors import ConfigError, ConfigIssue
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
 from stock_analysis.core.models import ConfigVersion
-from stock_analysis.core.ports import Clock, JobScheduler, MarketDataSource, RunLock
+from stock_analysis.core.ports import (
+    BackupStore,
+    Clock,
+    DiskProbe,
+    JobScheduler,
+    MarketDataSource,
+    RunLock,
+)
 from stock_analysis.indicators.engine import IndicatorEngine
 from stock_analysis.logging_setup import setup_logging
 from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
+from stock_analysis.pipeline.backup import BackupResult, run_backup
+from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
+from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.plugin_discovery import discover_plugins
 
 # Module trong các gói này tự đăng ký plugin khi được import.
@@ -263,6 +282,65 @@ class AppContext:
 
     def job_scheduler(self) -> JobScheduler:
         return WindowsTaskScheduler(run=run_schtasks)
+
+    def disk_probe(self) -> DiskProbe:
+        """Đo đĩa chứa thư mục dữ liệu (nơi đặt cơ sở dữ liệu)."""
+        return SystemDiskProbe((self.base_dir / self.config.storage.db_path).parent)
+
+    def monitor(self, **changes: Any) -> MonitorResult:
+        """Chạy bước `monitor` ngay với cấu hình và đồng hồ của lệnh."""
+        arguments: dict[str, Any] = {
+            "repository": self.repository,
+            "config": self.config,
+            "calendar": self.calendar,
+            "clock": self.clock,
+            "disk": self.disk_probe(),
+            "current_version": self.model_spec_version,
+            "backup_max_age_hours": self.backup_max_age_hours,
+        }
+        return run_monitor(**{**arguments, **changes})
+
+    @property
+    def backup_max_age_hours(self) -> int | None:
+        """Tuổi tối đa của bản sao lưu gần nhất; `None` khi sao lưu bị tắt."""
+        backup = self.config.backup
+        return backup.max_age_hours if backup.enabled else None
+
+    def backup_store(self) -> BackupStore:
+        """Kho `restic`; địa chỉ kho và mật khẩu chỉ lấy từ môi trường, không từ cấu hình.
+
+        Thiếu biến nào thì báo tên biến đó (không bao giờ in giá trị của biến đã có).
+        """
+        missing = [name for name in BACKUP_VARIABLES if not os.environ.get(name)]
+        if missing:
+            raise ConfigError(
+                f"Thiếu biến môi trường {', '.join(missing)} cho kho sao lưu. "
+                "Đặt biến này ở máy chủ, không ghi vào cấu hình."
+            )
+        return ResticBackupStore(
+            run=subprocess_runner,
+            repository=os.environ[REPOSITORY_VARIABLE],
+            password=os.environ[PASSWORD_VARIABLE],
+        )
+
+    def backup(self, **changes: Any) -> BackupResult:
+        """Sao lưu ngay với cấu hình và đồng hồ của lệnh."""
+        arguments: dict[str, Any] = {
+            "repository": self.repository,
+            "store": self.backup_store(),
+            "config": self.config,
+            "base_dir": self.base_dir,
+            "clock": self.clock,
+        }
+        return run_backup(**{**arguments, **changes})
+
+    def post_steps(self) -> list[PostStep]:
+        """Các bước phụ của pipeline hằng ngày: `monitor`. US3 và US6 thêm `report`, `learn`."""
+
+        def monitor(context: StepContext) -> StepOutcome:
+            return StepOutcome(self.monitor(trigger=context.trigger).summary)
+
+        return [PostStep("monitor", monitor)]
 
     def component_versions(self, config: AppConfig | None = None) -> list[str]:
         """`id@version` của chỉ báo, phương pháp đang bật, cách tổng hợp, hàm nhãn, cách điều

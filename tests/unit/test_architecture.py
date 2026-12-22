@@ -5,7 +5,17 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2] / "src" / "stock_analysis"
 CORE_PACKAGES = ("core", "indicators", "analyzers", "aggregators", "backtest")
-FORBIDDEN = ("stock_analysis.adapters", "stock_analysis.cli", "sqlite3", "httpx")
+FORBIDDEN = (
+    "stock_analysis.adapters",
+    "stock_analysis.cli",
+    "stock_analysis.ops",
+    "sqlite3",
+    "httpx",
+)
+# `ops/` là công cụ của người vận hành: chỉ được dựa vào lỗi chung và bộ che bí mật.
+OPS_MAY_IMPORT = ("stock_analysis.core", "stock_analysis.logging_setup", "stock_analysis.ops")
+OPS_SSH_ADAPTER = "stock_analysis.ops.deploy.paramiko_remote"
+OPS_COMPOSITION_ROOT = "cli.py"
 
 
 def imported_modules(source: str, package: str) -> set[str]:
@@ -39,6 +49,87 @@ def test_core_packages_do_not_import_forbidden_modules() -> None:
 
     assert files, "không tìm thấy mã nguồn của lõi"
     assert found == {}
+
+
+def module_of(path: Path) -> str:
+    return ".".join(path.relative_to(PACKAGE.parent).with_suffix("").parts)
+
+
+def imports_of(path: Path) -> set[str]:
+    package = module_of(path) if path.name == "__init__.py" else module_of(path).rpartition(".")[0]
+    return imported_modules(path.read_text(encoding="utf-8"), package)
+
+
+def is_inside(module: str, name: str) -> bool:
+    return module == name or module.startswith(f"{name}.")
+
+
+def test_nothing_outside_ops_imports_ops() -> None:
+    found = {
+        module_of(path): sorted(m for m in imports_of(path) if is_inside(m, "stock_analysis.ops"))
+        for path in PACKAGE.rglob("*.py")
+        if not is_inside(module_of(path), "stock_analysis.ops")
+    }
+
+    assert {name: modules for name, modules in found.items() if modules} == {}
+
+
+def test_ops_depends_only_on_core_errors_and_the_secret_mask() -> None:
+    files = list((PACKAGE / "ops").rglob("*.py"))
+    found = {}
+    for path in files:
+        bad = sorted(
+            module
+            for module in imports_of(path)
+            if is_inside(module, "stock_analysis")
+            and not any(is_inside(module, allowed) for allowed in OPS_MAY_IMPORT)
+        )
+        if bad:
+            found[module_of(path)] = bad
+
+    assert files, "không tìm thấy mã nguồn của ops"
+    assert found == {}
+
+
+def test_only_the_ssh_adapter_imports_paramiko() -> None:
+    scripts = PACKAGE.parents[1] / "scripts"
+    importers = sorted(
+        [module_of(path) for path in PACKAGE.rglob("*.py")]
+        + [f"scripts.{path.stem}" for path in scripts.rglob("*.py")]
+    )
+    uses = {module_of(path): imports_of(path) for path in PACKAGE.rglob("*.py")} | {
+        f"scripts.{path.stem}": imported_modules(path.read_text(encoding="utf-8"), "scripts")
+        for path in scripts.rglob("*.py")
+    }
+
+    found = [name for name in importers if any(is_inside(m, "paramiko") for m in uses[name])]
+
+    assert found == [OPS_SSH_ADAPTER]
+
+
+def test_paramiko_is_imported_lazily_so_tests_need_no_ssh_library() -> None:
+    tree = ast.parse(
+        (PACKAGE / "ops" / "deploy" / "paramiko_remote.py").read_text(encoding="utf-8")
+    )
+
+    top_level: list[str] = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            top_level += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            top_level.append(node.module)
+
+    assert [name for name in top_level if is_inside(name, "paramiko")] == []
+
+
+def test_only_the_composition_root_of_deploy_knows_the_ssh_adapter() -> None:
+    users = sorted(
+        path.name
+        for path in (PACKAGE / "ops").rglob("*.py")
+        if any(is_inside(module, OPS_SSH_ADAPTER) for module in imports_of(path))
+    )
+
+    assert users == [OPS_COMPOSITION_ROOT]
 
 
 def test_the_check_catches_every_form_of_forbidden_import() -> None:

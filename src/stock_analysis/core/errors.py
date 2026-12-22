@@ -62,3 +62,7 @@ class LookAheadError(StockAnalysisError):
 
 class LockedError(StockAnalysisError):
     """Việc này đang được một tiến trình khác làm."""
+
+
+class BackupError(StockAnalysisError):
+    """Sao lưu, khôi phục hoặc kiểm tra kho sao lưu không làm được."""

@@ -111,4 +111,7 @@ schedule:
   wake_to_run: false
 
 evaluation: {revision_tolerance: 0.005}   # dung sai khi chấm lại sau điều chỉnh giá (chấm điểm hằng ngày)
+monitoring: {disk_percent_max: 80, data_stale_sessions: 1}   # ngưỡng cảnh báo: đĩa đầy (%), dữ liệu cũ (số phiên)
+# Sao lưu ra ngoài máy chủ. Địa chỉ và mật khẩu kho nằm ở biến môi trường, không nằm ở đây.
+backup: {enabled: false, every_hours: 24, max_age_hours: 36, keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}

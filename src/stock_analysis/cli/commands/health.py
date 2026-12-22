@@ -1,10 +1,12 @@
 """`sa health`: lần chạy gần nhất, dữ liệu mới nhất, phiên bị lỡ hoặc thất bại."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated
 
 import typer
 
+from stock_analysis.cli.commands.alerts import alert_line
 from stock_analysis.cli.composition import open_app
 from stock_analysis.cli.output import (
     CommandResult,
@@ -13,6 +15,7 @@ from stock_analysis.cli.output import (
     JsonOption,
     run_command,
 )
+from stock_analysis.core.models import Alert
 from stock_analysis.pipeline.health import HealthReport, SessionHealth, collect_health
 
 _STATUS_TEXT = {
@@ -27,7 +30,7 @@ def _label(item: SessionHealth) -> str:
     return "bị lỡ" if item.missed else _STATUS_TEXT[item.status]
 
 
-def fill_health(result: CommandResult, report: HealthReport) -> None:
+def fill_health(result: CommandResult, report: HealthReport, alerts: Sequence[Alert] = ()) -> None:
     last = report.last_run
     result.items.append(
         {
@@ -44,6 +47,7 @@ def fill_health(result: CommandResult, report: HealthReport) -> None:
             "latest_data": None if report.latest_data is None else report.latest_data.isoformat(),
             "raw_bytes": report.raw_bytes,
             "since": None if report.start is None else report.start.isoformat(),
+            "alerts": [alert.model_dump(mode="json") for alert in alerts],
         }
     )
     result.lines.append(
@@ -53,6 +57,8 @@ def fill_health(result: CommandResult, report: HealthReport) -> None:
     )
     result.lines.append(f"Dữ liệu mới nhất: {report.latest_data or 'chưa có'}")
     result.lines.append(f"Kho thô: {report.raw_bytes / 1_000_000:.1f} MB")
+    result.lines.append(f"Cảnh báo đang mở: {len(alerts)}")
+    result.lines += [f"  {alert_line(alert)}" for alert in alerts]
     if report.start is None:
         result.lines.append("Chưa cài lịch (`sa schedule install`), nên chưa đếm phiên bị lỡ")
 
@@ -99,7 +105,7 @@ def health(
                 current_version=context.model_spec_version,
                 since=None if since is None else since.date(),
             )
-            fill_health(result, report)
+            fill_health(result, report, context.repository.list_alerts())
 
     run_command("health", as_json=as_json, action=action)
 

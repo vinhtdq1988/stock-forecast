@@ -248,6 +248,161 @@ def test_an_unknown_evaluation_key_is_rejected_with_its_path() -> None:
     assert "evaluation.surprise" in issue_paths(data)
 
 
+def test_monitoring_defaults_to_80_percent_disk_and_one_stale_session() -> None:
+    config = parse_config(contract_defaults())
+
+    assert config.monitoring.disk_percent_max == 80
+    assert config.monitoring.data_stale_sessions == 1
+
+
+def test_monitoring_can_be_set() -> None:
+    data = contract_defaults()
+    data["monitoring"] = {"disk_percent_max": 90.5, "data_stale_sessions": 2}
+
+    config = parse_config(data)
+
+    assert (config.monitoring.disk_percent_max, config.monitoring.data_stale_sessions) == (90.5, 2)
+
+
+def test_a_config_without_monitoring_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("monitoring", None)
+
+    assert parse_config(data).monitoring.disk_percent_max == 80
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("disk_percent_max", -1),
+        ("disk_percent_max", 0),
+        ("disk_percent_max", 100.5),
+        ("data_stale_sessions", -1),
+    ],
+)
+def test_monitoring_values_out_of_range_are_rejected_with_their_path(
+    key: str, value: float
+) -> None:
+    data = contract_defaults()
+    data["monitoring"] = {"disk_percent_max": 80, "data_stale_sessions": 1, key: value}
+
+    assert f"monitoring.{key}" in issue_paths(data)
+
+
+def test_disk_percent_max_accepts_exactly_100() -> None:
+    data = contract_defaults()
+    data["monitoring"] = {"disk_percent_max": 100, "data_stale_sessions": 1}
+
+    assert parse_config(data).monitoring.disk_percent_max == 100
+
+
+def test_an_unknown_monitoring_key_is_rejected_with_its_path() -> None:
+    data = contract_defaults()
+    data["monitoring"] = {"disk_percent_max": 80, "data_stale_sessions": 1, "surprise": 1}
+
+    assert "monitoring.surprise" in issue_paths(data)
+
+
+def test_monitoring_does_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["monitoring"] = {"disk_percent_max": 50, "data_stale_sessions": 3}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)
+
+
+def test_backup_defaults_to_off_daily_and_keeps_7_4_6() -> None:
+    config = parse_config(contract_defaults())
+
+    assert config.backup.enabled is False
+    assert (config.backup.every_hours, config.backup.max_age_hours) == (24, 36)
+    assert (config.backup.keep_daily, config.backup.keep_weekly, config.backup.keep_monthly) == (
+        7,
+        4,
+        6,
+    )
+
+
+def test_a_config_without_backup_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("backup", None)
+
+    assert parse_config(data).backup.enabled is False
+
+
+def test_backup_can_be_turned_on_with_other_values() -> None:
+    data = contract_defaults()
+    data["backup"] = {
+        "enabled": True,
+        "every_hours": 12,
+        "max_age_hours": 12,
+        "keep_daily": 3,
+        "keep_weekly": 2,
+        "keep_monthly": 1,
+    }
+
+    config = parse_config(data).backup
+
+    assert (config.enabled, config.every_hours, config.keep_monthly) == (True, 12, 1)
+
+
+@pytest.mark.parametrize("key", ["keep_daily", "keep_weekly", "keep_monthly"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_a_keep_count_below_one_is_rejected_with_its_path(key: str, value: int) -> None:
+    data = contract_defaults()
+    data["backup"] = {key: value}
+
+    assert f"backup.{key}" in issue_paths(data)
+
+
+def test_the_max_age_cannot_be_shorter_than_the_interval() -> None:
+    data = contract_defaults()
+    data["backup"] = {"every_hours": 24, "max_age_hours": 12}
+
+    assert "backup.max_age_hours" in issue_paths(data)
+
+
+def test_a_max_age_equal_to_the_interval_is_accepted() -> None:
+    data = contract_defaults()
+    data["backup"] = {"every_hours": 24, "max_age_hours": 24}
+
+    assert parse_config(data).backup.max_age_hours == 24
+
+
+@pytest.mark.parametrize("key", ["every_hours", "max_age_hours"])
+def test_a_non_positive_hour_count_is_rejected(key: str) -> None:
+    data = contract_defaults()
+    data["backup"] = {key: 0}
+
+    assert f"backup.{key}" in issue_paths(data)
+
+
+@pytest.mark.parametrize(
+    "key", ["repository", "repo", "password", "restic_password", "restic_repository", "secret"]
+)
+def test_the_repository_address_and_password_never_live_in_the_config(key: str) -> None:
+    data = contract_defaults()
+    data["backup"] = {"enabled": True, key: "s3:example/bucket"}
+
+    assert f"backup.{key}" in issue_paths(data)
+
+
+def test_backup_does_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["backup"] = {"enabled": True, "keep_daily": 30}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)
+
+
 def test_evaluation_does_not_change_the_model_spec() -> None:
     components = ("trend@1", "adjustment@1")
     files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}

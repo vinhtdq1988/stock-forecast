@@ -44,12 +44,40 @@ def test_empty_database_gets_every_table(connection: sqlite3.Connection) -> None
 def test_the_schema_has_the_outcome_tables_and_views(connection: sqlite3.Connection) -> None:
     version = migrator.migrate(connection)
 
-    assert version == migrator.latest_version() == 6
+    assert version == migrator.latest_version() == 7
     assert {"forecast_outcomes", "signal_outcomes", "baseline_outcomes"} <= tables(connection)
     views = {
         row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'view'")
     }
     assert {"current_outcomes", "scoring_outcomes"} <= views
+
+
+def test_the_schema_has_the_alerts_table_with_a_conditional_unique_index(
+    connection: sqlite3.Connection,
+) -> None:
+    migrator.migrate(connection)
+
+    assert "alerts" in tables(connection)
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(alerts)")}
+    assert columns == {
+        "alert_id",
+        "kind",
+        "subject",
+        "message",
+        "first_seen_at",
+        "last_seen_at",
+        "occurrences",
+        "status",
+        "resolved_at",
+        "resolution",
+    }
+    [index] = [
+        row
+        for row in connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index'")
+        if row["sql"] and "ON alerts" in row["sql"]
+    ]
+    assert "UNIQUE" in index["sql"]
+    assert "'open'" in index["sql"]
 
 
 def test_running_again_changes_nothing(connection: sqlite3.Connection) -> None:

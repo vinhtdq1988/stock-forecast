@@ -1,0 +1,311 @@
+"""Bước `monitor`: phát hiện năm loại tình huống và giữ đúng một cảnh báo mở cho mỗi tình huống
+(FR-011).
+
+`find_conditions` là hàm thuần. `run_monitor` đọc cơ sở dữ liệu, mở hoặc cập nhật cảnh báo, rồi
+tự đóng cảnh báo đã hết điều kiện, trừ `pipeline_missed`: phiên lỡ không tự lành nên chỉ đóng
+bằng `sa alerts ack`.
+"""
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from stock_analysis.config.schema import AppConfig, MonitoringConfig
+from stock_analysis.core import run_context
+from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.models import ALL_SYMBOLS, Alert, AlertKind, RunRecord, RunStatus, Trigger
+from stock_analysis.core.ports import Clock, DailyRepository, DiskProbe
+from stock_analysis.pipeline.auto_decision import target_session
+from stock_analysis.pipeline.health import HealthReport, collect_health
+
+logger = logging.getLogger(__name__)
+
+STEP = "monitor"
+BACKUP_STEP = "backup"
+# Bước phụ mà lần chạy lỗi của phiên gần nhất được báo.
+WATCHED_STEPS = ("evaluate", "monitor", "learn", "report")
+# Loại cảnh báo tự đóng khi hết điều kiện. `pipeline_missed` không có trong danh sách này.
+AUTO_CLOSE_KINDS: tuple[AlertKind, ...] = (
+    "pipeline_failed",
+    "data_stale",
+    "disk_high",
+    "backup_failed",
+)
+
+
+@dataclass(frozen=True)
+class Condition:
+    """Một tình huống đang đúng: loại, đối tượng (khóa gom trùng) và nội dung cho người đọc."""
+
+    kind: AlertKind
+    subject: str
+    message: str
+
+
+@dataclass
+class MonitorResult:
+    """Kết quả một lần `monitor`: tình huống tìm thấy, cảnh báo đã mở hoặc cập nhật, đã đóng."""
+
+    run_id: str
+    session: date
+    conditions: list[Condition]
+    alerts: list[Alert]
+    resolved: list[Alert]
+
+    @property
+    def summary(self) -> str:
+        return (
+            f"{len(self.conditions)} tình huống; {len(self.alerts)} cảnh báo đang mở; "
+            f"{len(self.resolved)} cảnh báo đã tự đóng"
+        )
+
+
+def _latest(rows: Sequence[RunRecord]) -> RunRecord | None:
+    """Dòng bắt đầu muộn nhất; cùng thời điểm thì lấy dòng đứng sau."""
+    return max(reversed(rows), key=lambda row: row.started_at, default=None)
+
+
+def _missing_text(missing: dict[str, str]) -> str:
+    return "; ".join(f"{symbol}: {reason}" for symbol, reason in missing.items())
+
+
+def _session_conditions(health: HealthReport, runs: Sequence[RunRecord]) -> list[Condition]:
+    found: list[Condition] = []
+    daily_rows: dict[date, list[RunRecord]] = {}
+    for run in runs:
+        if run.step == "daily" and run.target_session is not None:
+            daily_rows.setdefault(run.target_session, []).append(run)
+    for item in health.sessions:
+        if item.status in ("waiting", "complete"):
+            continue
+        day = item.session.isoformat()
+        detail = _missing_text(item.missing)
+        if item.missed:
+            found.append(
+                Condition(
+                    "pipeline_missed",
+                    day,
+                    f"Phiên {day} bị lỡ: quá hạn mà không có lần chạy nào. "
+                    f"Chưa có dự báo: {detail}",
+                )
+            )
+            continue
+        last = _latest(daily_rows.get(item.session, []))
+        if last is not None and last.status == "ok":
+            continue  # đã chạy bù xong
+        found.append(
+            Condition(
+                "pipeline_failed",
+                day,
+                f"Phiên {day} chưa đủ dự báo thật dù đã quá hạn. Chưa có dự báo: {detail}",
+            )
+        )
+    return found
+
+
+def _post_step_conditions(health: HealthReport, runs: Sequence[RunRecord]) -> list[Condition]:
+    if not health.sessions:
+        return []
+    latest = health.sessions[-1].session
+    found: list[Condition] = []
+    for step in WATCHED_STEPS:
+        last = _latest([r for r in runs if r.step == step and r.target_session == latest])
+        if last is not None and last.status == "failed":
+            found.append(
+                Condition(
+                    "pipeline_failed",
+                    f"{latest.isoformat()}:{step}",
+                    f"Bước {step} của phiên {latest} lỗi: {last.message or 'không rõ lý do'}",
+                )
+            )
+    return found
+
+
+def _stale_condition(
+    health: HealthReport, *, target: date, calendar: TradingCalendar, limit: int
+) -> list[Condition]:
+    latest = health.latest_data
+    if latest is None:
+        return [Condition("data_stale", "data", "Chưa có dữ liệu giá nào")]
+    if latest >= target:
+        return []
+    lag = len(calendar.trading_days(latest + timedelta(days=1), target))
+    if lag <= limit:
+        return []
+    return [
+        Condition(
+            "data_stale",
+            "data",
+            f"Dữ liệu mới nhất là ngày {latest}, cũ hơn phiên {target} tới {lag} phiên "
+            f"(ngưỡng {limit})",
+        )
+    ]
+
+
+def _backup_condition(
+    runs: Sequence[RunRecord], *, now: datetime, max_age_hours: int | None
+) -> list[Condition]:
+    if max_age_hours is None:
+        return []
+    backups = [run for run in runs if run.step == BACKUP_STEP]
+    last = _latest(backups)
+    if last is not None and last.status == "failed":
+        return [
+            Condition(
+                "backup_failed",
+                "backup",
+                f"Lần sao lưu gần nhất lỗi: {last.message or 'không rõ lý do'}",
+            )
+        ]
+    cutoff = now - timedelta(hours=max_age_hours)
+    done = [run.started_at for run in backups if run.status == "ok"]
+    if done:
+        stale = max(done) < cutoff
+    else:
+        first = min((run.started_at for run in runs), default=None)
+        stale = first is not None and first <= cutoff
+    if not stale:
+        return []
+    return [
+        Condition("backup_failed", "backup", f"Không có bản sao lưu nào trong {max_age_hours} giờ")
+    ]
+
+
+def find_conditions(
+    *,
+    health: HealthReport,
+    runs: Sequence[RunRecord],
+    now: datetime,
+    target: date,
+    calendar: TradingCalendar,
+    disk_percent: float,
+    monitoring: MonitoringConfig,
+    backup_max_age_hours: int | None,
+) -> list[Condition]:
+    """Mọi tình huống đang đúng lúc `now`.
+
+    `target` là phiên đích hiện tại. `backup_max_age_hours` là `None` khi sao lưu bị tắt.
+    `runs` là mọi dòng `pipeline_runs`, cũ nhất trước.
+    """
+    found = _session_conditions(health, runs)
+    found += _post_step_conditions(health, runs)
+    found += _stale_condition(
+        health, target=target, calendar=calendar, limit=monitoring.data_stale_sessions
+    )
+    if disk_percent > monitoring.disk_percent_max:
+        found.append(
+            Condition(
+                "disk_high",
+                "disk",
+                f"Đĩa chứa dữ liệu đã dùng {disk_percent:.0f}% "
+                f"(ngưỡng {monitoring.disk_percent_max:g}%)",
+            )
+        )
+    found += _backup_condition(runs, now=now, max_age_hours=backup_max_age_hours)
+    return found
+
+
+def run_monitor(
+    *,
+    repository: DailyRepository,
+    config: AppConfig,
+    calendar: TradingCalendar,
+    clock: Clock,
+    disk: DiskProbe,
+    current_version: str,
+    backup_max_age_hours: int | None = None,
+    trigger: Trigger = "manual",
+) -> MonitorResult:
+    """Tìm tình huống, mở hoặc cập nhật cảnh báo, tự đóng cảnh báo đã hết điều kiện.
+
+    Ghi một dòng `pipeline_runs` bước `monitor`. Lỗi thì ghi dòng `failed` rồi ném tiếp, để nơi
+    gọi quyết định (bước phụ của `run_daily` và `run_cycle` đều cô lập lỗi này).
+
+    Dòng này không có `target_session`: nếu có, lần `monitor` đầu tiên sẽ làm phiên đang bị lỡ
+    trông như “đã có lần chạy”, và `build_health` thôi coi phiên đó là lỡ.
+    """
+    run_id = run_context.current().run_id or run_context.start_run()
+    started_at = clock.now()
+    target = target_session(
+        started_at,
+        calendar=calendar,
+        first_run_time=config.schedule.first_run_time,
+        timezone=config.market_rules.timezone,
+    )
+
+    def log(status: RunStatus, text: str) -> None:
+        repository.save_run(
+            RunRecord(
+                run_id=run_id,
+                step=STEP,
+                symbol=ALL_SYMBOLS,
+                trigger=trigger,
+                status=status,
+                started_at=started_at,
+                finished_at=clock.now(),
+                message=text,
+            )
+        )
+
+    try:
+        result = _monitor(
+            repository=repository,
+            config=config,
+            calendar=calendar,
+            clock=clock,
+            disk=disk,
+            current_version=current_version,
+            backup_max_age_hours=backup_max_age_hours,
+            run_id=run_id,
+            target=target,
+        )
+    except Exception as error:
+        log("failed", f"{type(error).__name__}: {error}")
+        raise
+    log("ok", result.summary)
+    return result
+
+
+def _monitor(
+    *,
+    repository: DailyRepository,
+    config: AppConfig,
+    calendar: TradingCalendar,
+    clock: Clock,
+    disk: DiskProbe,
+    current_version: str,
+    backup_max_age_hours: int | None,
+    run_id: str,
+    target: date,
+) -> MonitorResult:
+    health = collect_health(
+        repository=repository,
+        config=config,
+        calendar=calendar,
+        clock=clock,
+        current_version=current_version,
+    )
+    now = clock.now()
+    found = find_conditions(
+        health=health,
+        runs=repository.list_runs(),
+        now=now,
+        target=target,
+        calendar=calendar,
+        disk_percent=disk.used_percent(),
+        monitoring=config.monitoring,
+        backup_max_age_hours=backup_max_age_hours,
+    )
+    alerts = [repository.raise_alert(c.kind, c.subject, c.message, at=now) for c in found]
+    resolved: list[Alert] = []
+    for kind in AUTO_CLOSE_KINDS:
+        still = {c.subject for c in found if c.kind == kind}
+        gone = [
+            a.subject for a in repository.list_alerts() if a.kind == kind and a.subject not in still
+        ]
+        if gone:
+            resolved += repository.resolve_alerts(kind, gone, at=now)
+    for alert in resolved:
+        logger.info("cảnh báo %s tự đóng", alert.kind, extra={"event": "alert_resolved"})
+    return MonitorResult(run_id, target, found, alerts, resolved)

@@ -1,10 +1,14 @@
 """`sa run daily` và `sa run auto`."""
 
+import threading
+from collections import deque
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
+from stock_analysis.adapters.scheduler.loop import HEARTBEAT_FILE, install_stop_handlers, run_loop
 from stock_analysis.cli.commands.analyze import fill_result, run_with_disclaimer
 from stock_analysis.cli.commands.evaluate import evaluation_line, evaluation_summary
 from stock_analysis.cli.composition import open_app
@@ -16,10 +20,13 @@ from stock_analysis.cli.output import (
     SymbolsOption,
     parse_symbols,
 )
+from stock_analysis.core import run_context
 from stock_analysis.core.errors import ConfigError
-from stock_analysis.pipeline.auto import run_auto
+from stock_analysis.pipeline.auto import AutoResult, run_auto
+from stock_analysis.pipeline.cycle import CycleResult, run_cycle
 from stock_analysis.pipeline.daily import DailyResult, run_daily
 from stock_analysis.pipeline.ingest import latest_session
+from stock_analysis.pipeline.install_marker import record_first_install
 
 commands = typer.Typer(
     help="Chạy đủ các bước: nạp, kiểm tra, điều chỉnh, phân tích.", no_args_is_help=True
@@ -42,6 +49,11 @@ def _add_forecasts(
             f"Chấm điểm không chạy được, dự báo mới vẫn đã lưu: {outcome.evaluation_error}. "
             "Chạy `sa evaluate` để chấm lại."
         )
+    for step in outcome.post_steps:
+        if step.status == "failed":
+            result.warnings.append(
+                f"Bước phụ {step.name} lỗi, dự báo đã lưu vẫn còn nguyên: {step.message}"
+            )
 
 
 def fill_daily(
@@ -94,6 +106,7 @@ def daily(
                     reports_dir=context.reports_dir,
                     session=session,
                     symbols=parse_symbols(symbols),
+                    post_steps=context.post_steps(),
                 )
             fill_daily(result, outcome, extras)
             result.lines.append(f"Phiên {session}: {outcome.status}")
@@ -137,6 +150,123 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
                 )
 
     run_with_disclaimer("run_auto", as_json=as_json, action=action, extras=extras)
+
+
+def run_loop_cycle(config: Path | None) -> CycleResult:
+    """Một chu kỳ của vòng lặp. Mở lại ứng dụng nên đọc lại cấu hình mới nhất.
+
+    Mỗi chu kỳ có `run_id` riêng, vì `pipeline_runs` ghi đè dòng cùng `(run_id, step, symbol)`.
+    Chu kỳ đầu ghi dòng `schedule_install` nếu chưa có: trên Linux không có `sa schedule install`,
+    mà thiếu mốc này thì `sa health` không thấy phiên nào bị lỡ (SC-006).
+    """
+    run_id = run_context.start_run()
+    with open_app(config) as context:
+        context.repository.migrate()
+        record_first_install(
+            context.repository,
+            context.clock,
+            run_id=run_id,
+            message="Chu kỳ đầu tiên của `sa run loop`",
+        )
+        setup = context.analysis_setup()
+
+        def auto() -> AutoResult:
+            return run_auto(
+                setup,
+                source=context.data_source(),
+                repository=context.repository,
+                sources=context.action_sources(),
+                calendar=context.calendar,
+                clock=context.clock,
+                lock=context.run_lock(),
+                reports_dir=context.reports_dir,
+            )
+
+        result = run_cycle(
+            auto=auto,
+            monitor=lambda: context.monitor(trigger="auto"),
+            backup=lambda: context.backup(trigger="auto"),
+            repository=context.repository,
+            clock=context.clock,
+            policy=context.config.backup,
+            retry_minutes=context.config.schedule.retry_minutes,
+        )
+    result.run_id = run_id
+    return result
+
+
+def _cycle_item(cycle: CycleResult) -> dict[str, Any]:
+    auto, monitor, backup = cycle.auto, cycle.monitor, cycle.backup
+    return {
+        "kind": "cycle",
+        "run_id": cycle.run_id,
+        "auto": None
+        if auto is None
+        else {
+            "action": auto.action,
+            "session": auto.session.isoformat(),
+            "symbols": list(auto.symbols),
+            "reason": auto.reason,
+            "status": auto.status,
+        },
+        "monitor": None if monitor is None else {"summary": monitor.summary},
+        "backup": None
+        if backup is None
+        else {"snapshot_id": backup.snapshot_id, "files": backup.files},
+        "failures": cycle.failures,
+    }
+
+
+@commands.command()
+def loop(
+    once: Annotated[
+        bool, typer.Option("--once", help="Chạy đúng một chu kỳ rồi thoát, không chờ.")
+    ] = False,
+    config: ConfigOption = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Vòng lặp cho máy chủ: mỗi chu kỳ chạy `auto`, `monitor`, rồi sao lưu nếu đến hạn.
+
+    Dừng gọn bằng SIGTERM (sau chu kỳ đang chạy). Một chu kỳ lỗi chỉ được ghi log.
+    """
+    extras: dict[str, Any] = {}
+
+    def action(result: CommandResult) -> None:
+        with open_app(config) as context:
+            heartbeat = context.base_dir / context.config.storage.artifacts_dir / HEARTBEAT_FILE
+            now = context.clock.now
+        stop = threading.Event()
+        latest: deque[CycleResult] = deque(maxlen=1)
+
+        def one_cycle() -> float:
+            outcome = run_loop_cycle(config)
+            latest.append(outcome)
+            return outcome.retry_minutes * 60.0
+
+        restore = None if once else install_stop_handlers(stop)
+        try:
+            report = run_loop(
+                one_cycle, heartbeat=heartbeat, now=now, sleep=stop.wait, stop=stop, once=once
+            )
+        finally:
+            if restore is not None:
+                restore()
+        result.lines.append(f"Đã chạy {report.cycles} chu kỳ, {report.failures} chu kỳ lỗi")
+        if report.last_error is not None:
+            result.status = "failed"
+            result.errors.append(ErrorItem(report.last_error, step="loop"))
+        for cycle in latest:
+            result.items.append(_cycle_item(cycle))
+            if cycle.auto is not None and cycle.auto.daily is not None:
+                _add_forecasts(result, cycle.auto.daily, extras)
+            for name, message in cycle.failures.items():
+                result.errors.append(ErrorItem(message, step=name))
+            if cycle.failures and result.status == "ok":
+                result.status = "partial"
+            if cycle.auto is not None and result.status == "ok":
+                result.status = cycle.auto.status
+
+    run_with_disclaimer("run_loop", as_json=as_json, action=action, extras=extras)
 
 
 def register(app: typer.Typer) -> None:

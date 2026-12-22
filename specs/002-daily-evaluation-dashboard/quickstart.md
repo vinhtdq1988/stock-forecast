@@ -1,4 +1,6 @@
-# Quickstart: chấm điểm dự báo thật
+# Quickstart: chấm điểm dự báo thật và chạy trên máy chủ
+
+Phần đầu (chấm điểm) là đợt US1. Ba mục “Triển khai lần đầu”, “Chạy bù” và “Khôi phục” ở cuối file là đợt US2; chi tiết từng bước nằm ở [docs/operations.md](../../docs/operations.md).
 
 ## Mỗi ngày
 
@@ -58,3 +60,62 @@ Chỉ kết quả thật sự đổi mới được ghi thành dòng mới trỏ
 | Mã thoát 1 | Xem `errors` trong `--json`; mã khác vẫn được chấm |
 | Nhiều `suspect` cùng một mã | Chạy `sa quality` rồi kiểm tra giá gốc của mã đó |
 | Dự báo cũ nằm mãi ở “Chờ dữ liệu” | Dữ liệu giá chưa tới ngày đích; chạy `sa run daily` để nạp |
+
+---
+
+## Triển khai lần đầu lên máy chủ (US2)
+
+Cần một VPS Ubuntu Server 24.04 (2 vCPU, 4 GB RAM, trống 20 GiB đĩa). Làm ở máy của bạn, sau khi commit:
+
+1. Đặt `STOCK_IP`, `STOCK_USER`, `STOCK_PASS` bằng biến môi trường (không ghi vào file).
+2. Kiểm tra máy chủ mà chưa cài gì:
+   ```
+   uv run python scripts/deploy.py --dry-run
+   ```
+3. Cài (thêm `--install-docker` nếu máy chưa có Docker):
+   ```
+   uv run python scripts/deploy.py --install-docker
+   ```
+4. Gia cố (tùy chọn nhưng nên làm):
+   ```
+   uv run python scripts/deploy.py --harden
+   ```
+5. Kiểm tra hệ thống đã tự chạy: sau lượt đầu (tối đa `schedule.retry_minutes` phút), trên máy chủ
+   ```
+   docker compose exec app sa health
+   docker compose exec app sa alerts list
+   ```
+   Lượt đầu ghi mốc bắt đầu đếm phiên lỡ, nên phiên nào bị bỏ sau đó đều hiện ở `sa health` và thành cảnh báo `pipeline_missed`.
+
+Cài lại bằng đúng lệnh trên: `data/` giữ nguyên, `config/` chỉ được chép thêm file còn thiếu.
+
+## Chạy bù một khoảng ngày (US2)
+
+Dùng khi muốn có dự báo cho các phiên đã lỡ, hoặc chạy lại sau khi sửa dữ liệu:
+
+```
+sa rerun --from 2026-12-01 --to 2026-12-18
+sa rerun --from 2026-12-01 --to 2026-12-18 --steps ingest,analyze --symbols MBB,VCB
+```
+
+| Điều cần biết | Chi tiết |
+|---|---|
+| Dự báo bù không là dự báo thật | Không vào thống kê chính; `sa health` vẫn coi các phiên đó là lỡ |
+| Không gửi thông báo | Cờ `notify` luôn tắt khi chạy bù |
+| Thiếu file CafeF của một ngày | Ngày đó báo lỗi rõ, các ngày khác vẫn chạy, mã thoát 1 (`partial`). Có thể bỏ bước `ingest` bằng `--steps` |
+| `--to` sau phiên gần nhất | Báo lỗi cấu hình (mã thoát 2) |
+
+## Khôi phục từ bản sao lưu (US2)
+
+Cần `RESTIC_REPOSITORY` và `RESTIC_PASSWORD` đúng với kho đã sao lưu. Trên máy chủ mới đã cài xong:
+
+```
+cd /opt/stock-analysis/release
+docker compose stop app
+mkdir -p /opt/stock-analysis/restore && chown 10001:10001 /opt/stock-analysis/restore
+docker compose run --rm -v /opt/stock-analysis/restore:/restore app sa backup restore --to /restore/out
+```
+
+Lệnh đối chiếu từng file với `manifest.json` và từ chối thư mục đích đã có nội dung. Sau đó chép `db/`, `raw/`, `artifacts/` về `data/` như mục “Khôi phục lên máy chủ sạch” ở [docs/operations.md](../../docs/operations.md), khởi động lại `docker compose up -d` và kiểm `sa health`.
+
+Kiểm kho còn đọc được: `sa backup verify`. Xem các bản đang có: `sa backup list`.

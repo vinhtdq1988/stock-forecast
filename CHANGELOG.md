@@ -4,6 +4,18 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Hệ thống tự chạy trên máy chủ (Phase 2, US2)
+
+- **Chạy trên Linux:** `sa run loop` chạy trong container Docker (`Dockerfile`, `docker-compose.yml`, user không phải root). Mỗi chu kỳ: `auto` → `monitor` → sao lưu nếu đến hạn; một phần lỗi không chặn phần sau. Container tự khởi động lại và có `HEALTHCHECK` theo file nhịp tim.
+- **Triển khai một lệnh:** `scripts/deploy.py` kiểm tra cấu hình máy chủ (nêu rõ mục thiếu và số liệu), cài Docker nếu cần (`--install-docker`), cài hệ thống, và gia cố SSH, tường lửa, fail2ban (`--harden`). Cài lại không đụng `data/` và `config/`. Địa chỉ, người dùng và mật khẩu máy chủ chỉ ở biến môi trường, được che ở mọi đầu ra.
+- **Cảnh báo:** bảng `alerts` và bước `monitor` cho năm tình huống (pipeline lỗi, phiên bị lỡ, dữ liệu cũ, đĩa đầy, sao lưu lỗi); mỗi tình huống một cảnh báo, gom trùng bằng ràng buộc dữ liệu. Xem bằng `sa alerts list|check|ack` và `sa health`.
+- **Sao lưu và khôi phục:** `sa backup run|list|restore|verify` qua `restic` (mã hóa, giữ 7 ngày, 4 tuần, 6 tháng). Khôi phục đối chiếu từng file với `manifest.json`. Mặc định tắt (`backup.enabled: false`).
+- **Chạy bù:** `sa rerun --from --to` chạy lại một khoảng ngày; dự báo bù không là dự báo thật và không gửi thông báo.
+- **Bước phụ của pipeline:** `evaluate`, `monitor` (và chỗ cắm cho `learn`, `report`) chạy sau khi dự báo được lưu; lỗi một bước phụ không làm mất dự báo và không đổi trạng thái ngày chạy.
+- **Cấu hình mới:** `monitoring.disk_percent_max` (80), `monitoring.data_stale_sessions` (1) và `backup.*`. Schema cơ sở dữ liệu lên phiên bản 7. `model_spec_version` không đổi.
+- **Giới hạn đã biết:** `sa run auto` (Windows Task Scheduler) chưa chạy bước `monitor`; restic và triển khai chỉ kiểm bằng kho giả và `Remote` giả, nên cần nghiệm thu thủ công trên VPS thật; chưa có đích sao lưu nên FR-010 và SC-007 chưa nghiệm thu.
+- Chi tiết: [docs/operations.md](docs/operations.md), [contracts/operations.md](specs/002-daily-evaluation-dashboard/contracts/operations.md), [data-model.md](specs/002-daily-evaluation-dashboard/data-model.md), [quickstart.md](specs/002-daily-evaluation-dashboard/quickstart.md).
+
 ### Chấm điểm hằng ngày (Phase 2, US1)
 
 - **Chấm dự báo thật:** dự báo đã đủ 5 hoặc 20 phiên được chấm tự động, kèm kết quả từng phương pháp và năm baseline tính cho đúng mã và ngày dự báo (`sa evaluate`).

@@ -1,4 +1,5 @@
-"""Hiệu năng chấm điểm (SC-008): chấm hết dự báo đáo hạn không làm `sa run daily` vượt 5 phút.
+"""Hiệu năng chấm điểm (SC-008): chấm hết dự báo đáo hạn, rồi chạy bước `monitor`, không làm
+`sa run daily` vượt 5 phút.
 
 Dữ liệu giả chỉ có 2 mã, nên đo thời gian cho mỗi dự báo rồi quy ra 5 mã, 2 khung, một năm
 dự báo tích lũy (khoảng 250 phiên) để so với giới hạn.
@@ -11,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from stock_analysis.core import run_context
 from stock_analysis.core.models import ForecastOutcome
+from stock_analysis.pipeline.monitor import run_monitor
 from tests.helpers.backtest_world import BacktestWorld, calendar
 from tests.helpers.evaluation_world import (
     HORIZONS,
@@ -24,6 +27,8 @@ from tests.helpers.evaluation_world import (
 )
 
 LIMIT_SECONDS = 300.0  # SC-008
+# Bước `monitor` chỉ đọc tình trạng và ghi vài dòng cảnh báo, nên phải rất nhẹ so với giới hạn.
+MONITOR_LIMIT_SECONDS = 30.0
 REAL_SYMBOLS, ACCUMULATED_SESSIONS = 5, 250
 # Các phiên thêm vào để có nhiều dự báo đáo hạn cùng lúc; cả h5 và h20 đều đã đáo hạn.
 EXTRA_FIRST, EXTRA_LAST = date(2020, 3, 2), date(2020, 3, 27)
@@ -78,6 +83,42 @@ def test_the_first_run_over_accumulated_forecasts_stays_within_the_limit(
     )
     assert first_run < LIMIT_SECONDS, detail
     assert projected < LIMIT_SECONDS, detail
+
+
+class IdleDisk:
+    """`DiskProbe` giả: đĩa còn trống, nên bước `monitor` không có gì để báo."""
+
+    def used_percent(self) -> float:
+        return 10.0
+
+
+def test_the_monitor_step_added_after_scoring_keeps_the_daily_run_within_the_limit(
+    world: BacktestWorld,
+) -> None:
+    for day in extra_days():
+        analyze_day(world, day)
+
+    started = time.perf_counter()
+    evaluate(world, data_day=LAST_DATA_DAY)
+    scored_in = time.perf_counter() - started
+    run_context.start_run()
+    monitor_started = time.perf_counter()
+    result = run_monitor(
+        repository=world.repository,
+        config=world.config,
+        calendar=calendar(),
+        clock=world.clock,
+        disk=IdleDisk(),
+        current_version="perf",
+    )
+    monitor_seconds = time.perf_counter() - monitor_started
+
+    detail = (
+        f"chấm điểm {scored_in:.1f}s, monitor {monitor_seconds:.2f}s "
+        f"({len(result.conditions)} tình huống)"
+    )
+    assert monitor_seconds < MONITOR_LIMIT_SECONDS, detail
+    assert scored_in + monitor_seconds < LIMIT_SECONDS, detail
 
 
 def test_the_daily_run_after_the_first_one_scores_nothing_twice_and_is_fast(

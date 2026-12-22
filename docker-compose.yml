@@ -1,0 +1,18 @@
+# Một service chạy `sa run loop`. Thư mục gốc trên máy chủ là /opt/stock-analysis:
+#   data/    dữ liệu, giữ nguyên khi cài lại
+#   config/  cấu hình của máy chủ (config/local.yaml đặt backup.enabled: true)
+#   .env     bí mật (mode 600), do scripts/deploy.py ghi
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    image: stock-analysis:latest
+    command: ["sa", "run", "loop"]
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 3g
+    volumes:
+      - /opt/stock-analysis/data:/app/data
+      - /opt/stock-analysis/config:/app/config

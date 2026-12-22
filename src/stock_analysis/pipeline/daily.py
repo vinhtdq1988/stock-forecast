@@ -23,7 +23,7 @@ from stock_analysis.core.ports import (
 from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.adjust import run_adjust
 from stock_analysis.pipeline.analyze import AnalysisSetup, AnalyzeResult, run_analyze
-from stock_analysis.pipeline.auto_decision import pending_symbols
+from stock_analysis.pipeline.auto_decision import SymbolFacts, pending_symbols
 from stock_analysis.pipeline.evaluate import EvaluateResult, run_evaluate
 from stock_analysis.pipeline.ingest import (
     IngestReport,
@@ -34,6 +34,13 @@ from stock_analysis.pipeline.ingest import (
 )
 from stock_analysis.pipeline.quality import run_quality
 from stock_analysis.pipeline.session_state import SessionState, daily_message
+from stock_analysis.pipeline.steps import (
+    STEP_ORDER,
+    PostStep,
+    PostStepResult,
+    StepContext,
+    ordered,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +64,8 @@ class DailyResult:
     # Chấm điểm là bước phụ: lỗi không đổi `status`, chỉ để lại lý do ở `evaluation_error`.
     evaluation: EvaluateResult | None = None
     evaluation_error: str | None = None
+    # Các bước phụ (`monitor`, `learn`, `report`) đã chạy; lỗi ở đây không đổi `status`.
+    post_steps: list[PostStepResult] = field(default_factory=list)
 
 
 def run_daily(
@@ -71,10 +80,17 @@ def run_daily(
     session: date,
     symbols: Sequence[str] | None = None,
     trigger: Trigger = "manual",
+    steps: Sequence[str] = STEP_ORDER,
+    post_steps: Sequence[PostStep] = (),
+    backfill: bool = False,
 ) -> DailyResult:
     """Chạy các bước cho `session`, chỉ với `symbols` (mặc định: mọi mã trong cấu hình).
 
-    Một bước ném lỗi thì dòng tổng vẫn ghi lại lý do, rồi lỗi được ném tiếp.
+    `steps` chọn bước nào được chạy. `post_steps` là các bước phụ chạy sau `evaluate`, mỗi bước
+    cô lập lỗi. `backfill` đánh dấu chạy bù: dự báo bù không bao giờ là dự báo thật, nên `status`
+    tính theo “có dự báo cho mọi khung trong lần chạy này”, và bước phụ không được gửi thông báo.
+
+    Một bước chính ném lỗi thì dòng tổng vẫn ghi lại lý do, rồi lỗi được ném tiếp.
     """
     selected = selected_symbols(setup.config, symbols)
     started_at = clock.now()
@@ -109,18 +125,51 @@ def run_daily(
             selected=selected,
             run_id=run_id,
             trigger=trigger,
+            wanted=frozenset(steps),
+            backfill=backfill,
         )
     except Exception as error:
         total_row("failed", f"{type(error).__name__}: {error}")
         raise
     if result.status == "waiting":
         total_row("waiting", result.message)
-    elif result.missing or result.ingest.source_status == "failed":
+        return result
+    if result.missing or result.ingest.source_status == "failed":
         total_row("failed", result.message)
     else:
         # Mọi mã đã xong, kể cả lúc có phương pháp lỗi.
         total_row("ok", result.message)
+    context = StepContext(session, run_id, trigger, notify=not backfill, symbols=tuple(selected))
+    wanted = [step for step in ordered(post_steps) if step.name in steps]
+    result.post_steps = [_run_post_step(step, context, repository, clock) for step in wanted]
     return result
+
+
+def _run_post_step(
+    step: PostStep, context: StepContext, repository: EvaluationRepository, clock: Clock
+) -> PostStepResult:
+    """Chạy một bước phụ và ghi một dòng `pipeline_runs`. Lỗi chỉ được ghi lại, không ném tiếp."""
+    started_at = clock.now()
+    status: Literal["ok", "failed"] = "ok"
+    try:
+        message = step.run(context).message
+    except Exception as error:  # bước phụ: ghi lại rồi đi tiếp
+        logger.exception("bước phụ %s lỗi", step.name, extra={"event": "daily_post_step_failed"})
+        status, message = "failed", f"{type(error).__name__}: {error}"
+    repository.save_run(
+        RunRecord(
+            run_id=context.run_id,
+            step=step.name,
+            symbol=ALL_SYMBOLS,
+            target_session=context.session,
+            trigger=context.trigger,
+            status=status,
+            started_at=started_at,
+            finished_at=clock.now(),
+            message=message or None,
+        )
+    )
+    return PostStepResult(step.name, status, message)
 
 
 def _run_steps(
@@ -136,19 +185,39 @@ def _run_steps(
     selected: list[str],
     run_id: str,
     trigger: Trigger,
+    wanted: frozenset[str],
+    backfill: bool,
 ) -> DailyResult:
     config = setup.config
     version = setup.version.model_spec_version
     started_at = clock.now()
-    fetched = source.fetch(session)
-    if fetched.status != "ready" or fetched.files is None:
-        report = IngestReport(
-            symbols=[SymbolSummary(s) for s in selected],
-            indices=[SymbolSummary(code) for code in config.universe.indices],
-            session=session,
-            source_status="waiting" if fetched.status == "not_published" else "failed",
-            message=fetched.reason,
+    if "ingest" in wanted:
+        fetched = source.fetch(session)
+        if fetched.status != "ready" or fetched.files is None:
+            report = IngestReport(
+                symbols=[SymbolSummary(s) for s in selected],
+                indices=[SymbolSummary(code) for code in config.universe.indices],
+                session=session,
+                source_status="waiting" if fetched.status == "not_published" else "failed",
+                message=fetched.reason,
+            )
+            record_runs(
+                report,
+                repository=repository,
+                step="ingest",
+                trigger=trigger,
+                started_at=started_at,
+                clock=clock,
+            )
+            status: DailyStatus = "waiting" if fetched.status == "not_published" else "failed"
+            return DailyResult(
+                run_id, session, status, fetched.reason or "Nguồn chưa có file", report
+            )
+
+        report = load_file_sets(
+            [fetched.files], source=source, repository=repository, config=config, symbols=selected
         )
+        report.session = session
         record_runs(
             report,
             repository=repository,
@@ -157,21 +226,13 @@ def _run_steps(
             started_at=started_at,
             clock=clock,
         )
-        status: DailyStatus = "waiting" if fetched.status == "not_published" else "failed"
-        return DailyResult(run_id, session, status, fetched.reason or "Nguồn chưa có file", report)
-
-    report = load_file_sets(
-        [fetched.files], source=source, repository=repository, config=config, symbols=selected
-    )
-    report.session = session
-    record_runs(
-        report,
-        repository=repository,
-        step="ingest",
-        trigger=trigger,
-        started_at=started_at,
-        clock=clock,
-    )
+    else:
+        # Dùng dữ liệu đã nạp: không gọi nguồn.
+        report = IngestReport(
+            symbols=[SymbolSummary(s) for s in selected],
+            indices=[SymbolSummary(code) for code in config.universe.indices],
+            session=session,
+        )
     reasons: dict[str, str] = {
         item.symbol: "; ".join(item.errors) for item in report.symbols if item.errors
     }
@@ -187,21 +248,29 @@ def _run_steps(
         reports_dir=reports_dir,
         session=session,
         trigger=trigger,
+        wanted=wanted,
     )
-    evaluation, evaluation_error = _evaluate(
-        setup,
-        selected=selected,
-        repository=repository,
-        calendar=calendar,
-        clock=clock,
-        reports_dir=reports_dir,
-        session=session,
-        run_id=run_id,
-        trigger=trigger,
-    )
+    evaluation: EvaluateResult | None = None
+    evaluation_error: str | None = None
+    if "evaluate" in wanted:
+        evaluation, evaluation_error = _evaluate(
+            setup,
+            selected=selected,
+            repository=repository,
+            calendar=calendar,
+            clock=clock,
+            reports_dir=reports_dir,
+            session=session,
+            run_id=run_id,
+            trigger=trigger,
+        )
 
-    state = SessionState(repository, config)
-    pending = pending_symbols(state.facts(session, version, selected), config.labels.horizons)
+    pending: tuple[str, ...] = ()
+    if "analyze" in wanted:
+        facts = SessionState(repository, config).facts(session, version, selected)
+        if backfill:
+            facts = _facts_of_run(facts, repository, run_id)
+        pending = pending_symbols(facts, config.labels.horizons)
     missing = {symbol: _why(symbol, reasons, analysis) for symbol in pending}
     for symbol in reasons:  # mã lỗi trước phân tích luôn chưa xong
         missing.setdefault(symbol, reasons[symbol])
@@ -216,6 +285,19 @@ def _run_steps(
     return DailyResult(
         run_id, session, status, text, report, analysis, missing, evaluation, evaluation_error
     )
+
+
+def _facts_of_run(
+    facts: list[SymbolFacts], repository: EvaluationRepository, run_id: str
+) -> list[SymbolFacts]:
+    """Thay “khung có dự báo thật” bằng “khung có dự báo trong lần chạy này” (chạy bù)."""
+    made: dict[str, set[str]] = {}
+    for forecast in repository.load_forecasts(run_id=run_id):
+        made.setdefault(forecast.symbol, set()).add(forecast.horizon)
+    return [
+        SymbolFacts(item.symbol, frozenset(made.get(item.symbol, ())), item.settled_skip)
+        for item in facts
+    ]
 
 
 def _evaluate(
@@ -291,10 +373,14 @@ def _analyze(
     reports_dir: Path,
     session: date,
     trigger: Trigger,
+    wanted: frozenset[str],
 ) -> AnalyzeResult | None:
     """Chất lượng, điều chỉnh rồi phân tích các mã còn lại; ghi lý do mã nào rơi ra."""
     config = setup.config
-    for step in (run_quality, run_adjust):
+    chosen = [
+        step for name, step in (("quality", run_quality), ("adjust", run_adjust)) if name in wanted
+    ]
+    for step in chosen:
         if not selected:
             return None
         result = step(
@@ -311,7 +397,7 @@ def _analyze(
             if item.error is not None:
                 reasons[item.symbol] = item.error
         selected = [symbol for symbol in selected if symbol not in reasons]
-    if not selected:
+    if not selected or "analyze" not in wanted:
         return None
     logger.info("phân tích %s", session, extra={"event": "daily_analyze"})
     return run_analyze(

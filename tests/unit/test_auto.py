@@ -12,7 +12,7 @@ from stock_analysis.config.loader import load_config
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import LockedError
-from stock_analysis.core.models import Instrument
+from stock_analysis.core.models import Instrument, RunRecord
 from stock_analysis.pipeline.analyze import run_analyze
 from stock_analysis.pipeline.auto import AutoResult, run_auto
 from stock_analysis.pipeline.auto_decision import (
@@ -356,6 +356,42 @@ def test_forecasts_of_other_analyzers_do_not_count_as_done(auto: Setup) -> None:
     result = auto.run(at(FRIDAY, 23))
 
     assert (result.action, result.symbols) == ("run", tuple(SYMBOLS))
+
+
+def test_failed_post_step_rows_do_not_change_what_auto_decides(auto: Setup) -> None:
+    auto.source.publish(FRIDAY)
+    first = auto.run(at(FRIDAY, 22))
+    assert first.daily is not None
+    now = at(FRIDAY, 22, 15)
+    for step in ("monitor", "learn", "report"):
+        auto.world.repository.save_run(
+            RunRecord(
+                run_id=first.daily.run_id,
+                step=step,
+                target_session=FRIDAY,
+                trigger="auto",
+                status="failed",
+                started_at=now,
+                finished_at=now,
+                message="bước phụ hỏng giả",
+            )
+        )
+    fetches = len(auto.source.fetches)
+
+    again = auto.run(at(date(2024, 6, 29), 10))
+
+    assert (again.action, again.status) == ("exit", "ok")
+    assert len(auto.source.fetches) == fetches
+    assert len(auto.forecasts()) == 10
+
+
+def test_the_status_of_auto_follows_the_forecasts_only(auto: Setup) -> None:
+    auto.source.publish(FRIDAY)
+
+    result = auto.run(at(FRIDAY, 22))
+
+    assert result.daily is not None
+    assert result.status == result.daily.status == "ok"
 
 
 def test_a_second_run_at_the_same_time_is_refused(auto: Setup) -> None:

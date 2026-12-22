@@ -24,7 +24,7 @@ LOGGER_NAME = "stock_analysis"
 LOG_FILE = "stock_analysis.jsonl"
 MASK = "***"
 
-_SECRET_NAME = r"token|secret|password|passwd|api[_-]?key|authorization"
+_SECRET_NAME = r"token|secret|password|passwd|stock_pass|api[_-]?key|authorization"
 _SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
@@ -37,12 +37,29 @@ _SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{30,}"), MASK),  # token bot Telegram
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), MASK),
 )
+MIN_SECRET_LENGTH = 4
+_SECRET_VALUES: set[str] = set()
 # Thuộc tính có sẵn của một bản ghi; phần còn lại là trường do `extra=` thêm vào.
 _STANDARD = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
 
+def register_secret_value(value: str) -> None:
+    """Đăng ký một **giá trị** bí mật (ví dụ mật khẩu SSH) để bị che ở mọi nơi nó xuất hiện,
+    kể cả giữa một câu lỗi không có từ khóa. Giá trị quá ngắn bị bỏ qua để không che nhầm chữ
+    thường."""
+    if len(value) >= MIN_SECRET_LENGTH:
+        _SECRET_VALUES.add(value)
+
+
+def clear_secret_values() -> None:
+    """Quên mọi giá trị đã đăng ký (dùng trong test)."""
+    _SECRET_VALUES.clear()
+
+
 def mask(text: str) -> str:
-    """Thay mọi chuỗi giống bí mật bằng `***`."""
+    """Thay mọi chuỗi giống bí mật, và mọi giá trị đã đăng ký, bằng `***`."""
+    for value in sorted(_SECRET_VALUES, key=len, reverse=True):
+        text = text.replace(value, MASK)
     for pattern, replacement in _SECRETS:
         text = pattern.sub(replacement, text)
     return text
