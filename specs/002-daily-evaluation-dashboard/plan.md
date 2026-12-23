@@ -1,305 +1,268 @@
-# Kế hoạch: Chấm điểm hằng ngày, dashboard và mở rộng kiểm định (Phase 2) — đợt US3
+# Kế hoạch: Chấm điểm hằng ngày, dashboard và mở rộng kiểm định (Phase 2) — đợt US4
 
-**Spec**: [spec.md](spec.md) · **Yêu cầu gốc**: [requirements.md](../../docs/requirements.md), [features.md](../../docs/features.md) (F6.05, F8.01 phần trợ giúp tiếng Anh, F8.02, F8.03, F8.05, F11.01) · **Constitution**: [constitution.md](../../.specify/memory/constitution.md)
+**Spec**: [spec.md](spec.md) · **Yêu cầu gốc**: [requirements.md](../../docs/requirements.md), [features.md](../../docs/features.md) (F1.01, F1.03 phần dự phòng, F1.05 phần API, F1.06, F3.04) · **Constitution**: [constitution.md](../../.specify/memory/constitution.md)
 
 ## Ghi chú về phạm vi và spec
 
-**Phạm vi plan này: chỉ User Story 3 (US3) — xem kết quả mỗi ngày trên dashboard.** US1 và US2 đã xong. Plan của US2 nằm trong lịch sử git: `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md`. US4–US6 lập plan riêng, theo thứ tự US4 → US6.
+**Phạm vi plan này: chỉ User Story 4 (US4) — có nguồn dữ liệu thứ hai (FR-020 đến FR-024).** US5 và US6 lập plan riêng, theo thứ tự US5 → US6.
 
-**Spec không mâu thuẫn với constitution, `requirements.md` hay `features.md` ở mức chặn việc lập plan.** Có 9 chỗ chưa rõ hoặc phụ thuộc môi trường và đợt sau. Plan chọn cách xử lý dưới đây. Chủ dự án đổi ý thì sửa plan, không cần sửa spec.
+**Trạng thái các đợt trước**
+
+| Đợt | Trạng thái |
+|---|---|
+| US1, US2 | Xong |
+| US3 lát A–E (giải thích, scorecard, báo cáo ngày, trợ giúp tiếng Anh, lớp web không cần framework) | Xong |
+| US3 lát F–G (FastAPI, `sa serve`, container `web`, `proxy`) | **Vẫn bị chặn**: `fastapi` và `uvicorn` chưa có trong `pyproject.toml` và `uv.lock` (đã kiểm ngày 2026-12-23). Plan đầy đủ của lát F–G: `git show 633a7ac:specs/002-daily-evaluation-dashboard/plan.md` |
+
+US4 **không phụ thuộc** lát F–G, nên làm tiếp được. Khi lát F làm xong, `GET /api/data-status` đọc bảng `reconciliation_results` của đợt này; đợt này chỉ bảo đảm dữ liệu đã nằm trong bảng đó.
+
+**Spec không mâu thuẫn với constitution, `requirements.md` hay `features.md` ở mức chặn việc lập plan.** Có 9 chỗ spec chưa rõ hoặc phụ thuộc quyết định bên ngoài. Plan chọn cách xử lý dưới đây. Chủ dự án đổi ý thì sửa plan, không cần sửa spec.
 
 | # | Chỗ chưa rõ | Cách plan xử lý |
 |---|---|---|
-| 1 | **Chưa có thư viện web.** `fastapi` và `uvicorn` chưa nằm trong `pyproject.toml`, `uv.lock` và `.venv`; agent không chạy được `uv add` hay `uv lock`. | Lát A–E không cần thư viện mới. **Lát F và G bị chặn** đến khi chủ dự án thêm hai thư viện và khóa lại (xem “Việc chờ chủ dự án”). Để lát F mỏng, mọi logic bảo mật, đa ngôn ngữ, view và HTML nằm ở lát E, kiểm được không cần framework. Chữ ký phiên đăng nhập và đọc form tự viết bằng thư viện chuẩn, nên không cần thêm `itsdangerous` hay `python-multipart`. |
-| 2 | **`run_auto` không truyền `post_steps` cho `run_daily`** (`pipeline/auto.py`, lệnh `sa run auto` và `sa run loop`). Báo cáo của US2 đã nêu điều này. Nếu không sửa, bước `report` và scorecard **không bao giờ chạy** trên máy chủ, nên SC-002, SC-005 và SC-006 không đạt. | Plan thêm `pipeline/auto.py` và `cli/commands/run.py` vào danh sách file được sửa (lát C), kèm test chạy qua `run_auto` và `sa run loop --once`. |
-| 3 | F8.05 ghi biểu đồ bằng **Plotly**. | Dùng **matplotlib** (đã là phụ thuộc, đã có `reporting/figures.py`). Hình được vẽ sẵn thành SVG và PNG ở bước `report`, lúc xem chỉ đọc file. Lý do: không thêm thư viện nặng, máy chủ chỉ có khoảng 2 GiB RAM, trang tải nhanh, báo cáo offline và dashboard dùng chung một hình. Muốn biểu đồ tương tác thì đổi sau, hàm vẽ nằm riêng ở `price_chart.py`. Ghi ở Complexity Tracking. |
-| 4 | Truy cập từ ngoài bằng kết nối mã hóa (FR-017), nhưng spec chưa nói tên miền hay cổng. Máy chủ đang dùng chung cổng 80 với phần mềm khác (`deploy/requirements.yaml`). | Container `web` chỉ lắng nghe `127.0.0.1` trên máy chủ. Thêm service `proxy` (Caddy) ở cổng 8443 với chứng chỉ tự ký (`tls internal`). Nếu có tên miền và cổng 443 trống, đặt `DASHBOARD_DOMAIN` để Caddy tự xin chứng chỉ. Cách luôn dùng được và không mở cổng nào: đường hầm SSH. Chủ dự án chọn cách. |
-| 5 | Trạng thái học chờ duyệt, safe mode và chỉ báo drift thuộc US6, chưa có dữ liệu. | Trang “Chờ duyệt” và mục safe mode hiện trạng thái rỗng (“chưa có trạng thái học nào chờ duyệt”). View `ApprovalView` đã có sẵn chỗ để US6 cắm dữ liệu. `GET /api/monitor` trả `safe_mode: null` (chưa hỗ trợ), không trả `false` giả. Tiêu chí US6 số 10 kiểm ở đợt US6. |
-| 6 | FR-012 bảo đảm giải thích lưu cùng dự báo, nhưng dự báo đã lưu từ trước không có giải thích. Bảng `forecasts` không được sửa. | Giải thích nằm ở bảng riêng, chỉ-thêm. Dự báo cũ được bù bằng `sa explain --backfill` (bước `report` cũng gọi). Mỗi bản ghi giữ `template_version` và cờ `backfilled`, để biết bản nào sinh muộn bằng mẫu câu hiện tại. |
-| 7 | F8.03 liệt kê `/health`, `/symbols`, `/approvals`, trùng đường dẫn với trang HTML. | API đặt dưới tiền tố `/api` (ví dụ `/api/health`). Trang HTML giữ `/`, `/symbols/{mã}`, `/performance`, `/approvals`. |
-| 8 | FR-018 yêu cầu trợ giúp dòng lệnh có tiếng Anh, spec chưa nói định dạng. | Mỗi mô tả lệnh và tùy chọn có dạng “tiếng Việt — EN: English”. Một test duyệt cả cây lệnh và báo lệnh nào thiếu. |
-| 9 | Báo cáo tuần và gói xem xét tháng (F11.06) thuộc US6. | Báo cáo ngày của đợt này chỉ gồm scorecard và cảnh báo vận hành. Mục “trạng thái giám sát” của F8.02 chỉ có cảnh báo của US2. |
+| 1 | **Nguồn thứ hai chưa được chọn.** Spec giao việc này cho một khảo sát ngắn và cần chủ dự án xác nhận trước khi bắt đầu US4. Step plan không có mạng để khảo sát. | Plan **không chọn nguồn**. Lát A–D làm bằng nguồn giả, kiểm được hoàn toàn trên máy phát triển. Lát E1 (hạ tầng HTTP dùng chung) làm được. **Lát E2 (adapter cụ thể) bị chặn** đến khi khảo sát xong và chủ dự án xác nhận (xem “Việc chờ chủ dự án”). |
+| 2 | Spec nói “ngưỡng chất lượng” (FR-024) nhưng không có số. | Đặt mặc định trong cấu hình `quality.gate`: xét 20 phiên gần nhất, không có lỗi mức `ERROR`, tỷ lệ phiên thiếu tối đa 10%. Đây là giá trị khởi điểm, chưa hiệu chỉnh; đổi qua cấu hình, không đổi `model_spec_version`. |
+| 3 | Spec cho ngưỡng lệch 0,5% (giá) và 5% (khối lượng) nhưng không nói bao nhiêu dòng lệch thì “không đạt”. | Thêm `max_mismatch_rate` (mặc định 2% số ngày so sánh) và `max_missing_rate` (mặc định 5% số phiên trong khoảng chung), theo `features.md` F1.06. |
+| 4 | Spec không nói đối chiếu “không đạt” có chặn phân tích không. | **Không chặn**: chỉ cảnh báo và ghi vào báo cáo. Đối chiếu cho biết hai nguồn lệch nhau, không cho biết bên nào sai; nếu chặn thì một nguồn phụ lỗi sẽ làm mất dự báo vốn dựa trên nguồn chính tốt. Chỉ cổng chất lượng (FR-024) mới chặn. |
+| 5 | “Nguồn chính lỗi sau khi thử lại” (FR-021) có gồm trường hợp nguồn chưa phát hành file không? | **Không.** Chỉ trạng thái `failed` mới chuyển sang nguồn dự phòng. `not_published` vẫn là `waiting` như hiện nay, vì CafeF phát hành muộn là chuyện bình thường. |
+| 6 | Nguồn dự phòng có thể thiếu file giá điều chỉnh, chỉ số VN30 hoặc sự kiện (tiêu chí 5). Hệ thống hiện đọc ba loại file này từ cùng một nguồn. | Phiên lấy từ nguồn dự phòng chỉ có phần dữ liệu nguồn đó cung cấp. Phần thiếu được ghi vào `IngestReport.notes` và dòng `pipeline_runs` của bước `ingest`; không dừng. Quy tắc `Q_FILE_DATE_GAP` có thể báo WARN cho phiên đó đến khi CafeF phát hành file đầy đủ lịch sử (file CafeF chứa toàn bộ lịch sử nên tự lấp chỗ trống). |
+| 7 | Khi CafeF phát hành lại, giá của phiên đã lấy từ nguồn dự phòng có thể bị thay. Hiện `merge_bars` coi đó là “nguồn sửa giá” (`source_revision`). Đợt US6 (FR-036) dùng đúng loại này để đánh dấu kết quả “nghi vấn”, nên đổi nguồn không được lẫn vào đó. | Thêm lý do `source_switch` cho trường hợp dòng cũ và dòng mới đến từ hai nguồn khác nhau. Cần sửa ràng buộc `CHECK` của `daily_bars_history` (xem phần Dữ liệu). |
+| 8 | FR-022 chỉ yêu cầu “nên” lấy sự kiện doanh nghiệp từ nguồn mới. | Làm phần dùng chung ở lát D, kiểm bằng nguồn giả: ưu tiên nhập tay, rồi nguồn ngoài, rồi suy ra; xung đột được báo cáo. Chỉ bật cho nguồn thật nếu khảo sát cho thấy nguồn đó có sự kiện. |
+| 9 | Hợp đồng plugin `datasource` (`docs/plugins.md`) cố định các tham số khởi tạo. Adapter API cần danh sách mã mà `fetch(session)` không truyền. | `symbols` là phụ thuộc **tùy chọn**: `AppContext.data_source` chỉ truyền nó cho adapter nào khai báo tham số này. Plugin hiện có không phải sửa. |
 
-**Việc chờ chủ dự án** (chặn lát F, G và nghiệm thu; không chặn lát A–E):
+**Việc chờ chủ dự án** (chặn lát E2 và nghiệm thu; không chặn lát A–D, E1)
 
-1. Chạy `uv add fastapi uvicorn`, rồi `uv lock`, rồi commit `pyproject.toml` cùng `uv.lock`. Việc tồn đọng của US2 (nhóm phụ thuộc `deploy` với `paramiko`) nên làm cùng lần `uv lock` này, vì `uv sync --locked` ở CI hỏng nếu hai file lệch nhau.
-2. Chọn cách truy cập từ ngoài (dòng 4 ở bảng trên).
-3. Tạo mật khẩu dashboard và khóa API bằng `sa auth hash-password` và `sa auth new-api-key`, đặt kết quả (chỉ bản băm) vào biến môi trường của máy chủ để `scripts/deploy.py` ghi vào `.env`.
-4. Nghiệm thu thủ công trên VPS (mục cuối phần kiểm thử).
+1. Chạy khảo sát nguồn theo mục “Lát E2” rồi **xác nhận nguồn được chọn**. Nếu nguồn cần tài khoản hoặc khóa API, chủ dự án tự tạo và đặt vào `.env` trên máy chủ (biến `SA_DATA_SOURCE__<ID>__API_KEY`); khóa không được đưa vào mã, cấu hình, log hay tài liệu (FR-009).
+2. Nghiệm thu thủ công trên dữ liệu thật (mục cuối phần kiểm thử).
+3. Chạy `uv run python scripts/check.py` (khoảng 27 phút, vượt giới hạn của step implement) và so số test với mốc cuối của đợt US3. Thay đổi chưa commit ở `scripts/check.py` (thêm `-n auto`) là của chủ dự án, plan này không đụng vào.
+4. (Tồn đọng của US3) `uv add fastapi uvicorn` và `uv lock`, nếu muốn mở khóa lát F–G.
 
 ## Cách tiếp cận
 
-Chia US3 thành 7 lát, theo thứ tự ưu tiên. Lát A–E làm và kiểm được hoàn toàn trên máy phát triển; dừng ở lát E vẫn có giải thích song ngữ, scorecard, báo cáo hằng ngày và logic web đã kiểm.
+Chia US4 thành 5 lát theo thứ tự giá trị độc lập. Mọi điểm cắm vào hệ thống hiện có (điều phối nạp dữ liệu, kiểm tra chất lượng, cảnh báo) làm trước bằng nguồn giả, để khi chủ dự án chọn xong nguồn thật thì chỉ còn viết một adapter. Cách này tránh để toàn bộ đợt chờ một quyết định bên ngoài.
 
-| Lát | Nội dung | Yêu cầu | Thư viện mới |
+| Lát | Nội dung | Yêu cầu | Dùng được khi nào |
 |---|---|---|---|
-| A | Giải thích song ngữ, lưu cùng dự báo | FR-012 | Không |
-| B | Scorecard và dải kỳ vọng, chụp mỗi ngày | FR-019 | Không |
-| C | Báo cáo hằng ngày song ngữ, biểu đồ, kênh xuất dạng plugin, nối `report` và `monitor` vào `sa run auto` | FR-013, FR-014 | Không |
-| D | Trợ giúp dòng lệnh tiếng Anh | FR-018 (phần CLI) | Không |
-| E | Lớp web không phụ thuộc framework: xác thực, đa ngôn ngữ, view, banner sức khỏe, HTML, kho chỉ đọc | FR-015, 016, 017, 018 (logic) | Không |
-| F | FastAPI: API chỉ đọc, các trang dashboard, `sa serve`, `sa auth` | FR-015, 016, 017 | `fastapi`, `uvicorn` |
-| G | Triển khai: service `web` và `proxy`, công cụ deploy, tài liệu | FR-017 | Như F |
-
-Lát A đứng đầu vì mỗi ngày trôi qua mà chưa lưu giải thích cùng dự báo là thêm một ngày dự báo thật phải bù muộn.
+| A | Cổng chất lượng chặn phân tích, trạng thái `blocked`, cảnh báo | FR-024 | **Ngay**, không cần nguồn thứ hai: bảo vệ dự báo khỏi dữ liệu xấu của chính CafeF |
+| B | Điều phối dự phòng: thử lần lượt các nguồn, ghi nguồn từng dòng, dựng lại từ nhiều nguồn | FR-021 | Khi có nguồn thật (lát E2) |
+| C | Đối chiếu giữa các nguồn: `sa reconcile`, bước phụ `reconcile`, báo cáo, cảnh báo | FR-023 | Khi có nguồn thật |
+| D | Hợp nhất sự kiện doanh nghiệp từ nguồn ngoài, báo cáo xung đột | FR-022 | Khi có nguồn thật có sự kiện |
+| E | E1: hạ tầng HTTP dùng chung (giới hạn tần suất, thử lại, gói phản hồi thành file thô). E2: adapter cụ thể sau khảo sát | FR-020 | E1 ngay; E2 sau khi chủ dự án xác nhận |
 
 **Các quyết định chính và lý do**
 
 | Việc | Chọn | Lý do |
 |---|---|---|
-| Nơi lưu giải thích | Bảng `forecast_explanations`, chỉ-thêm, ghi cùng transaction với dự báo | `forecasts` bất biến (constitution V). Nội dung không đổi khi mẫu câu được sửa về sau (F6.05) |
-| Mẫu câu | `src/stock_analysis/locales/{vi,en}.yaml` (F6.05 ghi `locales/` ở gốc, nhưng `Dockerfile` chỉ chép `src` và `config`). Mỗi phương pháp khai báo `REASON_CODES` | Dùng đúng `Reason.values` hiện có, **không đổi đầu ra của phương pháp**, nên không tăng version và `model_spec_version` giữ nguyên |
-| Chỉ số scorecard | Dùng lại `backtest.evaluate()` trên dự báo thật | Cùng một công thức với backtest nên “khớp F7.02” là hiển nhiên; tránh hai bản tính lệch nhau |
-| Dải kỳ vọng | Block bootstrap trên dự báo backtest của **cùng `model_spec_version`**, lấy đúng số phiên của cửa sổ, cắt phân vị 5–95% | Theo F11.01. Không có backtest cùng model spec thì không vẽ dải và nói rõ lý do |
-| Khi nào tính scorecard | Trong bước phụ `monitor`, sau `run_monitor` | Theo F9.01 (bước 8 gồm scorecard và giám sát); `report` đứng sau nên đọc được kết quả mới |
-| Báo cáo | Jinja2 sinh Markdown và HTML cho cả `vi` và `en`; kênh xuất là plugin loại `exporter` | FR-014: thêm kênh không sửa lõi |
-| Dashboard | Gói `web/` ngoài lõi; render phía máy chủ, **không JavaScript**; chỉ đọc dữ liệu đã tính sẵn | Trang dưới 2 giây trên máy yếu; bề mặt tấn công nhỏ |
-| Xác thực | Một người dùng; mật khẩu và khóa API lưu bản băm `scrypt` trong biến môi trường; cookie phiên ký HMAC-SHA256, có hạn; giới hạn số lần đăng nhập sai; không có chế độ không xác thực | NFR-07, FR-017. `sa serve` từ chối khởi động nếu thiếu biến |
-| Chỉ đọc | Kho mở với `PRAGMA query_only = ON`; ngoài `/login` và `/logout` chỉ có `GET`; test duyệt mọi route | Không chỉ dựa vào “không viết route ghi”: cơ sở dữ liệu cũng từ chối ghi |
-| Sức khỏe tính lúc xem | `collect_health(since = phiên hoàn tất gần nhất)` gọi mỗi lần tải trang | F8.05: báo được cả khi pipeline chết, vì không phụ thuộc tiến trình nào cập nhật |
-| Chạy web | Service `web` riêng trong compose, cùng image với `app` | Cài lại không đụng `data/`; `app` lỗi không kéo `web` chết |
+| Dữ liệu API đi qua hệ thống thế nào | Mỗi phiên, mỗi loại dữ liệu (`raw`, `index`) là **một file JSON gộp** lưu vào kho thô, đúng như file CafeF | Giữ nguyên `RawStore`, `RawFileSet` và bộ nạp hiện có. Kho thô nằm trong phạm vi sao lưu (US2) nên dựng lại không cần mạng (FR-109) |
+| Nơi chuyển sang dự phòng | Hàm `fetch_with_fallback` ở tầng điều phối (`pipeline/ingest.py`), không phải adapter bọc adapter | Phải biết nguồn nào đã trả file để chọn đúng bộ đọc và ghi đúng `source` cho từng dòng (tiêu chí 1) |
+| Đối chiếu đọc từ đâu | Từ **kho thô** của từng nguồn, chỉ loại `raw` (giá gốc); không đọc `daily_bars` | `daily_bars` mỗi ngày chỉ giữ một nguồn. Chỉ so giá gốc nên khác quy ước điều chỉnh không gây lệch giả (tiêu chí 6) |
+| Đối chiếu chạy khi nào | Bước phụ `reconcile` mỗi ngày, trước `monitor`; so 20 phiên gần nhất | Nhờ kho thô nhớ phần đã tải, mỗi ngày chỉ gọi thêm phần mới (FR-020). `monitor` đọc kết quả để cảnh báo |
+| Cổng chất lượng đặt ở đâu | Lúc phân tích (`pipeline/analyze.py`), tính bằng hàm thuần từ `data_quality_issues` của lần `quality` gần nhất | Tái dùng quy tắc F3.02 sẵn có; không thêm bước mới. Chỉ áp cho dự báo hằng ngày, **không áp cho backtest** (xem Rủi ro) |
+| Phiên bị chặn có tính là “đã xong”? | Có (coi như bỏ qua vì lý do không đổi trong phiên) | Lý do (lỗi nằm trong 20 phiên gần nhất) không mất đi khi thử lại. Nếu không, vòng lặp 30 phút chạy lại cả ngày và sinh thêm cảnh báo `pipeline_failed` trùng với `quality_blocked` |
+| Số migration | Một file `0009` cho mọi thay đổi bảng của đợt | Một lần nâng phiên bản schema (8 thành 9) |
 
 ## File sẽ thêm／sửa
 
-**Lát A — giải thích song ngữ (FR-012)**
+**Lát A — cổng chất lượng (FR-024)**
 
-- `src/stock_analysis/locales/vi.yaml`, `en.yaml` — thêm: mục `explain` (mẫu câu theo `Reason.code`, khung câu tóm tắt, tên nhãn, “điểm tin cậy”/“xác suất”). Lát C thêm mục `report`, lát E thêm mục `ui`.
-- `src/stock_analysis/reporting/locales.py` — thêm: nạp hai file, từ chối khi hai bản lệch khóa, tra mẫu theo ngôn ngữ.
-- `src/stock_analysis/analyzers/trend.py`, `momentum.py`, `volatility_breakout.py` — sửa: khai báo `REASON_CODES`. Không đổi đầu ra, không đổi `version`.
-- `src/stock_analysis/core/explain.py` — thêm: hàm thuần `explain(forecast, signals, templates, settings, lang)`. Chọn tối đa K lý do cùng hướng với nhãn (xếp theo `effective_contribution`) và M lý do ngược hướng (“Tuy nhiên: …”); ghép xu thế, điểm, độ tin cậy, vùng giá, ghi chú `uncertain`. Câu mở đầu chỉ lấy từ `label`. Thiếu mẫu thì dùng `Reason.text` và ghi log cảnh báo.
-- `src/stock_analysis/core/models.py` — sửa: thêm `ForecastExplanation` (`forecast_id`, `lang`, `text`, `template_version`, `backfilled`).
-- `src/stock_analysis/core/ports.py` — sửa: `save_forecasts(..., explanations=())` (ghi cùng transaction), `save_explanations(...)` cho bước bù, `load_explanations(forecast_ids)`.
-- `src/stock_analysis/adapters/storage/sqlite/migrations/0008_explanations_scorecards.sql` — thêm: bảng `forecast_explanations` với trigger chặn sửa, xóa, ghi đè (cùng kiểu `forecasts`). Lát B thêm bảng `scorecard_snapshots` vào cùng file.
-- `src/stock_analysis/adapters/storage/sqlite/forecasts.py` — sửa: ghi và đọc giải thích.
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `specs/001-trend-forecast-poc/contracts/config.md` — sửa: `ExplanationConfig` (`max_same_direction: 3`, `max_opposing: 2`) và `DeliveryConfig` (`language: vi`). Test `test_default_yaml_is_valid_and_matches_the_contract` đòi ba nơi khớp từng khóa.
-- `src/stock_analysis/pipeline/analyze.py` — sửa: `AnalysisSetup` có `templates`; sinh giải thích cả hai ngôn ngữ cho từng dự báo và lưu cùng dự báo.
-- `src/stock_analysis/pipeline/explain.py` — thêm: `ensure_explanations(...)` bù cho dự báo chưa có, đánh dấu `backfilled`.
-- `src/stock_analysis/cli/commands/explain.py` — thêm: `sa explain --backfill [--symbols] [--json]`.
-- `src/stock_analysis/reporting/forecast_view.py`, `src/stock_analysis/cli/commands/analyze.py` — sửa: in giải thích theo `delivery.language`; `--json` có `explanation: {vi, en}`.
-- `src/stock_analysis/cli/composition.py` — sửa: nạp mẫu câu vào `AnalysisSetup`.
-- `docs/plugins.md` — sửa: phương pháp mới phải khai báo `REASON_CODES` và có mẫu câu ở cả hai ngôn ngữ.
+- `src/stock_analysis/adapters/storage/sqlite/migrations/0009_sources.sql` — thêm: dựng lại `pipeline_runs` (thêm trạng thái `blocked`) và `alerts` (thêm ba loại cảnh báo) bằng cách tạo bảng mới, chép dữ liệu, xóa bảng cũ, đổi tên, tạo lại index. Các lát sau thêm phần của mình vào cùng file.
+- `src/stock_analysis/core/models.py` — sửa: `RunStatus` thêm `blocked`; `AlertKind` thêm `quality_blocked`, `source_fallback`, `reconcile_failed`.
+- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `specs/001-trend-forecast-poc/contracts/config.md` — sửa: `QualityConfig.gate` (`enabled`, `lookback_sessions`, `max_error_issues`, `max_missing_rate`). Test `test_default_yaml_is_valid_and_matches_the_contract` đòi ba nơi khớp từng khóa.
+- `src/stock_analysis/core/quality/gate.py` — thêm: hàm thuần `gate_reasons(issues, sessions, as_of, settings)` trả danh sách lý do (rỗng nghĩa là được qua). Chỉ xét vấn đề có ngày không sau `as_of`.
+- `src/stock_analysis/pipeline/analyze.py` — sửa: sau khi `freshness` đạt, gọi cổng; không đạt thì mã có `status = blocked`, không sinh dự báo, dòng `pipeline_runs` bước `analyze` ghi `blocked` kèm lý do. Các mã khác vẫn chạy.
+- `src/stock_analysis/pipeline/session_state.py` — sửa: mã có dòng `analyze` là `blocked` trong phiên thì tính là đã xong (`settled_skip`).
+- `src/stock_analysis/pipeline/monitor.py` — sửa: thêm điều kiện `quality_blocked` (mỗi mã một cảnh báo), tự đóng khi mã hết bị chặn; thêm ba loại mới vào `AUTO_CLOSE_KINDS`.
+- `src/stock_analysis/reporting/daily_report.py` — kiểm tra lý do bị chặn có hiện ở mục “mã không có dự báo”; sửa nếu chưa (FR-013, tiêu chí 3).
 
-**Lát B — scorecard (FR-019)**
+**Lát B — điều phối dự phòng (FR-021)**
 
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: `MonitoringConfig` thêm `scorecard_windows: [60, 120, 250]`, `scorecard_band: [0.05, 0.95]`, `min_effective_samples: 30` (đúng tên khóa `monitoring.*` của F11.01).
-- `src/stock_analysis/backtest/evaluate.py` — sửa: đổi tên `_Scored` thành `ScoredFrame` và `_Resampler` thành `DayResampler` (công khai, không đổi hành vi) để scorecard dùng lại.
-- `src/stock_analysis/backtest/bootstrap.py` — sửa: thêm `window_weights(n_days, window, block, samples, seed)`: mỗi mẫu có đúng `window` ngày lấy từ `n_days` ngày, theo khối.
-- `src/stock_analysis/backtest/scorecard.py` — thêm: lõi tính (hàm thuần). Với từng khung và cửa sổ: chỉ số của dự báo thật qua `evaluate()`, chênh lệch so với từng baseline sống, khoảng tin cậy, số mẫu hiệu dụng, dải kỳ vọng và vị trí so với dải (`within`, `below`, `above`, `none`), trạng thái `ok` hoặc `insufficient` kèm lý do.
-- `src/stock_analysis/core/models.py` — sửa: thêm `ScoredForecast` (dự báo, kết quả, baseline, kết quả từng phương pháp của một dòng thống kê chính) và `ScorecardSnapshot`.
-- `src/stock_analysis/core/ports.py` — sửa: `OutcomeRepository.scoring_rows(model_spec_version=)` (một truy vấn nối, tránh N+1) và `ScorecardRepository` (`save_snapshot`, `latest_snapshot`, `list_snapshots`).
-- `src/stock_analysis/adapters/storage/sqlite/scorecards.py` — thêm: `SqliteScorecards`; `outcomes.py` — sửa: cài `scoring_rows`; `repository.py` — sửa: ghép `SqliteScorecards`.
-- `src/stock_analysis/pipeline/scorecard.py` — thêm: `run_scorecard(...)`. Chạy riêng cho **từng `model_spec_version` có dự báo thật** (thống kê hai bên không gộp), tìm lần backtest cùng model spec, tính, lưu. Hạt giống bootstrap lấy từ `backtest.seed` và ngày dữ liệu, nên cùng dữ liệu cho cùng kết quả.
-- `src/stock_analysis/reporting/scorecard_report.py` — thêm: dựng bảng Markdown và dữ liệu cho HTML từ một snapshot.
-- `src/stock_analysis/cli/commands/scorecard.py` — thêm: `sa scorecard [--window] [--horizon] [--by symbol|analyzer|spec] [--json]`.
-- `src/stock_analysis/cli/composition.py` — sửa: bước phụ `monitor` gọi `run_monitor`, rồi `run_scorecard`. Mỗi phần cô lập lỗi.
+- `src/stock_analysis/core/bar_merge.py` — sửa: `merge_bars` ghi lý do `source_switch` khi nguồn của dòng cũ khác nguồn của dòng mới, kèm cảnh báo riêng (“Đổi nguồn”), không lẫn với “Nguồn sửa giá”.
+- `src/stock_analysis/pipeline/ingest.py` — sửa: thêm `fetch_with_fallback(sources, session)` trả nguồn đã dùng, kết quả và danh sách lần thử (nguồn, trạng thái, lý do). `IngestReport` thêm `source_id`, `attempts`, `notes`. `load_file_sets` nhận thêm `readers` (nguồn theo `id`) để mỗi bộ file được đọc bằng đúng bộ đọc của nguồn đã tạo ra nó. `record_runs` ghi nguồn đã dùng và phần thiếu vào `message`.
+- `src/stock_analysis/pipeline/daily.py`, `pipeline/auto.py`, `pipeline/rerun.py` — sửa: nhận thêm `fallbacks: Sequence[MarketDataSource] = ()` (giữ `source` là nguồn chính, nên không đổi chữ ký cũ).
+- `src/stock_analysis/pipeline/reprocess.py` — sửa: không chọn `--source` thì dựng lại từ file của **mọi nguồn**, theo thứ tự thời điểm tải, mỗi file đọc bằng đúng nguồn của nó. Kết quả phải giống lần nạp ban đầu.
+- `src/stock_analysis/cli/composition.py` — sửa: thêm `AppContext.fallback_sources()`; `data_source()` chỉ truyền `symbols` cho adapter khai báo tham số này (bảng, dòng 9); kiểm tra `data_source.fallback` trỏ tới plugin có thật (đã có sẵn).
+- `src/stock_analysis/cli/commands/ingest.py`, `run.py`, `rerun.py`, `reprocess.py` — sửa: truyền nguồn dự phòng; `sa ingest --source ID` ép dùng một nguồn; bản tóm tắt in nguồn đã dùng và phần thiếu.
+- `src/stock_analysis/adapters/datasource/csv_cafef.py` — không sửa chức năng; `tests/helpers/scripted_source.py` — thêm nguồn giả có thể giả lập `failed`, `not_published`, thiếu chỉ số, thiếu file giá điều chỉnh.
+- `docs/plugins.md` — sửa: tham số tùy chọn `symbols` của adapter nguồn giá.
 
-**Lát C — báo cáo hằng ngày (FR-013, FR-014)**
+**Lát C — đối chiếu giữa các nguồn (FR-023)**
 
-- `src/stock_analysis/registry.py` — sửa: thêm loại plugin `exporter` và `register_exporter`.
-- `src/stock_analysis/core/ports.py` — sửa: thêm port `Exporter`.
-- `src/stock_analysis/reporting/disclaimer.py` — sửa: thêm `add_to_html`.
-- `src/stock_analysis/reporting/price_chart.py` — thêm: biểu đồ giá 6–12 tháng cùng MA, Bollinger, khối lượng, RSI và các mức hỗ trợ, kháng cự, xuất SVG và PNG. Chỉ dùng dữ liệu đến ngày `D`, giá điều chỉnh theo sự kiện đã biết tại `D`.
-- `src/stock_analysis/reporting/daily_report.py` — thêm: `DailyReportData` (tổng quan 5 mã × 2 khung kèm thay đổi so với hôm trước, từng mã, trạng thái dữ liệu, mã không có dự báo kèm lý do, scorecard, cảnh báo mở). Template không đọc cơ sở dữ liệu.
-- `src/stock_analysis/reporting/templates/daily.md.j2`, `daily.html.j2` — thêm. HTML tự đủ để mở offline (hình SVG nhúng trong trang), có `viewport` cho điện thoại.
-- `src/stock_analysis/reporting/exporters/{__init__,markdown,html}.py` — thêm: hai exporter có sẵn, đăng ký bằng `register_exporter`.
-- `src/stock_analysis/pipeline/report.py` — thêm: `run_report(...)` bù giải thích còn thiếu, dựng dữ liệu, vẽ hình, gọi mọi exporter đang bật, ghi nguyên tử vào `reports/daily/<ngày>/{vi,en}/report.{md,html}` và `reports/daily/<ngày>/figures/<mã>.{svg,png}`. Chạy lại cùng ngày thì tạo lại.
-- `src/stock_analysis/cli/composition.py` — sửa: thêm bước phụ `report`; thêm `stock_analysis.reporting.exporters` vào `BUILTIN_PLUGIN_PACKAGES`.
-- `src/stock_analysis/pipeline/auto.py` — sửa: `run_auto` nhận `post_steps` và truyền xuống `run_daily` (sửa chỗ 2 ở bảng đầu file).
-- `src/stock_analysis/cli/commands/run.py` — sửa: `sa run auto` và `sa run loop` truyền `context.post_steps()`.
-- `src/stock_analysis/cli/commands/report.py` — sửa: thêm `--type daily|backtest`, `--date`, `--format md|html`, `--lang vi|en`. Giữ tương thích: có `--run-id` mà không có `--type` thì là `backtest`.
-- `src/stock_analysis/cli/commands/plugins.py` — sửa nếu danh sách loại plugin được ghi cứng.
-- `docs/plugins.md` — sửa: cách viết exporter.
+- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: mục `reconcile` (`enabled`, `window_sessions`, `close_rel_tol`, `volume_rel_tol`, `max_mismatch_rate`, `max_missing_rate`).
+- `src/stock_analysis/core/models.py` — sửa: thêm `ReconcileResult` (bất biến) và `ReconcileRow`.
+- `src/stock_analysis/core/reconcile.py` — thêm: hàm thuần `compare(a, b, sessions, settings)`. Chỉ so trong khoảng hai nguồn cùng có dữ liệu. Tách riêng “ngày chỉ có ở một nguồn” với “giá đóng cửa lệch” và “khối lượng lệch”; kết luận `PASS`, `FAIL`, hoặc `NO_DATA` (không có ngày chung); giữ 20 dòng lệch lớn nhất.
+- `src/stock_analysis/core/ports.py` — sửa: thêm `ReconcileRepository` (`save_results`, `latest_results`).
+- `src/stock_analysis/adapters/storage/sqlite/reconciliations.py` — thêm: `SqliteReconciliations`; `repository.py` — sửa: ghép vào kho.
+- `src/stock_analysis/adapters/storage/sqlite/migrations/0009_sources.sql` — sửa: thêm bảng `reconciliation_results`.
+- `src/stock_analysis/pipeline/reconcile.py` — thêm: `run_reconcile(...)`: (tùy chọn) nhờ từng nguồn bảo đảm kho thô có dữ liệu, đọc file `raw` mới nhất phủ từng ngày, so, lưu kết quả, ghi báo cáo. Lỗi của một mã hoặc một nguồn không làm hỏng mã khác.
+- `src/stock_analysis/reporting/reconcile_report.py` — thêm: báo cáo `reports/reconcile/<run_id>.md` (số ngày so, số ngày thiếu mỗi bên, số dòng lệch, tỷ lệ, kết luận, 20 dòng lệch lớn nhất); có tuyên bố miễn trừ.
+- `src/stock_analysis/cli/commands/reconcile.py` — thêm: `sa reconcile [--symbols] [--sources a,b] [--from] [--to] [--fetch] [--json]`, có trợ giúp tiếng Anh. Không có `--fetch` thì chỉ đọc kho thô, không gọi mạng.
+- `src/stock_analysis/pipeline/steps.py` — sửa: thêm bước phụ `reconcile` vào `STEP_ORDER` và `POST_STEP_NAMES`, đứng trước `monitor`.
+- `src/stock_analysis/cli/composition.py` — sửa: `post_steps()` thêm `reconcile` khi `reconcile.enabled` và có ít nhất một nguồn dự phòng. Chạy bù (`notify = False`) chỉ so dữ liệu đã có trong kho thô, không gọi mạng.
+- `src/stock_analysis/pipeline/monitor.py` — sửa: điều kiện `reconcile_failed` (mỗi mã một cảnh báo, theo kết quả mới nhất) và `source_fallback` (phiên gần nhất có file thô từ nguồn không phải nguồn chính).
 
-**Lát D — trợ giúp tiếng Anh (FR-018)**
+**Lát D — sự kiện doanh nghiệp từ nguồn ngoài (FR-022)**
 
-- `src/stock_analysis/cli/help_text.py` — thêm: `bilingual(vi, en)` trả “tiếng Việt — EN: English”.
-- `src/stock_analysis/cli/output.py` — sửa: ba tùy chọn dùng chung (`--symbols`, `--config`, `--json`) có tiếng Anh.
-- `src/stock_analysis/cli/app.py` và mọi file trong `src/stock_analysis/cli/commands/` — sửa: mô tả lệnh và `help=` của tùy chọn dùng `bilingual`.
+- `src/stock_analysis/core/adjustment/merge.py` — sửa: `merge_actions(manual, inferred, *, external=None, ...)`. Thứ tự ưu tiên: nhập tay, rồi nguồn ngoài, rồi suy ra. Cùng `(mã, ngày, loại)` mà khác số liệu thì dùng bản nhập tay và thêm cảnh báo xung đột nêu cả hai giá trị. Sự kiện ngoài thay sự kiện suy ra cùng ngày.
+- `src/stock_analysis/core/adjustment/actions_hash.py` — sửa: băm cả sự kiện từ nguồn ngoài, để sự kiện mới làm bước `quality` và `adjust` bị coi là cũ và chạy lại.
+- `src/stock_analysis/pipeline/actions.py` — sửa: `ActionSources` thêm `external: CorporateActionSource | None`; `load_actions` truyền xuống `merge_actions` và gom cảnh báo xung đột vào báo cáo điều chỉnh.
+- `src/stock_analysis/reporting/adjustment_report.py` — sửa: mục “xung đột nguồn” (chỉ khi có).
+- `src/stock_analysis/cli/composition.py` — sửa: dựng `external` khi nguồn đang bật khai báo có sự kiện; không có thì `None` và ghi rõ “nguồn không có sự kiện” (tiêu chí 5).
 
-**Lát E — lớp web không phụ thuộc framework (FR-015…018)**
+**Lát E — nguồn thứ hai (FR-020)**
 
-- `src/stock_analysis/web/__init__.py` — thêm.
-- `src/stock_analysis/web/auth.py` — thêm: băm và kiểm mật khẩu bằng `hashlib.scrypt` (so sánh hằng thời gian), tạo và kiểm token phiên ký HMAC-SHA256 có hạn, bộ giới hạn đăng nhập sai (đồng hồ tiêm vào), kiểm khóa API theo bản băm.
-- `src/stock_analysis/web/i18n.py` — thêm: `Translator.t(khóa, **giá trị)` báo lỗi khi thiếu khóa; chọn ngôn ngữ theo thứ tự tham số `lang`, cookie, `delivery.language`.
-- `src/stock_analysis/web/views.py` — thêm: view-model từ các port, chỉ đọc, không biết FastAPI: tổng quan, chi tiết mã, hiệu quả thực tế, chờ duyệt (`ApprovalView` rỗng cho đến US6), và payload của API.
-- `src/stock_analysis/web/banner.py` — thêm: banner sức khỏe tính lúc xem (độ tươi dữ liệu theo đồng hồ hiện tại, phiên bị lỡ qua `collect_health`, cảnh báo đang mở, số mục chờ duyệt).
-- `src/stock_analysis/web/render.py` và `src/stock_analysis/web/templates/{base,login,overview,symbol,performance,approvals,error}.html.j2` — thêm: Jinja2 với autoescape. Mọi chuỗi qua `t()`. Chân trang luôn có tuyên bố miễn trừ song ngữ, kể cả trang đăng nhập và trang lỗi. CSS nhúng trong `base`, không có `<script>`.
-- `src/stock_analysis/adapters/storage/sqlite/connection.py`, `repository.py` — sửa: tham số `read_only` (bật `query_only`, không migrate).
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: `DeliveryConfig.dashboard` (`session_hours: 12`, `cookie_secure: true`, `login_max_attempts: 5`, `login_window_minutes: 10`, `page_size: 50`).
-- `src/stock_analysis/locales/vi.yaml`, `en.yaml` — sửa: thêm mục `ui`.
+*E1 — hạ tầng dùng chung (không phụ thuộc nguồn nào)*
 
-**Lát F — FastAPI (cần thư viện mới)**
+- `src/stock_analysis/adapters/datasource/http_client.py` — thêm: `RateLimitedClient` bọc `httpx.Client`: giới hạn `requests_per_minute` (token bucket, đồng hồ tiêm vào), timeout, thử lại có chờ tăng dần cộng nhiễu với lỗi tạm thời (timeout, 5xx, 429), không thử lại lỗi vĩnh viễn (4xx khác), dừng ngay khi bị từ chối (403, 429 vượt số lần), `User-Agent` chung chung `stock-analysis`, log mỗi lần gọi (mã, khoảng ngày, số dòng, thời gian, số lần thử).
+- `src/stock_analysis/adapters/datasource/api_envelope.py` — thêm: định dạng file JSON gộp cho một phiên (mã, khoảng ngày, dòng giá, đơn vị đã quy về đồng và cổ phiếu) và hàm đọc ngược thành `BarBatch`; nội dung xác định (không chứa thời điểm), nên cùng dữ liệu thì cùng mã băm và kho thô không lưu trùng.
+- `src/stock_analysis/adapters/datasource/api_window.py` — thêm: hàm thuần chọn khoảng ngày cần gọi cho từng mã: bỏ phiên đã đóng và đã có trong kho thô, luôn gọi lại `refetch_sessions` phiên gần nhất và phiên chưa có (FR-111, FR-902).
+- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: `data_source.refetch_sessions` (mặc định 5).
 
-- `pyproject.toml`, `uv.lock` — sửa (**chủ dự án**): thêm `fastapi`, `uvicorn`.
-- `src/stock_analysis/web/app.py` — thêm: `create_app(...)` nhận các port, đồng hồ và thiết lập đã đọc từ môi trường. Các route HTML, middleware đặt tiêu đề bảo mật (CSP `script-src 'none'`), đăng nhập, đăng xuất, kiểm quyền cho mọi route. Tắt `/docs` và `/openapi.json` mặc định.
-- `src/stock_analysis/web/api.py` — thêm: router `/api` và model phản hồi pydantic. Mọi phản hồi có `disclaimer`; `lang=vi|en`.
-- `src/stock_analysis/cli/commands/serve.py` — thêm: `sa serve [--host 127.0.0.1] [--port]`. Thiếu biến môi trường thì dừng và nêu **tên** biến.
-- `src/stock_analysis/cli/commands/auth.py` — thêm: `sa auth hash-password` (nhập ẩn, không nhận mật khẩu qua đối số) và `sa auth new-api-key` (in khóa một lần, chỉ lưu bản băm).
-- `src/stock_analysis/cli/composition.py` — sửa: `open_app(..., read_only=True)` cho `sa serve`; đọc biến môi trường của web.
+*E2 — adapter cụ thể (bị chặn đến khi chủ dự án xác nhận nguồn)*
 
-**Lát G — triển khai và tài liệu**
+- `specs/002-daily-evaluation-dashboard/research-source.md` — thêm: kết quả khảo sát. Mỗi nguồn ứng viên ghi: miễn phí thật không (chấp nhận tài khoản miễn phí tại công ty chứng khoán, theo `docs/review.md` mục 4 D1), có API trực tiếp không (không cài gói mã đóng lên máy chủ), có giá gốc và đơn vị gì, có khối lượng, chỉ số VNINDEX, VN30 và sự kiện doanh nghiệp không, giới hạn tần suất, điều khoản sử dụng (NFR-11), có cần OTP hay đăng nhập tương tác không (không chạy tự động được thì loại), độ dài lịch sử. Kết luận kèm lý do để chủ dự án xác nhận.
+- `src/stock_analysis/adapters/datasource/<id>.py` — thêm: adapter cài `MarketDataSource` bằng E1; đăng ký `register_datasource`; mọi phụ thuộc vào thư viện hay API của nguồn nằm trọn trong file này. Khai báo rõ phần nó không có (chỉ số, giá điều chỉnh, sự kiện).
+- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: cấu hình của nguồn (`base_url`, `requests_per_minute`, `timeout_seconds`, `max_attempts`, `backoff_base_seconds`); khóa API **không** nằm trong `default.yaml`, chỉ đến từ biến môi trường `SA_DATA_SOURCE__<ID>__API_KEY`.
+- `tests/fixtures/<id>/` — thêm: mẫu phản hồi thô của nguồn làm fixture cho contract test.
+- `deploy/server.env.example`, `src/stock_analysis/ops/deploy/settings.py` — sửa (chỉ khi nguồn cần khóa): thêm **tên** biến, không có giá trị; đăng ký giá trị với bộ che bí mật.
 
-- `docker-compose.yml` — sửa: thêm service `web` (cùng image, `sa serve --host 0.0.0.0`, chỉ publish `127.0.0.1:8000`, `mem_limit` nhỏ, `healthcheck` gọi `/healthz`) và `proxy` (Caddy bản cố định, chỉ service này mở cổng ra ngoài).
-- `deploy/Caddyfile` — thêm: hai chế độ (`tls internal` cổng 8443, hoặc tên miền qua `DASHBOARD_DOMAIN`), `reverse_proxy web:8000`.
-- `deploy/requirements.yaml` — sửa: `ports_free` thêm cổng của dashboard.
-- `deploy/server.env.example` — sửa: thêm **tên** các biến `DASHBOARD_USER`, `DASHBOARD_PASSWORD_HASH`, `DASHBOARD_SESSION_SECRET`, `API_KEY_HASH`, `DASHBOARD_DOMAIN`, `DASHBOARD_PORT`; không có giá trị.
-- `src/stock_analysis/ops/deploy/flow.py`, `settings.py` — sửa: ghi các biến trên vào `.env` mode 600; tạo `DASHBOARD_SESSION_SECRET` nếu chưa có và giữ nguyên khi cài lại; chép `Caddyfile`.
-- `docs/operations.md` — sửa: mục Dashboard (truy cập, đường hầm SSH, chứng chỉ, đổi mật khẩu, xoay khóa API), sửa dòng “Cổng”, thêm mục nghiệm thu.
-- `specs/002-daily-evaluation-dashboard/data-model.md` — sửa: hai bảng mới, quy tắc scorecard.
-- `specs/002-daily-evaluation-dashboard/contracts/dashboard.md` — thêm: route, API, cookie, tiêu đề bảo mật, biến môi trường, khung snapshot scorecard.
+**Tài liệu**
+
+- `docs/operations.md` — sửa: mục “Nguồn dữ liệu”: bật nguồn dự phòng, đặt khóa vào `.env`, đọc cảnh báo `source_fallback`, `reconcile_failed`, `quality_blocked`, chạy `sa reconcile` tay.
+- `specs/002-daily-evaluation-dashboard/data-model.md` — sửa: ba thay đổi bảng, bảng `reconciliation_results`, quy tắc cổng.
+- `specs/002-daily-evaluation-dashboard/contracts/sources.md` — thêm: khung báo cáo và JSON của `sa reconcile`, mã thoát, ba loại cảnh báo mới, khung file JSON gộp của nguồn API.
 - `specs/002-daily-evaluation-dashboard/quickstart.md`, `CHANGELOG.md` — sửa.
-
-**Test** (đặt tên theo thư mục hiện có; test viết trước mã, constitution II)
-
-- Lát A: `tests/unit/test_locales.py`, `test_explain.py`, `tests/contract/test_repository_explanations.py`, `tests/integration/test_analyze_explanations.py`, `test_cli_explain.py`. Sửa `test_config_schema.py`, `test_migrator.py`, `test_cli_config_db.py` (phiên bản schema 7 thành 8; tìm mọi chỗ ghi cứng số 7), `test_analyze*.py`, test `forecast_view`.
-- Lát B: `tests/unit/test_scorecard.py`, `test_scorecard_band.py`, `tests/contract/test_repository_scorecards.py`, `tests/integration/test_scorecard_usecase.py`, `test_cli_scorecard.py`. Sửa test của `backtest/evaluate.py` theo tên mới.
-- Lát C: `tests/unit/test_daily_report.py`, `test_price_chart.py`, `test_exporters.py`, `tests/integration/test_report_step.py`, `test_cli_report.py`. Sửa `test_auto.py`, `test_cli_run_loop.py`, `test_evaluate_performance.py`.
-- Lát D: `tests/unit/test_cli_help.py`.
-- Lát E: `tests/unit/test_web_auth.py`, `test_web_i18n.py`, `test_web_views.py`, `test_web_render.py`, `tests/contract/test_repository_read_only.py`. Sửa `test_architecture.py`.
-- Lát F: `tests/integration/test_web_app.py`, `test_web_api.py`, `test_web_performance.py`, `test_cli_serve.py`, `test_cli_auth.py`.
-- Lát G: sửa `tests/unit/test_container_files.py`, `test_deploy_flow.py`, `test_deploy_preflight.py`, `test_no_server_credentials.py`.
 
 ## Dữ liệu／giao diện thay đổi
 
-**Migration `0008_explanations_scorecards.sql`** (phiên bản schema 7 thành 8).
+**Migration `0009_sources.sql`** (phiên bản schema 8 thành 9). SQLite không sửa được ràng buộc `CHECK`, nên ba bảng sau được dựng lại và **giữ nguyên mọi dòng**.
 
-| Bảng | Cột chính | Quy tắc |
+| Bảng | Thay đổi | Ghi chú |
 |---|---|---|
-| `forecast_explanations` | `forecast_id`, `lang` (`vi`, `en`), `text`, `template_version`, `backfilled`, `created_at`. Khóa chính `(forecast_id, lang)` | Chỉ-thêm: trigger chặn sửa, xóa, ghi đè như `forecasts` |
-| `scorecard_snapshots` | `snapshot_id`, `data_day`, `model_spec_version`, `backtest_run_id` (có thể trống), `outcomes_digest`, `payload` (JSON), `run_id`, `code_version`, `created_at`. Duy nhất `(data_day, model_spec_version)` | Dữ liệu dẫn xuất, tính lại được: cùng `outcomes_digest` thì không ghi; khác thì thay dòng của ngày đó |
+| `pipeline_runs` | `status` thêm `blocked` | Không bảng nào tham chiếu tới bảng này |
+| `alerts` | `kind` thêm `quality_blocked`, `source_fallback`, `reconcile_failed`; tạo lại index duy nhất `alerts_one_open` | Cảnh báo trùng vẫn được gom bằng chỉ mục này |
+| `daily_bars_history` | `reason` thêm `source_switch`; tạo lại `daily_bars_history_by_symbol` | Dòng cũ giữ lý do cũ |
+| `reconciliation_results` (mới) | `run_id`, `symbol`, `source_a`, `source_b`, `date_from`, `date_to`, `sessions`, `compared`, `only_a`, `only_b`, `close_mismatch`, `volume_mismatch`, `missing_rate`, `mismatch_rate`, `verdict` (`PASS`, `FAIL`, `NO_DATA`), `worst` (JSON, tối đa 20 dòng), `thresholds` (JSON), `created_at`. Khóa chính `(run_id, symbol, source_a, source_b)` | Chỉ-thêm: trigger chặn sửa và xóa, giống `forecast_explanations` |
 
-**Khung `payload` của snapshot** (chi tiết ở `contracts/dashboard.md`): danh sách ô, mỗi ô gồm `scope` (`all` hoặc mã), `horizon`, `window` (`60`, `120`, `250`, `all`), `n`, `n_effective`, `sessions`, `status` (`ok`, `insufficient`), `reason` (`window_not_full`, `low_effective_samples`, trống), và `metrics` gồm `balanced_accuracy`, `brier`, `directional_diff`. Mỗi chỉ số có `value`, `ci`, `baseline_diff` theo năm baseline, `band` và `position`. Hàng theo mã và theo phương pháp chỉ có giá trị, khoảng tin cậy và `n`, không có vị trí so với dải, vì số mẫu hiệu dụng chỉ tính cho tập gộp.
+**Quy tắc cổng chất lượng**
 
-**Quy tắc scorecard**
+- Với mã tại ngày `as_of`, lấy các vấn đề `data_quality_issues` của lần `quality` gần nhất, chỉ xét ngày nằm trong `lookback_sessions` phiên cuối tính đến `as_of`.
+- Bị chặn khi số vấn đề mức `ERROR` vượt `max_error_issues`, hoặc tỷ lệ phiên thiếu (`Q_MISSING_DAY`) vượt `max_missing_rate`. Lý do ghi rõ quy tắc, ngày và số liệu.
+- Thứ tự kiểm: lý do từ dữ liệu (tạm ngừng, thiếu lịch sử, không có giá) rồi lý do chưa kiểm tra (`freshness`) rồi cổng. Cổng chỉ chạy khi hai bước trước đã qua, vì dữ liệu `quality` phải còn mới thì mới đáng tin.
+- `enabled: false` tắt cổng, trả về hành vi cũ.
 
-- Cửa sổ 60, 120, 250 là số **phiên có kết quả**. Chưa đủ số phiên thì không tính, ghi `insufficient` (`window_not_full`). Cửa sổ “lũy kế” luôn tính.
-- Số mẫu hiệu dụng dưới `min_effective_samples` (30) thì `insufficient` (`low_effective_samples`): giao diện ghi “chưa đủ mẫu”, **không tô màu tốt hay xấu**, nhưng vẫn hiện giá trị và khoảng tin cậy.
-- Chỉ dòng thống kê chính (kết quả `ok` của dự báo thật đầu tiên, chưa bị chấm lại) được tính. Kết quả `suspect` và `unevaluable` bị loại.
-- Dải kỳ vọng: từ lần backtest gần nhất (`ok`) có cùng `model_spec_version`. Không có thì `band = null` kèm lý do “chưa có backtest cho model spec này”.
-- “Tốt” hay “xấu” của vị trí so với dải phụ thuộc chỉ số (Brier càng thấp càng tốt, các chỉ số còn lại ngược lại); bảng cực tính nằm trong mã, không viết ở template.
+**Quy tắc đối chiếu**
 
-**Cấu hình mới** (đều có mặc định; chỉ đổi `config_version`, **không đổi `model_spec_version`**, test sẽ kiểm như ở US2):
+- Khoảng so = giao của khoảng dữ liệu hai nguồn, cắt theo `window_sessions` (hoặc `--from`, `--to`). Ngày chỉ có ở một nguồn **ngoài** khoảng của nguồn kia không bị tính là thiếu.
+- Một ngày “lệch giá” khi `|close_a − close_b| / close_a > close_rel_tol`; “lệch khối lượng” khi vượt `volume_rel_tol`. Chỉ dùng giá gốc (dataset `raw`).
+- `FAIL` khi `mismatch_rate > max_mismatch_rate` hoặc `missing_rate > max_missing_rate`. Mỗi lần so lưu cả ngưỡng đã dùng để kết quả cũ vẫn đọc được khi ngưỡng đổi.
+
+**Cấu hình mới** (đều có mặc định; chỉ đổi `config_version`, **không đổi `model_spec_version`**, có test kiểm):
 
 ```yaml
-monitoring: {disk_percent_max: 80, data_stale_sessions: 1, scorecard_windows: [60, 120, 250], scorecard_band: [0.05, 0.95], min_effective_samples: 30}
-explanation: {max_same_direction: 3, max_opposing: 2}
-delivery:
-  language: vi
-  dashboard: {session_hours: 12, cookie_secure: true, login_max_attempts: 5, login_window_minutes: 10, page_size: 50}
+data_source:
+  primary: csv_cafef
+  fallback: []            # ví dụ: [<id nguồn thứ hai>] sau khi chủ dự án xác nhận
+  refetch_sessions: 5
+quality:
+  gate: {enabled: true, lookback_sessions: 20, max_error_issues: 0, max_missing_rate: 0.10}
+reconcile:
+  enabled: true           # chỉ chạy khi có ít nhất một nguồn dự phòng
+  window_sessions: 20
+  close_rel_tol: 0.005
+  volume_rel_tol: 0.05
+  max_mismatch_rate: 0.02
+  max_missing_rate: 0.05
 ```
 
-**Biến môi trường** (chỉ nằm trong `.env` mode 600 trên máy chủ; không bao giờ vào mã, cấu hình, log hay tài liệu):
+**CLI mới hoặc đổi**: `sa reconcile`; `sa ingest --source ID`; `sa run daily --steps` và `sa rerun` nhận thêm bước `reconcile`; trạng thái `blocked` xuất hiện ở `sa analyze` và `sa run daily` (`--json` và bảng). Trợ giúp mọi lệnh và tùy chọn mới có tiếng Anh (FR-018). Chi tiết ở `contracts/sources.md`.
 
-| Biến | Ghi chú |
-|---|---|
-| `DASHBOARD_USER`, `DASHBOARD_PASSWORD_HASH` | Bản băm `scrypt` do `sa auth hash-password` in ra |
-| `DASHBOARD_SESSION_SECRET` | Khóa ký cookie; deploy tạo một lần và giữ khi cài lại |
-| `API_KEY_HASH` | Bản băm của khóa API do `sa auth new-api-key` tạo |
-| `DASHBOARD_DOMAIN`, `DASHBOARD_PORT` | Tùy chọn, cho service `proxy` |
+**Cảnh báo mới** (chủ thể là gì thì gom theo đó, mỗi điều kiện một cảnh báo đang mở):
 
-**Route HTTP** (chi tiết ở `contracts/dashboard.md`):
-
-| Route | Xác thực | Nội dung |
-|---|---|---|
-| `GET /healthz` | Không | Chỉ “còn sống”, không có dữ liệu; cho `healthcheck` của Docker |
-| `GET /login`, `POST /login`, `POST /logout` | — | Đăng nhập, đăng xuất. Hai route `POST` là route duy nhất không phải `GET` |
-| `GET /` | Phiên | Tổng quan 5 mã × 2 khung: xu thế, điểm hoặc xác suất, độ tin cậy, thay đổi so với hôm trước |
-| `GET /symbols/{mã}` | Phiên | Giải thích, lý do ngược chiều, vùng giá, đóng góp từng phương pháp, biểu đồ |
-| `GET /performance` | Phiên | Scorecard, baseline sống, dải kỳ vọng; “chưa có dự báo đáo hạn” khi chưa có |
-| `GET /approvals` | Phiên | Rỗng cho đến US6, kèm lệnh CLI duyệt |
-| `GET /figures/{ngày}/{mã}.svg` | Phiên | Hình đã vẽ sẵn; kiểm ngày và mã theo danh sách cấu hình, chặn đi ra ngoài thư mục |
-| `GET /api/health`, `symbols`, `forecasts/latest`, `forecasts`, `forecasts/{id}`, `scorecard`, `monitor`, `approvals`, `experiments`, `backtests`, `backtests/{run_id}`, `data-status` | Phiên hoặc khóa API | JSON theo F8.03, có `disclaimer`, `lang` |
-
-Mọi trang có banner sức khỏe và nút chuyển `vi`/`en` (đổi bằng `?lang=` và cookie, không cần JavaScript). Biểu đồ được nhúng bằng thẻ ảnh trỏ vào `/figures/...`, nên trình duyệt coi SVG là ảnh và không chạy mã bên trong.
-
-**CLI mới hoặc đổi**: `sa explain`, `sa scorecard`, `sa serve`, `sa auth hash-password|new-api-key`; `sa report` thêm tham số; trợ giúp mọi lệnh có tiếng Anh. Mã thoát theo quy ước `run_command`.
-
-**Tệp trên máy chủ**: `data/artifacts/reports/daily/<ngày>/{vi,en}/report.{md,html}` và `.../figures/`. Thư mục này nằm trong `data/artifacts` nên đã được sao lưu (US2).
+| Loại | Chủ thể | Khi nào | Tự đóng |
+|---|---|---|---|
+| `quality_blocked` | Mã | Dòng `analyze` mới nhất của mã là `blocked` | Khi mã không còn bị chặn |
+| `source_fallback` | Phiên | Phiên gần nhất có file thô từ nguồn không phải nguồn chính | Khi sang phiên mới mà nguồn chính phục hồi |
+| `reconcile_failed` | Mã | Kết quả đối chiếu mới nhất của mã là `FAIL` | Khi kết quả mới nhất là `PASS` |
 
 ## Cách kiểm thử
 
-Test viết trước mã (constitution II). Làm đúng thứ tự lát. Ánh xạ tiêu chí chấp nhận của US3 (và FR-012…FR-019):
+Test viết trước mã (constitution II), theo thứ tự lát; mỗi lát có task “xác nhận thất bại” trong `tasks.md`. Không test nào gọi mạng hay dùng giờ hệ thống: nguồn giả, `httpx.MockTransport`, đồng hồ giả.
+
+**Ánh xạ tiêu chí chấp nhận của US4**
 
 | Tiêu chí | Cách kiểm |
 |---|---|
-| 1. Tổng quan 5 mã × 2 khung | `test_web_views.py`: 10 ô có xu thế, độ tin cậy và thay đổi so với hôm trước (đổi nhãn, giữ nguyên, chưa có hôm trước). `test_web_app.py`: trang trả đủ sau khi đăng nhập |
-| 2. Chi tiết mã | `test_web_views.py`, `test_web_render.py`: có giải thích, lý do ngược chiều khi có, vùng giá, đóng góp từng phương pháp, thẻ ảnh biểu đồ; thiếu hình thì trang vẫn tải và nói “chưa có biểu đồ” |
-| 3. Lỡ 3 phiên liên tiếp | `test_web_views.py` (banner) với đồng hồ giả và lịch có cuối tuần, ngày lễ: banner nêu đúng 3 phiên, không có ngày nghỉ. `test_web_app.py`: banner có ở **mọi** trang |
-| 4. Chưa đăng nhập | `test_web_app.py`: mọi route trong `app.routes` (trừ `/healthz`, `/login`) trả trang đăng nhập hoặc 401 nếu là API; `/openapi.json` cũng bị chặn |
-| 5. Chưa đủ mẫu hiệu dụng | `test_scorecard.py`: dưới 30 thì `insufficient`. `test_web_render.py`: hiện “chưa đủ mẫu”, **không có lớp CSS tốt hay xấu**, vẫn có giá trị và khoảng tin cậy |
-| 6. Xác suất chưa hiệu chỉnh | `test_explain.py`, `test_daily_report.py`, `test_web_render.py`: `calibrated = false` thì chữ là “điểm tin cậy” (en: “confidence score”), không có “xác suất” (en: “probability”). Hàm chọn từ có test riêng cho `calibrated = true` vì `Forecast` hiện chỉ cho `false` |
-| 7. Chưa có dự báo đáo hạn | `test_scorecard_usecase.py`, `test_web_views.py`: mục hiệu quả thực tế hiện “chưa có dự báo đáo hạn” |
-| 8. Thiếu bản dịch, thiếu tuyên bố miễn trừ | `test_locales.py`: hai file cùng bộ khóa; mọi `REASON_CODES` có mẫu ở cả hai file; mã do phương pháp thật phát ra thuộc `REASON_CODES`. `test_web_i18n.py`: quét AST mọi template, mỗi khóa `t('…')` phải có. `test_web_app.py`: duyệt `app.routes`, route nào thiếu cả hai câu miễn trừ thì thất bại (kể cả đăng nhập, lỗi 404). Trang `en` không được có ký tự có dấu tiếng Việt ngoài dữ liệu nguồn |
-| 9. Pipeline chết hẳn | `test_web_views.py`, `test_web_api.py`: đồng hồ giả tiến lên, không tiến trình nào ghi gì, banner và `/api/health` vẫn báo dữ liệu cũ |
-| 10. Dưới 2 giây, đọc được trên điện thoại | `test_web_performance.py`: dữ liệu mẫu 5 mã nhiều năm; kiểm số truy vấn cơ sở dữ liệu và không vẽ hình lúc xem; một phép đo thời gian với ngưỡng 2 giây (có biên rộng). `test_web_render.py`: có `viewport`, bảng cuộn ngang. **Thủ công** trên VPS và điện thoại thật |
+| 1. Nguồn chính lỗi, dùng dự phòng, từng dòng ghi đúng nguồn | `tests/unit/test_fetch_with_fallback.py`: `failed` thì chuyển sang nguồn kế, thứ tự theo cấu hình, ghi mọi lần thử; `not_published` thì **không** chuyển; mọi nguồn đều lỗi thì `failed` kèm lý do của từng nguồn. `tests/integration/test_ingest_fallback.py`: sau nạp, cột `source` của từng dòng `daily_bars` là nguồn thật sự trả file; `sa ingest --source` |
+| 2. Tách “thiếu ngày” và “lệch giá”, đạt hoặc không theo ngưỡng | `tests/unit/test_reconcile.py` (hàm thuần, dữ liệu có ngày thiếu và giá lệch cố ý, số tính tay), `tests/integration/test_reconcile_usecase.py`, `tests/integration/test_cli_reconcile.py`, `tests/unit/test_reconcile_report.py` |
+| 3. Mã có lỗi nghiêm trọng gần đây: không dự báo, báo cáo nêu lý do, mã khác vẫn chạy | `tests/unit/test_quality_gate.py` (biên: đúng ngưỡng, ngoài `lookback`, vấn đề sau `as_of` bị bỏ qua, `enabled: false`); `tests/integration/test_analyze_gate.py` (không có `Forecast`, dòng `blocked` kèm lý do, 4 mã còn lại có dự báo); `tests/unit/test_daily_report.py` (lý do hiện trong báo cáo ngày) |
+| 4. Nhập tay và nguồn ngoài khác nhau: dùng nhập tay, báo xung đột | `tests/unit/test_merge_actions.py` mở rộng: nhập tay thắng, cảnh báo nêu cả hai số liệu; sự kiện ngoài thay sự kiện suy ra; `tests/unit/test_actions_hash.py`: sự kiện ngoài đổi thì băm đổi |
+| 5. Thiếu chỉ số hoặc sự kiện: ghi phần thiếu, không dừng | `test_ingest_fallback.py` với nguồn giả không có chỉ số, không có giá điều chỉnh: `notes` nêu đúng phần thiếu, mã thoát không phải lỗi; `ActionSources.external = None` chạy bình thường |
+| 6. Khác quy ước điều chỉnh: so trên giá gốc | `test_reconcile.py`: hai nguồn có file giá điều chỉnh khác nhau nhưng giá gốc giống nhau thì `PASS`; thay đổi giá điều chỉnh không đổi kết luận |
 
-Kiểm thêm:
+**Kiểm thêm**
 
-- **FR-012 nhất quán**: `test_explain.py` với nhãn `UP`, `DOWN`, `SIDEWAYS`: câu mở đầu chỉ có từ của đúng nhãn; giới hạn K và M; xác định (chạy hai lần cho cùng văn bản); sửa mẫu câu sau đó **không** đổi bản đã lưu (`test_analyze_explanations.py`); lưu giải thích lỗi thì dự báo cũng không được lưu (cùng transaction).
-- **FR-019 khớp F7.02**: `test_scorecard.py` dựng cùng một bộ dự báo, chạy `evaluate()` và scorecard, so từng số; một ví dụ tính tay làm nguồn độc lập. Mô phỏng một predictor ổn định với hạt giống cố định: chỉ số nằm trong dải của chính nó ở khoảng 90% số cửa sổ (F11.01).
-- **Model spec không gộp**: `test_scorecard_usecase.py` hai model spec có dự báo thật thì ra hai snapshot riêng; kết quả `suspect`, đã bị thay thế bị loại.
-- **Báo cáo**: `test_daily_report.py`: bốn đầu ra (`vi`/`en` × `md`/`html`) đều có tuyên bố miễn trừ song ngữ; mã không có dự báo vẫn xuất hiện kèm lý do; HTML không tải tài nguyên ngoài. `test_price_chart.py`: dữ liệu vẽ tại ngày `D` giống hệt khi thêm dữ liệu sau `D` (constitution I).
-- **FR-014**: `test_exporters.py` đăng ký một exporter giả từ thư mục `plugins/` giả, bước `report` gọi nó mà không sửa lõi.
-- **Vòng lặp thật**: `test_auto.py` và `test_cli_run_loop.py` chứng minh `run_auto` và `sa run loop --once` chạy `monitor` (kèm scorecard) và `report` (sửa chỗ 2 ở bảng đầu file). `test_report_step.py`: bước `report` lỗi thì dự báo đã lưu còn nguyên và `DailyResult.status` không đổi.
-- **Chỉ đọc** (FR-017): `test_repository_read_only.py` mọi lệnh ghi bị từ chối; `test_web_app.py` duyệt `app.routes`, ngoài `/login` và `/logout` không có phương thức nào khác `GET`.
-- **Bảo mật**: `test_web_auth.py` (token bị sửa, hết hạn, đổi khóa ký; đăng nhập sai quá số lần thì bị chặn rồi mở lại sau cửa sổ; so sánh hằng thời gian). `test_web_app.py`: cookie có `HttpOnly`, `SameSite=Strict`, `Secure`; tiêu đề `Content-Security-Policy` có `script-src 'none'`; văn bản lý do chứa `<script>` được thoát đúng; `/figures/..%2f` bị từ chối. `test_cli_serve.py`: thiếu biến thì dừng và chỉ nêu tên biến, không in giá trị. `test_no_server_credentials.py` mở rộng cho các biến mới. `test_cli_auth.py`: mật khẩu không xuất hiện trong đầu ra, log hay đối số.
-- **API**: `test_web_api.py` gọi từng endpoint; không khóa thì 401; schema phản hồi khớp `app.openapi()`; `lang=en` trả tiếng Anh; phân trang; không có endpoint ghi.
-- **Trợ giúp tiếng Anh**: `test_cli_help.py` duyệt cây lệnh `click`, lệnh hoặc tùy chọn nào thiếu phần “EN:” thì thất bại.
-- **Kiến trúc**: `test_architecture.py`: `core/` không import `web/`, `reporting/` hay adapter; chỉ `web/app.py` và `web/api.py` được import `fastapi`; chỉ `web/auth.py` biết cách băm.
-- **Hiệu năng (SC-008, F8.02)**: `test_evaluate_performance.py`: `report` cộng scorecard cho 5 mã nhiều năm dưới 1 phút, cả pipeline vẫn dưới 5 phút.
-- **Container**: `test_container_files.py`: `web` chỉ publish `127.0.0.1`, có `mem_limit`, không có giá trị bí mật; chỉ `proxy` mở cổng ra ngoài; `Caddyfile` có `tls` và `reverse_proxy`.
-- **Không đổi hành vi cũ**: toàn bộ test hiện có vẫn xanh; `config_version` đổi nhưng `model_spec_version` không đổi.
-- **Chất lượng mã**: `uv run python scripts/check.py` ở cuối mỗi lát.
+- **FR-020 / F1.01** (`tests/unit/test_http_client.py`, `test_api_window.py`, `test_api_envelope.py`): 429 hoặc timeout thì thử lại đúng số lần với thời gian chờ tăng dần, vượt thì lỗi nêu mã và khoảng ngày; không vượt `requests_per_minute` (đồng hồ giả); gọi hai lần cùng khoảng ngày cũ thì lần hai không có yêu cầu mạng; phiên chưa có ở lần đầu thì lần sau vẫn gọi và lấy được; cùng dữ liệu cho cùng mã băm. Adapter cụ thể (E2): contract test với fixture thô: đúng schema chuẩn, đúng đơn vị đồng và cổ phiếu, `source` và `ingested_at` đầy đủ.
+- **Bất biến dữ liệu cũ** (`tests/contract/test_migrator_0009.py`): tạo cơ sở dữ liệu ở phiên bản 8 có dòng ở ba bảng, nâng lên 9, mọi dòng còn nguyên; ràng buộc mới nhận giá trị mới và vẫn từ chối giá trị lạ; `alerts_one_open` còn hiệu lực; `reconciliation_results` chặn sửa và xóa. Sửa `test_migrator.py`, `test_cli_config_db.py` (tìm mọi chỗ ghi cứng số 8).
+- **Đổi nguồn không phải “nguồn sửa giá”** (`tests/unit/test_bar_merge.py`): dòng cũ từ nguồn dự phòng, dòng mới từ CafeF khác giá thì `source_switch`, không có cảnh báo “Nguồn sửa giá”; cùng nguồn khác giá thì vẫn `source_revision`.
+- **Dựng lại nhiều nguồn** (`tests/integration/test_reprocess_multisource.py`): một phiên lấy từ dự phòng, hôm sau CafeF phủ lên; xóa `daily_bars`, `reprocess` chỉ từ kho thô cho đúng `daily_bars` và `daily_bars_history` như trước.
+- **Vòng lặp tự động** (`tests/unit/test_auto_decision.py`, `tests/integration/test_cli_run_loop.py`): mã bị chặn không làm `sa run loop` chạy lại cả ngày, không sinh `pipeline_failed`; vẫn đúng một cảnh báo `quality_blocked`.
+- **Cảnh báo** (`tests/integration/test_monitor_usecase.py` mở rộng): mỗi tình huống mới đúng một cảnh báo, chạy lại không sinh trùng, hết điều kiện thì tự đóng.
+- **Bước phụ `reconcile`** (`tests/unit/test_steps.py`, `tests/integration/test_reconcile_step.py`): đứng trước `monitor`; không bật khi không có nguồn dự phòng; lỗi bước này không làm mất dự báo đã lưu và không đổi `DailyResult.status`; chạy bù không gọi mạng.
+- **Cấu hình** (`tests/unit/test_config_schema.py`): giá trị mặc định, từ chối số âm, ngưỡng ngoài `(0, 1]`, `fallback` trùng `primary`; `model_spec_version` không đổi.
+- **Plugin cũ không vỡ** (`tests/unit/test_composition_sources.py`): adapter không khai báo `symbols` vẫn được dựng như trước; adapter có khai báo thì nhận danh sách mã.
+- **Kiến trúc** (`test_architecture.py`): `core/reconcile.py` và `core/quality/gate.py` không import `reporting/`, adapter hay `httpx`; chỉ file adapter được import thư viện của nguồn.
+- **Trợ giúp tiếng Anh** (`test_cli_help.py`): `sa reconcile` và tùy chọn mới thiếu phần “EN:” thì thất bại.
+- **Bí mật** (`tests/unit/test_no_server_credentials.py`, chỉ khi E2 cần khóa): khóa mẫu không xuất hiện trong log, thông báo lỗi, `config_versions.snapshot` (bộ che `config/version.py` đã che khóa tên `api_key`), file tạo ra; `server.env.example` chỉ có tên biến.
+- **Hiệu năng (SC-008)** (`tests/integration/test_evaluate_performance.py` mở rộng): pipeline 5 mã với bước `reconcile` bật và nguồn giả vẫn dưới 5 phút; số yêu cầu mạng mỗi ngày của bước `reconcile` là O(số mã), không phải O(số mã × số phiên).
+- **Không đổi hành vi cũ**: `fallback: []` và không có nguồn thứ hai thì mọi test hiện có xanh, pipeline chạy y như trước. Cổng chất lượng mặc định bật nên các test dùng dữ liệu có lỗi mức `ERROR` cố ý phải được rà soát (liệt kê trong `tasks.md`).
+- **Chất lượng mã**: `uv run python scripts/check.py` ở cuối mỗi lát (chủ dự án chạy bản đầy đủ).
 
-**Nghiệm thu thủ công trên VPS** (ghi kết quả vào `implement-report.md`, không tick thay chủ dự án): tiêu chí 10 (thời gian tải và hiển thị trên điện thoại thật), kết nối mã hóa từ ngoài, dừng container `app` rồi xem banner sau một phiên, SC-005 và SC-006 trên máy chủ thật, SC-002 (14 phiên liên tiếp có chấm điểm và scorecard mỗi ngày), mức RAM của `web` và `proxy` bằng `docker stats`.
+**Nghiệm thu thủ công** (ghi kết quả vào `implement-report.md`, không tick thay chủ dự án; cần nguồn thật nên chỉ làm được sau E2): (a) trỏ `data_source.csv_cafef.base_url` sang địa chỉ sai trên bản chạy thử, xem phiên được lấy từ nguồn dự phòng, có cảnh báo `source_fallback`, rồi khôi phục địa chỉ đúng và xem phiên hôm sau chuyển về CafeF; (b) chạy `sa reconcile` cho 5 mã trên ít nhất 60 phiên thật và xem kết luận `PASS`, `FAIL` có hợp lý với các ngưỡng mặc định không (nếu không, đề xuất ngưỡng mới vào `implement-report.md`); (c) chạy pipeline 5 phiên liên tiếp với nguồn thật để xác nhận không vượt giới hạn tần suất; (d) kiểm điều khoản sử dụng của nguồn đã chọn (NFR-11).
 
 ## Rủi ro
 
 | Rủi ro | Mức | Cách giảm |
 |---|---|---|
-| Chủ dự án chưa thêm `fastapi`, `uvicorn` nên lát F và G không làm được | Cao (về tiến độ) | Dồn logic vào lát E, kiểm được ngay. Lát A–E tự có giá trị: giải thích, scorecard, báo cáo offline. Việc cần làm ghi rõ ở đầu file |
-| Báo cáo và scorecard không chạy trên máy chủ vì `run_auto` không truyền `post_steps` | Cao | Sửa ở lát C; test chạy qua `run_auto` và `sa run loop --once`; test trong `test_cli_run_loop.py` kiểm có dòng `pipeline_runs` bước `report` |
-| Mật khẩu, khóa API hay khóa ký lọt vào log, mã, tài liệu | Cao | Chỉ lưu bản băm; nhập mật khẩu ẩn; test quét mở rộng; `detect-secrets`; `.env` mode 600 và nằm trong `.gitignore`, `.dockerignore` |
-| Chữ ký phiên tự viết có lỗi | Trung bình | Dùng đúng HMAC-SHA256 và `hmac.compare_digest`; token chỉ chứa tên người dùng và hạn; test giả mạo, hết hạn, đổi khóa. Một người dùng, bề mặt nhỏ |
-| Trang chậm hơn 2 giây vì banner `collect_health` đọc cả lịch sử giá để tìm ngày mới nhất | Trung bình | Chỉ xét từ phiên hoàn tất gần nhất; đo số truy vấn; nếu vượt ngân sách thì thêm truy vấn `MAX(date)` cho từng mã thay vì nạp cả bảng giá |
-| RAM máy chủ dùng chung chỉ khoảng 2,4 GiB, thêm `web` và `proxy` làm hết bộ nhớ | Trung bình | Không vẽ hình lúc xem; `mem_limit` nhỏ cho hai service; đo `docker stats` lúc nghiệm thu; Caddy bản cố định, nhẹ |
-| Chứng chỉ tự ký làm trình duyệt điện thoại báo không tin cậy | Trung bình | Tài liệu nêu rõ; có tên miền thì dùng chế độ tự xin chứng chỉ; đường hầm SSH luôn dùng được |
-| Dải kỳ vọng sai vì backtest khác model spec hoặc quá cũ | Trung bình | Chỉ vẽ khi `model_spec_version` trùng; ghi `backtest_run_id` vào snapshot; không có thì nói rõ, không đoán |
-| Người đọc hiểu scorecard nhầm khi mẫu nhỏ | Trung bình | Dưới 30 mẫu hiệu dụng thì “chưa đủ mẫu” và không tô màu; luôn hiện khoảng tin cậy và chênh lệch so với baseline |
-| Giải thích tiếng Việt và tiếng Anh lệch nhau hoặc lệch nhãn | Trung bình | Câu mở đầu chỉ lấy từ `label`; test nhất quán theo cả ba nhãn; hai file mẫu bị kiểm cùng bộ khóa |
-| Giải thích bù cho dự báo cũ dùng mẫu câu mới | Thấp | Ghi `backfilled` và `template_version`; hiển thị không phân biệt, nhưng truy ngược được |
-| Báo cáo ngày và snapshot scorecard bị tạo lại, ghi đè bản cũ | Thấp | Cả hai là dữ liệu dẫn xuất, tính lại được từ dự báo và kết quả vốn bất biến; ghi ở Complexity Tracking |
-| Số `7` của phiên bản schema nằm rải rác trong test | Thấp | Tìm theo `rg "\b7\b"` ở `test_migrator.py`, `test_cli_config_db.py` như đã làm ở US1 và US2 |
-| Đổi tên `_Scored`, `_Resampler` làm vỡ test backtest | Thấp | Chỉ đổi tên, không đổi hành vi; chạy toàn bộ test backtest ngay sau khi đổi |
-| Biểu đồ matplotlib không tương tác được như Plotly | Thấp | Chấp nhận ở đợt này; hàm vẽ tách riêng để đổi sau |
+| Chủ dự án chưa xác nhận nguồn nên lát E2 không làm được; lát B–D chỉ có giá trị thật khi E2 xong | Cao (về tiến độ) | Lát A có giá trị ngay. Lát B–D và E1 làm xong bằng nguồn giả, nên khi nguồn được chọn chỉ còn viết adapter. Việc cần làm ghi rõ ở đầu file |
+| Không có nguồn miễn phí nào đủ tốt (có API trực tiếp, không cần OTP, đủ lịch sử, đúng điều khoản) | Trung bình | `research-source.md` ghi lý do loại từng ứng viên. Spec cho phép tài khoản miễn phí tại công ty chứng khoán; nếu vẫn không có, đây là kết luận hợp lệ và đợt này dừng ở lát A–D, báo lại chủ dự án |
+| Cổng chất lượng mặc định quá chặt, chặn nhầm mã vì một lỗi cũ | Trung bình | Chỉ xét 20 phiên cuối; lý do nêu quy tắc, ngày và số liệu; ngưỡng và `enabled` đổi qua cấu hình; báo cáo ngày và cảnh báo nói rõ để chủ dự án nhận ra ngay. Hiệu chỉnh khi có dữ liệu thật |
+| Cổng áp cho dự báo hằng ngày nhưng không áp cho backtest, nên điều kiện của hai bên khác nhau | Thấp | Backtest chạy trên lịch sử và đã có kiểm tra độ mới. Áp cổng theo từng ngày lịch sử cần dữ liệu chất lượng tại đúng thời điểm, hiện không có. Ghi ở `data-model.md`; không dùng cổng để diễn giải kết quả backtest |
+| Khối lượng hai nguồn khác đơn vị (cổ phiếu hay lô) hoặc giá khác đơn vị (nghìn đồng) làm đối chiếu báo lệch giả | Trung bình | Adapter phải quy về đồng và cổ phiếu (F1.01 bước 5); contract test bắt buộc kiểm đơn vị; báo cáo đối chiếu in tỷ số trung vị `close_a / close_b` để lệch đơn vị lộ ra ngay |
+| Dùng dữ liệu nguồn dự phòng chất lượng thấp hơn CafeF, rồi CafeF thay lại làm kết quả đã chấm đổi | Trung bình | Lý do `source_switch` ghi rõ dòng bị thay; `input_hash` của dự báo vẫn chứng minh dự báo dùng dữ liệu nào; không sửa dự báo hay kết quả đã lưu (constitution V) |
+| Phiên dự phòng thiếu file giá điều chỉnh và chỉ số, nên điều chỉnh giá và sức mạnh tương đối của phiên đó yếu hơn | Thấp | Ghi `notes`; `Q_FILE_DATE_GAP` báo; CafeF phát hành lại thì tự lấp. Dự báo hôm đó vẫn mang `input_hash` nên truy ra được |
+| Nguồn API đổi định dạng hoặc ngừng | Trung bình | Mọi phụ thuộc nằm trong một file adapter; kho thô giữ phản hồi gốc; lỗi định dạng báo rõ và chuyển sang nguồn khác, không lưu vào bảng giá (F1.01 bước 6) |
+| Vượt giới hạn tần suất hoặc vi phạm điều khoản làm nguồn chặn | Trung bình | Token bucket, kho thô nhớ phần đã tải, chạy bù không gọi mạng, dừng ngay khi bị từ chối, `User-Agent` chung chung; kiểm điều khoản ở khảo sát (NFR-11) |
+| Dựng lại bảng SQLite làm mất dòng cũ | Trung bình | Contract test nâng cấp từ phiên bản 8 có dữ liệu; migration chạy trong một transaction (đã có sẵn ở `migrator.py`), lỗi thì hoàn tác. Chủ dự án nên sao lưu cơ sở dữ liệu trước khi nâng cấp bản chạy thật (`docs/operations.md`) |
+| Khóa API của nguồn lọt vào log, cấu hình hay tài liệu | Cao | Khóa chỉ đến từ biến môi trường; `config/version.py` che mọi khóa tên `api_key`; test quét mở rộng; `detect-secrets` do chủ dự án chạy trước khi commit |
+| Số `8` của phiên bản schema nằm rải rác trong test | Thấp | Tìm bằng `rg "\b8\b"` ở `test_migrator.py`, `test_cli_config_db.py`, như đã làm ở US1–US3 |
+| Đổi chữ ký `load_file_sets` làm vỡ test nạp hiện có | Thấp | Tham số `readers` là tùy chọn, mặc định hành vi cũ; chạy `test_ingest.py`, `test_cli_ingest.py` ngay sau khi đổi |
 
 ## Kiểm tra constitution và ngoại lệ
 
 | Nguyên tắc | Đánh giá |
 |---|---|
-| I. Đúng thời điểm | Biểu đồ và giải thích chỉ dùng dữ liệu đến ngày `D`, có test cắt dữ liệu. Scorecard chỉ dùng kết quả đã đáo hạn. Không có học trọng số ở đợt này |
-| II. Test trước | Mỗi lát bắt đầu bằng test và bước “xác nhận thất bại” trong `tasks.md`. Lát F chỉ viết test khi thư viện đã có, để không có test lỗi `ImportError` hay bị bỏ qua |
-| III. Kiểm theo loại thành phần | Chỉ số scorecard so với `evaluate()` và ví dụ tính tay; adapter mới (`scorecards`, `forecasts`) có contract test; CLI và pipeline có test tích hợp với cơ sở dữ liệu tạm; không gọi mạng và không dùng giờ hệ thống |
-| IV. Chất lượng mã | Ngưỡng, số cửa sổ, số mẫu tối thiểu, thời hạn phiên, số lần đăng nhập sai đều nằm trong cấu hình. Chuỗi hiển thị nằm trong file ngôn ngữ |
-| V. Bằng chứng trung thực | Dự báo và kết quả chấm không đổi. Giải thích lưu bất biến. Ngoại lệ ở dưới |
-| VI. Lõi độc lập | `core/explain.py` là hàm thuần nhận mẫu câu làm tham số; `web/`, `reporting/` và exporter nằm ngoài lõi; `Exporter` là port |
-| Bí mật | Chỉ bản băm trong `.env`; test quét và test đường lỗi |
-| Tuyên bố miễn trừ | Mọi trang, báo cáo và phản hồi có song ngữ; test duyệt `app.routes` |
+| I. Đúng thời điểm | Cổng chỉ dùng vấn đề chất lượng có ngày không sau `as_of`. Đối chiếu chỉ dùng dữ liệu đã tải; giờ chốt dữ liệu vẫn xét theo lúc tải file (`closed_sessions`), nên dựng lại cho cùng kết quả |
+| II. Test trước | Mỗi lát bắt đầu bằng test và bước “xác nhận thất bại” trong `tasks.md`. Lát E2 chỉ viết test khi đã có fixture thật của nguồn được chọn |
+| III. Kiểm theo loại thành phần | `compare` và `gate_reasons` là hàm thuần có test số tính tay; adapter lưu trữ và adapter nguồn có contract test; pipeline và CLI có test tích hợp với cơ sở dữ liệu tạm; không gọi mạng, không dùng giờ hệ thống |
+| IV. Chất lượng mã | Mọi ngưỡng, cửa sổ, tần suất, số lần thử nằm trong cấu hình. Chuỗi hiển thị của báo cáo nằm trong file ngôn ngữ nếu báo cáo song ngữ |
+| V. Bằng chứng trung thực | Dự báo, kết quả chấm và `reconciliation_results` không bị sửa. Dòng giá bị thay luôn được chép vào `daily_bars_history` kèm lý do. Ngoại lệ ở dưới |
+| VI. Lõi độc lập | `core/reconcile.py` và `core/quality/gate.py` là hàm thuần; mọi thứ biết đến một nguồn cụ thể nằm trong adapter; nguồn mới thêm bằng plugin, không sửa lõi |
+| Bí mật | Chỉ biến môi trường; không có khóa trong `default.yaml`; test quét và test đường lỗi |
 
 **Complexity Tracking** (ngoại lệ cần chủ dự án duyệt)
 
 | Phức tạp thêm hoặc lệch | Vì sao cần | Phương án đơn giản hơn đã cân nhắc |
 |---|---|---|
-| Dùng matplotlib thay Plotly (lệch chữ của F8.05) | Không thêm thư viện nặng; vẽ sẵn nên trang nhanh; báo cáo offline và dashboard dùng chung hình | Plotly: thêm phụ thuộc lớn và JavaScript, trái mục tiêu “ít JavaScript, nhẹ cho VPS” |
-| `scorecard_snapshots` được thay khi dữ liệu đổi (không chỉ-thêm) | Là số liệu dẫn xuất; một snapshot mỗi ngày mỗi model spec, không phình bảng | Chỉ-thêm mỗi lần chạy: mỗi chu kỳ 30 phút sinh một dòng, khó truy “snapshot của ngày” |
-| Tự viết chữ ký phiên và đọc form | Tránh thêm `itsdangerous` và `python-multipart`; logic bảo mật nằm ở lát E, kiểm được không cần framework | Dùng `SessionMiddleware` của Starlette: thêm hai thư viện, và phần xác thực khó kiểm khi chưa có framework |
-| Service `proxy` (Caddy) | NFR-07 yêu cầu reverse proxy và TLS; Caddy cấu hình ngắn và tự xin chứng chỉ | Để uvicorn tự phục vụ TLS: không có tự gia hạn, không đúng chuẩn “sau reverse proxy” |
-| Trợ giúp tiếng Anh viết ngay trong từng lệnh | Typer không có cơ chế dịch trợ giúp; mỗi lệnh tự nêu | Bảng dịch tập trung và vá cây lệnh `click` lúc chạy: ẩn, khó kiểm với `CliRunner` |
-| Kho chỉ đọc bằng `query_only` | “Chỉ đọc” được bảo đảm cả ở tầng dữ liệu, không chỉ ở route | Chỉ dựa vào việc không viết route ghi |
+| Dựng lại ba bảng SQLite để sửa ràng buộc `CHECK` | `blocked`, ba loại cảnh báo và `source_switch` là giá trị mới của cột có ràng buộc; SQLite không có `ALTER ... CHECK` | Tái dùng `skipped` cho bị chặn và nhét lý do vào `message`: mất khả năng phân biệt, sai với F3.04. Bỏ ràng buộc `CHECK`: yếu hơn cách hiện tại ở mọi bảng khác |
+| Thêm trạng thái `blocked` | F3.04 và `features.md` mục F9.01 ghi rõ trạng thái này; cần để giám sát và vòng lặp phân biệt “bị chặn vì dữ liệu” với “bỏ qua vì lý do không đổi” | Dùng `skipped`: `monitor` không cảnh báo được đúng một lần cho mỗi mã |
+| Phụ thuộc tùy chọn `symbols` của adapter nguồn giá | API cần biết danh sách mã mà `fetch(session)` không truyền; không phá plugin đang có | Đổi chữ ký `fetch(session, symbols)`: phá hợp đồng plugin đã công bố ở `docs/plugins.md` |
+| Đối chiếu đọc kho thô thay vì `daily_bars` | `daily_bars` chỉ giữ một nguồn mỗi ngày nên không so được | Thêm bảng giá riêng cho từng nguồn: nhân đôi dữ liệu đã có trong kho thô và phải đồng bộ |
+| Cổng chất lượng không áp cho backtest | Không có dữ liệu chất lượng theo đúng thời điểm lịch sử (xem Rủi ro) | Áp cổng bằng chất lượng hiện tại cho cả quá khứ: vi phạm nguyên tắc I |
 
 ---
 
-## Phụ lục: các đợt đã xong
+## Phụ lục: các đợt đã xong hoặc đang chờ
 
-- **US1** (chấm điểm hằng ngày): xong, `check.py` đạt. Quy tắc chấm (đáo hạn, lợi suất theo cùng bộ sự kiện, nhãn theo ngưỡng đã lưu, ba trạng thái `ok`, `unevaluable`, `suspect`, baseline sống, chấm lại có `supersedes`) nằm trong [data-model.md](data-model.md) và [contracts/evaluation.md](contracts/evaluation.md). Bản plan đầy đủ nằm trong lịch sử git: `git log -- specs/002-daily-evaluation-dashboard/plan.md`.
-- **US2** (chạy trên máy chủ): mã và test xong, `check.py` đạt (1850 test). Còn các việc chờ chủ dự án ở [tasks.md](tasks.md) và [implement-report.md](implement-report.md): nhóm phụ thuộc `deploy` với `uv lock`, nghiệm thu trên VPS thật, đích sao lưu. Plan: `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md`.
+- **US1** (chấm điểm hằng ngày): xong. Quy tắc nằm ở [data-model.md](data-model.md) và [contracts/evaluation.md](contracts/evaluation.md).
+- **US2** (chạy trên máy chủ): mã và test xong. Còn việc chờ chủ dự án (nhóm phụ thuộc `deploy` với `uv lock`, nghiệm thu trên máy chủ thật, đích sao lưu) ở [tasks.md](tasks.md) cũ và [implement-report.md](implement-report.md). Plan: `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md`.
+- **US3 lát A–E**: xong, `ruff` và `mypy` sạch, bộ test đầy đủ do chủ dự án chạy. **Lát F–G chờ thư viện**; plan: `git show 633a7ac:specs/002-daily-evaluation-dashboard/plan.md`. Một lệch nhỏ cần sửa trong plan đó nếu mở lại: hình biểu đồ nằm ở `reports/daily/<ngày>/<lang>/figures/`, không phải `reports/daily/<ngày>/figures/`.
