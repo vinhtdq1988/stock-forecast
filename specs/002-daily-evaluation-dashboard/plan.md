@@ -1,268 +1,316 @@
-# Kế hoạch: Chấm điểm hằng ngày, dashboard và mở rộng kiểm định (Phase 2) — đợt US4
+# Kế hoạch: Chấm điểm hằng ngày, dashboard và mở rộng kiểm định (Phase 2) — đợt US5
 
-**Spec**: [spec.md](spec.md) · **Yêu cầu gốc**: [requirements.md](../../docs/requirements.md), [features.md](../../docs/features.md) (F1.01, F1.03 phần dự phòng, F1.05 phần API, F1.06, F3.04) · **Constitution**: [constitution.md](../../.specify/memory/constitution.md)
+**Spec**: [spec.md](spec.md) · **Yêu cầu gốc**: [requirements.md](../../docs/requirements.md), [features.md](../../docs/features.md) (F4.06, F5.05, F5.06, F5.07, F7.05, F7.06, F7.08, F11.05) · **Constitution**: [constitution.md](../../.specify/memory/constitution.md)
 
 ## Ghi chú về phạm vi và spec
 
-**Phạm vi plan này: chỉ User Story 4 (US4) — có nguồn dữ liệu thứ hai (FR-020 đến FR-024).** US5 và US6 lập plan riêng, theo thứ tự US5 → US6.
+**Phạm vi plan này: chỉ User Story 5 (US5) — thêm phương pháp và đo phương pháp nào thực sự có ích (FR-025 đến FR-030).** US6 lập plan riêng sau đợt này.
 
-**Trạng thái các đợt trước**
+Thuật ngữ dùng trong plan (spec chưa định nghĩa):
 
-| Đợt | Trạng thái |
+| Thuật ngữ | Ý nghĩa |
 |---|---|
-| US1, US2 | Xong |
-| US3 lát A–E (giải thích, scorecard, báo cáo ngày, trợ giúp tiếng Anh, lớp web không cần framework) | Xong |
-| US3 lát F–G (FastAPI, `sa serve`, container `web`, `proxy`) | **Vẫn bị chặn**: `fastapi` và `uvicorn` chưa có trong `pyproject.toml` và `uv.lock` (đã kiểm ngày 2026-12-23). Plan đầy đủ của lát F–G: `git show 633a7ac:specs/002-daily-evaluation-dashboard/plan.md` |
+| Ablation | Bỏ từng phương pháp khỏi bộ tổng hợp rồi đo kết quả đổi bao nhiêu. Phương pháp có ích thì bỏ đi kết quả xấu hơn |
+| Block bootstrap | Lấy lại mẫu có hoàn lại theo **khối ngày liên tiếp**, để giữ được sự chồng lấn của nhãn (nhãn h20 của hai ngày liền kề dùng chung 19 phiên giá) |
+| Holm | Cách hiệu chỉnh khi kiểm nhiều giả thuyết cùng lúc, để thử càng nhiều thì càng khó kết luận “có ý nghĩa” |
+| Biến thể | Một cấu trúc mô hình đã được đo (mỗi `model_spec_version` khác nhau là một biến thể) |
 
-US4 **không phụ thuộc** lát F–G, nên làm tiếp được. Khi lát F làm xong, `GET /api/data-status` đọc bảng `reconciliation_results` của đợt này; đợt này chỉ bảo đảm dữ liệu đã nằm trong bảng đó.
+**Trạng thái các đợt**
 
-**Spec không mâu thuẫn với constitution, `requirements.md` hay `features.md` ở mức chặn việc lập plan.** Có 9 chỗ spec chưa rõ hoặc phụ thuộc quyết định bên ngoài. Plan chọn cách xử lý dưới đây. Chủ dự án đổi ý thì sửa plan, không cần sửa spec.
+| Đợt | Trạng thái | Plan cũ |
+|---|---|---|
+| US1, US2 | Xong | `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md` |
+| US3 lát A–E | Xong | `git show 633a7ac:specs/002-daily-evaluation-dashboard/plan.md` |
+| US3 lát F–G (FastAPI, `sa serve`, container) | **Vẫn bị chặn**: `fastapi` và `uvicorn` chưa có trong `pyproject.toml` (đã kiểm ngày 2026-12-23). Chủ dự án cần `uv add fastapi uvicorn` và `uv lock` | như trên |
+| US4 lát A–E1, tài liệu | Xong. **Lát E2 (adapter nguồn thứ hai) chờ chủ dự án chọn nguồn** | `git show c8b4d62:specs/002-daily-evaluation-dashboard/plan.md` |
+| **US5** | **Plan này** | |
+
+US5 không phụ thuộc lát F–G của US3 hay lát E2 của US4, nên làm ngay được. `tasks.md` và `implement-report.md` đang nằm trong thư mục là của đợt US4; bước tasks sẽ thay chúng, bản cũ còn trong git (`git show de763ce:specs/002-daily-evaluation-dashboard/tasks.md`).
+
+**Spec không mâu thuẫn với constitution, `requirements.md` hay `features.md` ở mức chặn việc lập plan.** Có 10 chỗ spec để plan quyết định hoặc `features.md` lệch với thực tế môi trường. Chủ dự án đổi ý thì sửa plan, không cần sửa spec.
+
+**Lưu ý quan trọng (chỗ #10):** lát D **làm đổi `model_spec_version` của cấu hình mặc định một lần**, dù cả ba phương pháp mới vẫn tắt. Lý do: `CompositionRoot.component_versions` (`src/stock_analysis/cli/composition.py:463`) đưa **mọi chỉ báo đã đăng ký** vào `components`, không lọc theo việc có phương pháp nào dùng, và `model_spec_version` (`config/version.py:66`) băm cả `components`. Lát D đăng ký 7 chỉ báo mới nên mã đổi. Các lát A, B, C, E, F, G **không** làm đổi mã này.
 
 | # | Chỗ chưa rõ | Cách plan xử lý |
 |---|---|---|
-| 1 | **Nguồn thứ hai chưa được chọn.** Spec giao việc này cho một khảo sát ngắn và cần chủ dự án xác nhận trước khi bắt đầu US4. Step plan không có mạng để khảo sát. | Plan **không chọn nguồn**. Lát A–D làm bằng nguồn giả, kiểm được hoàn toàn trên máy phát triển. Lát E1 (hạ tầng HTTP dùng chung) làm được. **Lát E2 (adapter cụ thể) bị chặn** đến khi khảo sát xong và chủ dự án xác nhận (xem “Việc chờ chủ dự án”). |
-| 2 | Spec nói “ngưỡng chất lượng” (FR-024) nhưng không có số. | Đặt mặc định trong cấu hình `quality.gate`: xét 20 phiên gần nhất, không có lỗi mức `ERROR`, tỷ lệ phiên thiếu tối đa 10%. Đây là giá trị khởi điểm, chưa hiệu chỉnh; đổi qua cấu hình, không đổi `model_spec_version`. |
-| 3 | Spec cho ngưỡng lệch 0,5% (giá) và 5% (khối lượng) nhưng không nói bao nhiêu dòng lệch thì “không đạt”. | Thêm `max_mismatch_rate` (mặc định 2% số ngày so sánh) và `max_missing_rate` (mặc định 5% số phiên trong khoảng chung), theo `features.md` F1.06. |
-| 4 | Spec không nói đối chiếu “không đạt” có chặn phân tích không. | **Không chặn**: chỉ cảnh báo và ghi vào báo cáo. Đối chiếu cho biết hai nguồn lệch nhau, không cho biết bên nào sai; nếu chặn thì một nguồn phụ lỗi sẽ làm mất dự báo vốn dựa trên nguồn chính tốt. Chỉ cổng chất lượng (FR-024) mới chặn. |
-| 5 | “Nguồn chính lỗi sau khi thử lại” (FR-021) có gồm trường hợp nguồn chưa phát hành file không? | **Không.** Chỉ trạng thái `failed` mới chuyển sang nguồn dự phòng. `not_published` vẫn là `waiting` như hiện nay, vì CafeF phát hành muộn là chuyện bình thường. |
-| 6 | Nguồn dự phòng có thể thiếu file giá điều chỉnh, chỉ số VN30 hoặc sự kiện (tiêu chí 5). Hệ thống hiện đọc ba loại file này từ cùng một nguồn. | Phiên lấy từ nguồn dự phòng chỉ có phần dữ liệu nguồn đó cung cấp. Phần thiếu được ghi vào `IngestReport.notes` và dòng `pipeline_runs` của bước `ingest`; không dừng. Quy tắc `Q_FILE_DATE_GAP` có thể báo WARN cho phiên đó đến khi CafeF phát hành file đầy đủ lịch sử (file CafeF chứa toàn bộ lịch sử nên tự lấp chỗ trống). |
-| 7 | Khi CafeF phát hành lại, giá của phiên đã lấy từ nguồn dự phòng có thể bị thay. Hiện `merge_bars` coi đó là “nguồn sửa giá” (`source_revision`). Đợt US6 (FR-036) dùng đúng loại này để đánh dấu kết quả “nghi vấn”, nên đổi nguồn không được lẫn vào đó. | Thêm lý do `source_switch` cho trường hợp dòng cũ và dòng mới đến từ hai nguồn khác nhau. Cần sửa ràng buộc `CHECK` của `daily_bars_history` (xem phần Dữ liệu). |
-| 8 | FR-022 chỉ yêu cầu “nên” lấy sự kiện doanh nghiệp từ nguồn mới. | Làm phần dùng chung ở lát D, kiểm bằng nguồn giả: ưu tiên nhập tay, rồi nguồn ngoài, rồi suy ra; xung đột được báo cáo. Chỉ bật cho nguồn thật nếu khảo sát cho thấy nguồn đó có sự kiện. |
-| 9 | Hợp đồng plugin `datasource` (`docs/plugins.md`) cố định các tham số khởi tạo. Adapter API cần danh sách mã mà `fetch(session)` không truyền. | `symbols` là phụ thuộc **tùy chọn**: `AppContext.data_source` chỉ truyền nó cho adapter nào khai báo tham số này. Plugin hiện có không phải sửa. |
+| 1 | **Mức ý nghĩa** (FR-028): spec giao cho plan chọn và đăng ký trước. | Kiểm định một phía, mức sai toàn nhóm `alpha = 0,05`, hiệu chỉnh Holm. `m` = số kiểm định trong cùng một lần chạy (xem “Quy tắc kiểm định”). Giá trị nằm ở cấu hình `significance` và được chụp vào thí nghiệm khi đăng ký; đổi sau khi thấy kết quả thì thí nghiệm bị từ chối chạy tiếp, phải đăng ký thí nghiệm mới |
+| 2 | **Thư viện.** F5.07 nêu `statsmodels` (ADF) và `arch` (GARCH). Cả hai chưa có trong `pyproject.toml`; thêm cần `uv lock` do chủ dự án làm (cùng vướng mắc với `fastapi`). | Không thêm phụ thuộc. ADF tự cài bằng `numpy` và so với giá trị tới hạn MacKinnon (không tính p-value); biến động dùng EWMA; **không có GARCH**. Metadata ghi `adf_stat`, `adf_stationary` thay cho `adf_pvalue`. Đây là lệch so với `features.md`, ghi ở Complexity Tracking để chủ dự án duyệt |
+| 3 | Mùa vụ (F5.07 bước 5) “mặc định tắt cho đến khi chứng minh có ý nghĩa”; Diebold–Mariano (F7.06 bước 5) “tùy chọn”. | **Không làm trong đợt này.** Mỗi đặc trưng mùa vụ thêm biến thể phải đếm; không có nó thì FR-025 vẫn đủ. Ghi vào `implement-report.md` như phần chưa làm |
+| 4 | Spec và `features.md` không cho số cụ thể của ba phương pháp (ngưỡng spike khối lượng, biên độ “đi ngang”, tỷ lệ thân và bóng nến, độ chênh hai đỉnh). | Mặc định cấu hình được, viết vào `contracts/analysis-methods.md` **trước khi** viết test. Ngưỡng được đóng băng cùng cấu trúc qua `registered_spec` (lát G) |
+| 5 | FR-026: “chỉ bật mặc định sau khi đã đánh giá riêng”. | Cả ba phương pháp thêm vào `default.yaml` với `enabled: false`. Bật là thay đổi cấu hình **do chủ dự án làm sau khi** thí nghiệm kết luận `accepted`; việc đó đổi `model_spec_version` (tiêu chí 5). Riêng việc **thêm mục `analyzers` có `enabled: false`** thì không đổi `model_spec_version`, vì `model_spec_version` chỉ băm phương pháp đang bật (`config/version.py:78-80`) và `component_versions` chỉ lấy phương pháp đang bật (có test, xem “Cách kiểm thử”). Còn việc **đăng ký chỉ báo mới** ở lát D thì có đổi (xem #10) |
+| 6 | Tiêu chí 2 đòi “phương pháp ngẫu nhiên” và “phương pháp có tín hiệu cài sẵn”. | Là **test double** trong `tests/helpers`, đăng ký vào `Registry` riêng của test. Không đưa phương pháp điều khiển vào sản phẩm |
+| 7 | Ablation, thống kê mô hình nến và độ nhạy chạy trên dữ liệu nào? | Chỉ **vùng dữ liệu của thí nghiệm** (cửa sổ không khóa, 2017 đến 2024). Các lệnh mới **không có** `--open-holdout`; muốn mở cửa sổ khóa vẫn phải đi qua `sa backtest --open-holdout` như cũ. Cả ba từ chối chạy dưới thí nghiệm `exploration` (FR-030) |
+| 8 | “Lưới tham số được đếm đủ số điểm” (FR-030): lưới không lưu mỗi điểm thành một lần backtest. | Mỗi lần chạy ghi `metrics.variant_specs` (danh sách `model_spec_version` đã đo, gồm cả điểm lưới và biến thể bỏ-từng-cái). `count_variants` lấy hợp của danh sách này với `model_spec_version` của các lần chạy |
+| 9 | Ngưỡng cảnh báo overfitting (FR-029) chưa có số. | Mặc định khởi điểm trong cấu hình `sensitivity` (xem phần Dữ liệu), chưa hiệu chỉnh, được chụp vào thí nghiệm khi đăng ký |
+| 10 | **Lát D đổi `model_spec_version` của dự báo thật hằng ngày** dù cấu trúc dự báo không đổi (7 chỉ báo mới đi vào `components`). Spec không nói gì về tình huống này; tiêu chí 5 chỉ nói về việc thêm phương pháp làm đổi model spec. | **Chọn cách (a): chấp nhận đổi một lần, có chủ đích, tại lát D.** Dự báo thật trước lát D vẫn được chấm riêng (khớp tiêu chí 5) và scorecard tách làm hai model spec, không gộp. Ghi vào Complexity Tracking, `CHANGELOG.md`, `docs/operations.md`. Lát D vào cùng lúc với việc chủ dự án chấp nhận sự tách này (xem “Việc chờ chủ dự án” #1 và “Thứ tự làm”). Phương án (b) đã cân nhắc và không chọn (xem Complexity Tracking) |
 
-**Việc chờ chủ dự án** (chặn lát E2 và nghiệm thu; không chặn lát A–D, E1)
+**Việc chờ chủ dự án** (không chặn viết mã)
 
-1. Chạy khảo sát nguồn theo mục “Lát E2” rồi **xác nhận nguồn được chọn**. Nếu nguồn cần tài khoản hoặc khóa API, chủ dự án tự tạo và đặt vào `.env` trên máy chủ (biến `SA_DATA_SOURCE__<ID>__API_KEY`); khóa không được đưa vào mã, cấu hình, log hay tài liệu (FR-009).
-2. Nghiệm thu thủ công trên dữ liệu thật (mục cuối phần kiểm thử).
-3. Chạy `uv run python scripts/check.py` (khoảng 27 phút, vượt giới hạn của step implement) và so số test với mốc cuối của đợt US3. Thay đổi chưa commit ở `scripts/check.py` (thêm `-n auto`) là của chủ dự án, plan này không đụng vào.
-4. (Tồn đọng của US3) `uv add fastapi uvicorn` và `uv lock`, nếu muốn mở khóa lát F–G.
+1. **Chấp nhận việc tách model spec ở lát D** (chỗ #10). Từ lát D trở đi, dự báo thật hằng ngày mang `model_spec_version` mới; các dự báo thật trước đó mang mã cũ, vẫn được chấm và hiện ở scorecard riêng. Hai bên không gộp. Hệ quả cần biết trước khi nhập lát D vào nhánh đang chạy trên máy chủ:
+   - Scorecard của spec mới **chưa có dải kỳ vọng** cho đến khi có một lần `sa backtest` `ok` chạy dưới spec mới (`latest_backtest` ở `pipeline/scorecard.py:76` chọn theo đúng `model_spec_version`). Số thống kê của spec mới bắt đầu tích lũy lại từ 0.
+   - `sa run auto` tính “phiên đã xong” theo `model_spec_version` (`pipeline/session_state.py:45`). Nếu lát D được triển khai khi phiên mục tiêu đã có dự báo dưới mã cũ thì phiên đó coi như chưa xong dưới mã mới: chạy lại trước hạn thì sinh thêm một bộ dự báo thật dưới mã mới cho cùng phiên; quá hạn thì bị ghi “Bị lỡ” oan. **Cách tránh:** triển khai lát D vào ngày nghỉ, trước giờ mở cửa của phiên kế tiếp, rồi chạy `sa run auto` một lần và kiểm tra (xem `docs/operations.md`).
+   - Nếu chủ dự án không chấp nhận, giữ lát D ngoài nhánh chính; các lát khác không phụ thuộc lát D. Phương án thay thế là (b) ở Complexity Tracking.
+2. Sau khi công cụ xong: đăng ký thí nghiệm, chạy ablation trên dữ liệu thật, quyết định bật hay giữ tắt từng phương pháp (SC-003). Đây là kết luận về dữ liệu, không phải việc của mã.
+3. Chạy `uv run python scripts/check.py` (khoảng 27 phút, vượt giới hạn của step implement) và so số test với mốc cuối đợt US4.
+4. Tồn đọng của đợt trước: lát E2 (US4), lát F–G (US3).
+5. (Tùy chọn) Nếu muốn GARCH thật: `uv add arch` rồi `uv lock`; làm thành một task riêng sau đợt này.
 
 ## Cách tiếp cận
 
-Chia US4 thành 5 lát theo thứ tự giá trị độc lập. Mọi điểm cắm vào hệ thống hiện có (điều phối nạp dữ liệu, kiểm tra chất lượng, cảnh báo) làm trước bằng nguồn giả, để khi chủ dự án chọn xong nguồn thật thì chỉ còn viết một adapter. Cách này tránh để toàn bộ đợt chờ một quyết định bên ngoài.
+**Làm công cụ đo trước, rồi mới thêm phương pháp.** Công cụ đo gồm hàm kiểm định ý nghĩa thuần, ablation, và lưới độ nhạy. Ba phương pháp mới thêm bằng plugin ở trạng thái tắt, nên không phương pháp nào ảnh hưởng **nội dung** dự báo thật (nhãn, xác suất) cho đến khi được đo và được chủ dự án bật. Riêng **mã** `model_spec_version` thì đổi một lần ở lát D, vì lát D đăng ký 7 chỉ báo mới (chỗ #10). Ablation **không chạy lại phương pháp** cho mỗi biến thể: engine backtest ghi tín hiệu của từng phương pháp một lần, rồi mỗi biến thể được gộp lại bằng chính bộ tổng hợp đang cấu hình. Cách này giữ đúng đường tính của dự báo thật (một bộ tổng hợp duy nhất, không có bản viết lại) và làm lưới độ nhạy rẻ: đổi tham số một phương pháp thì chỉ chạy lại phương pháp đó, tín hiệu các phương pháp còn lại lấy từ bản đã ghi.
 
 | Lát | Nội dung | Yêu cầu | Dùng được khi nào |
 |---|---|---|---|
-| A | Cổng chất lượng chặn phân tích, trạng thái `blocked`, cảnh báo | FR-024 | **Ngay**, không cần nguồn thứ hai: bảo vệ dự báo khỏi dữ liệu xấu của chính CafeF |
-| B | Điều phối dự phòng: thử lần lượt các nguồn, ghi nguồn từng dòng, dựng lại từ nhiều nguồn | FR-021 | Khi có nguồn thật (lát E2) |
-| C | Đối chiếu giữa các nguồn: `sa reconcile`, bước phụ `reconcile`, báo cáo, cảnh báo | FR-023 | Khi có nguồn thật |
-| D | Hợp nhất sự kiện doanh nghiệp từ nguồn ngoài, báo cáo xung đột | FR-022 | Khi có nguồn thật có sự kiện |
-| E | E1: hạ tầng HTTP dùng chung (giới hạn tần suất, thử lại, gói phản hồi thành file thô). E2: adapter cụ thể sau khảo sát | FR-020 | E1 ngay; E2 sau khi chủ dự án xác nhận |
+| A | Hàm kiểm định ý nghĩa (bootstrap cặp, hoán vị khối, Holm) và cấu hình `significance` | FR-028 | Độc lập, kiểm bằng mô phỏng |
+| B | Engine ghi tín hiệu, `sa backtest --ablation [--analyzers]`, báo cáo `ablation.md`, đếm biến thể | FR-027, FR-030 (đếm) | Đo được ba phương pháp hiện có ngay |
+| C | `volume_wyckoff` (giá–khối lượng) | FR-025, FR-026 | Sau B, đo được bằng ablation |
+| D | Đặc trưng thống kê (F4.06) và `quant`. **Đổi `model_spec_version` một lần** (chỗ #10) | FR-025, FR-026 | Như C, sau khi chủ dự án chấp nhận tách model spec |
+| E | `patterns` (nến và mô hình giá) và bảng thống kê từng mô hình | FR-025, FR-026, FR-028 | Như C |
+| F | `sa sensitivity`: lưới tham số, độ ổn định, cảnh báo overfitting, từ chối `k` | FR-029, FR-030 | Sau B |
+| G | Gắn thí nghiệm với cấu trúc mô hình (`registered_spec`), tài liệu, nghiệm thu | FR-030 | Cuối đợt |
+
+**Thứ tự làm: A, B, C, E, F, G, rồi D.** Lát D làm sau cùng và là nhóm commit riêng, để việc chủ dự án chấp nhận tách model spec là một quyết định rõ ràng và để có thể bỏ riêng lát D mà không đụng lát khác. Lát C và E chỉ đăng ký **phương pháp** (không phải chỉ báo) nên không đổi `model_spec_version` khi tắt. Thứ tự này không đổi nội dung từng lát.
 
 **Các quyết định chính và lý do**
 
 | Việc | Chọn | Lý do |
 |---|---|---|
-| Dữ liệu API đi qua hệ thống thế nào | Mỗi phiên, mỗi loại dữ liệu (`raw`, `index`) là **một file JSON gộp** lưu vào kho thô, đúng như file CafeF | Giữ nguyên `RawStore`, `RawFileSet` và bộ nạp hiện có. Kho thô nằm trong phạm vi sao lưu (US2) nên dựng lại không cần mạng (FR-109) |
-| Nơi chuyển sang dự phòng | Hàm `fetch_with_fallback` ở tầng điều phối (`pipeline/ingest.py`), không phải adapter bọc adapter | Phải biết nguồn nào đã trả file để chọn đúng bộ đọc và ghi đúng `source` cho từng dòng (tiêu chí 1) |
-| Đối chiếu đọc từ đâu | Từ **kho thô** của từng nguồn, chỉ loại `raw` (giá gốc); không đọc `daily_bars` | `daily_bars` mỗi ngày chỉ giữ một nguồn. Chỉ so giá gốc nên khác quy ước điều chỉnh không gây lệch giả (tiêu chí 6) |
-| Đối chiếu chạy khi nào | Bước phụ `reconcile` mỗi ngày, trước `monitor`; so 20 phiên gần nhất | Nhờ kho thô nhớ phần đã tải, mỗi ngày chỉ gọi thêm phần mới (FR-020). `monitor` đọc kết quả để cảnh báo |
-| Cổng chất lượng đặt ở đâu | Lúc phân tích (`pipeline/analyze.py`), tính bằng hàm thuần từ `data_quality_issues` của lần `quality` gần nhất | Tái dùng quy tắc F3.02 sẵn có; không thêm bước mới. Chỉ áp cho dự báo hằng ngày, **không áp cho backtest** (xem Rủi ro) |
-| Phiên bị chặn có tính là “đã xong”? | Có (coi như bỏ qua vì lý do không đổi trong phiên) | Lý do (lỗi nằm trong 20 phiên gần nhất) không mất đi khi thử lại. Nếu không, vòng lặp 30 phút chạy lại cả ngày và sinh thêm cảnh báo `pipeline_failed` trùng với `quality_blocked` |
-| Số migration | Một file `0009` cho mọi thay đổi bảng của đợt | Một lần nâng phiên bản schema (8 thành 9) |
+| Gộp lại tín hiệu cho từng biến thể | Dựng lại `Signal` từ bảng đã ghi (có `probs`, nên `signal_probs` trả đúng giá trị cũ) rồi gọi `aggregator.combine` thật | Không có bản viết lại thứ hai của bộ tổng hợp. Test bắt buộc: gộp đủ bộ phương pháp phải trùng từng cột với dự báo của engine |
+| Dùng chung phần quyết định nhãn | Tách hàm `decide_label` từ `build_forecast` (không đổi hành vi, không đổi `FRAME_VERSION`) | Ablation cần cột `label`, `uncertain`, `confidence`, `agreement` mà không cần `Forecast` đầy đủ |
+| Bootstrap | Dùng lại `DayResampler` và `block_weights`; mọi biến thể dùng **cùng một bộ trọng số ngày** | Hiệu số cặp có khoảng tin cậy hẹp hơn, và 5 mã luôn được lấy cùng ngày (không coi là 5 mẫu độc lập) |
+| Chỉ số có p-value | Chỉ độ chính xác cân bằng. Brier và đúng hướng chỉ có khoảng tin cậy | Giữ `m` nhỏ để Holm không quá khắt khe; khớp “hai chỉ số chính” của F11.01 |
+| Chỉ báo của F4.06 | Đặc trưng một chuỗi (lợi suất log, skew, kurt, tự tương quan, Hurst, z-score, hồi quy, EWMA) **đăng ký như chỉ báo**. Đặc trưng hai chuỗi (beta, tương quan, RS với VNINDEX) là **hàm thuần** gọi trong `quant` | Giao diện chỉ báo chỉ nhận một bảng giá. Đăng ký thì được bộ test nhìn trước tương lai tự áp dụng; hàm hai chuỗi có test cắt riêng |
+| Báo cáo ablation | File riêng `ablation.md` (cùng thư mục lần chạy), `report.md` chỉ thêm một dòng dẫn khi có | Không đánh lại số mục của báo cáo backtest. File mới vẫn dùng khối cảnh báo và tuyên bố miễn trừ có sẵn |
+| Lần chạy `--ablation` hay `sa sensitivity` có tạo `BacktestRun` | Có, **một** dòng cho mỗi lần chạy | Dùng lại sổ thí nghiệm, đếm biến thể và khóa thí nghiệm sẵn có. Điểm lưới và biến thể bỏ-từng-cái nằm trong `metrics.variant_specs` |
+| `result_hash` | Không đổi với lần chạy không có `--ablation` | Bản backtest cũ vẫn tái lập; khóa mới nằm ngoài `_HASHED_KEYS` |
+| Thống kê mô hình nến | Dùng cùng hàm kiểm định của lát A; cần lợi suất tương lai nên thêm cột `fwd_return` vào bảng tín hiệu | Không đổi cột của `forecasts.parquet` |
 
 ## File sẽ thêm／sửa
 
-**Lát A — cổng chất lượng (FR-024)**
+**Lát A — kiểm định ý nghĩa (FR-028)**
 
-- `src/stock_analysis/adapters/storage/sqlite/migrations/0009_sources.sql` — thêm: dựng lại `pipeline_runs` (thêm trạng thái `blocked`) và `alerts` (thêm ba loại cảnh báo) bằng cách tạo bảng mới, chép dữ liệu, xóa bảng cũ, đổi tên, tạo lại index. Các lát sau thêm phần của mình vào cùng file.
-- `src/stock_analysis/core/models.py` — sửa: `RunStatus` thêm `blocked`; `AlertKind` thêm `quality_blocked`, `source_fallback`, `reconcile_failed`.
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `specs/001-trend-forecast-poc/contracts/config.md` — sửa: `QualityConfig.gate` (`enabled`, `lookback_sessions`, `max_error_issues`, `max_missing_rate`). Test `test_default_yaml_is_valid_and_matches_the_contract` đòi ba nơi khớp từng khóa.
-- `src/stock_analysis/core/quality/gate.py` — thêm: hàm thuần `gate_reasons(issues, sessions, as_of, settings)` trả danh sách lý do (rỗng nghĩa là được qua). Chỉ xét vấn đề có ngày không sau `as_of`.
-- `src/stock_analysis/pipeline/analyze.py` — sửa: sau khi `freshness` đạt, gọi cổng; không đạt thì mã có `status = blocked`, không sinh dự báo, dòng `pipeline_runs` bước `analyze` ghi `blocked` kèm lý do. Các mã khác vẫn chạy.
-- `src/stock_analysis/pipeline/session_state.py` — sửa: mã có dòng `analyze` là `blocked` trong phiên thì tính là đã xong (`settled_skip`).
-- `src/stock_analysis/pipeline/monitor.py` — sửa: thêm điều kiện `quality_blocked` (mỗi mã một cảnh báo), tự đóng khi mã hết bị chặn; thêm ba loại mới vào `AUTO_CLOSE_KINDS`.
-- `src/stock_analysis/reporting/daily_report.py` — kiểm tra lý do bị chặn có hiện ở mục “mã không có dự báo”; sửa nếu chưa (FR-013, tiêu chí 3).
+- `src/stock_analysis/config/schema.py` — sửa: thêm `SignificanceConfig` (`alpha`, `correction`, `min_occurrences`, `permutations`) và `AppConfig.significance` có mặc định, để file cấu hình cũ vẫn hợp lệ.
+- `config/default.yaml`, `specs/001-trend-forecast-poc/contracts/config.md` — sửa: mục `significance`. Test `test_default_yaml_is_valid_and_matches_the_contract` đòi cả ba nơi khớp từng khóa.
+- `src/stock_analysis/backtest/significance.py` — thêm: `paired_bootstrap_p` (H0: hiệu số ≤ 0), `block_permutation_p` (hoán vị khối ngày của nhãn so với dự đoán, mọi mã cùng ánh xạ ngày), `holm`. Hàm thuần, chỉ dùng `numpy`, seed truyền vào.
+- `src/stock_analysis/pipeline/experiments.py` — sửa: `thresholds_snapshot` thêm các khóa `significance.*` và `sensitivity.*`; `compare_thresholds` bỏ qua khóa **mới** vắng trong bản đã đăng ký từ trước (hằng `LATE_KEYS`), để thí nghiệm cũ không bị từ chối oan (đã xảy ra với `quality.gate` ở đợt US4).
 
-**Lát B — điều phối dự phòng (FR-021)**
+**Lát B — ablation (FR-027)**
 
-- `src/stock_analysis/core/bar_merge.py` — sửa: `merge_bars` ghi lý do `source_switch` khi nguồn của dòng cũ khác nguồn của dòng mới, kèm cảnh báo riêng (“Đổi nguồn”), không lẫn với “Nguồn sửa giá”.
-- `src/stock_analysis/pipeline/ingest.py` — sửa: thêm `fetch_with_fallback(sources, session)` trả nguồn đã dùng, kết quả và danh sách lần thử (nguồn, trạng thái, lý do). `IngestReport` thêm `source_id`, `attempts`, `notes`. `load_file_sets` nhận thêm `readers` (nguồn theo `id`) để mỗi bộ file được đọc bằng đúng bộ đọc của nguồn đã tạo ra nó. `record_runs` ghi nguồn đã dùng và phần thiếu vào `message`.
-- `src/stock_analysis/pipeline/daily.py`, `pipeline/auto.py`, `pipeline/rerun.py` — sửa: nhận thêm `fallbacks: Sequence[MarketDataSource] = ()` (giữ `source` là nguồn chính, nên không đổi chữ ký cũ).
-- `src/stock_analysis/pipeline/reprocess.py` — sửa: không chọn `--source` thì dựng lại từ file của **mọi nguồn**, theo thứ tự thời điểm tải, mỗi file đọc bằng đúng nguồn của nó. Kết quả phải giống lần nạp ban đầu.
-- `src/stock_analysis/cli/composition.py` — sửa: thêm `AppContext.fallback_sources()`; `data_source()` chỉ truyền `symbols` cho adapter khai báo tham số này (bảng, dòng 9); kiểm tra `data_source.fallback` trỏ tới plugin có thật (đã có sẵn).
-- `src/stock_analysis/cli/commands/ingest.py`, `run.py`, `rerun.py`, `reprocess.py` — sửa: truyền nguồn dự phòng; `sa ingest --source ID` ép dùng một nguồn; bản tóm tắt in nguồn đã dùng và phần thiếu.
-- `src/stock_analysis/adapters/datasource/csv_cafef.py` — không sửa chức năng; `tests/helpers/scripted_source.py` — thêm nguồn giả có thể giả lập `failed`, `not_published`, thiếu chỉ số, thiếu file giá điều chỉnh.
-- `docs/plugins.md` — sửa: tham số tùy chọn `symbols` của adapter nguồn giá.
+- `src/stock_analysis/backtest/label_series.py` — sửa: `SymbolLabels.returns` (lợi suất tương lai theo phiên và khung, `NaN` khi chưa có). Không đụng `core/labels.py`; test so với `make_labels` để dấu và ngưỡng khớp.
+- `src/stock_analysis/backtest/engine.py` — sửa: `run_engine(..., record_signals=False)`; `EngineResult.signals` (bảng tín hiệu, xem phần Dữ liệu); hàm mới `run_signals` chỉ chạy phương pháp và ghi tín hiệu, không tính nhãn và baseline (dùng cho lát F).
+- `src/stock_analysis/aggregators/frame.py` — sửa: tách `decide_label` dùng chung với `build_forecast`.
+- `src/stock_analysis/backtest/ablation.py` — thêm: `replay_signals` (dựng lại `Signal` một lần), `recombine` (một biến thể), `contributions` (Δ có khoảng tin cậy và p-value), `signal_correlation`, `rank`. Không đọc kho, không ghi file.
+- `src/stock_analysis/reporting/ablation_report.py`, `src/stock_analysis/reporting/templates/ablation_report.md.j2` — thêm: bảng xếp hạng, bảng Δ, tương quan, bảng thống kê mô hình nến (lát E), khối cảnh báo bắt buộc và tuyên bố miễn trừ.
+- `src/stock_analysis/reporting/figures.py` — sửa: heatmap tương quan giữa các phương pháp.
+- `src/stock_analysis/core/ports.py` — sửa: `ArtifactStore.save_backtest` nhận thêm `signals` và `extra_reports`; `ExperimentRepository.count_variants(experiment_id, adding: Collection[str])`.
+- `src/stock_analysis/adapters/storage/artifacts.py` — sửa: ghi `signals.parquet`, `ablation.md` và hình kèm; ghi theo kiểu thư mục tạm rồi đổi tên như hiện nay.
+- `src/stock_analysis/adapters/storage/sqlite/experiments.py` — sửa: `count_variants` lấy hợp `model_spec_version` và `metrics.variant_specs` của mọi lần chạy.
+- `src/stock_analysis/pipeline/backtest.py` — sửa: `BacktestRequest` thêm `ablation` và `analyzers`; `BacktestSetup` thêm hàm `variant_spec(analyzers)`; từ chối `ablation` với `exploration` và với `--open-holdout`; ghi `metrics.ablation` và `metrics.variant_specs`; `_summary` nêu kết luận ablation.
+- `src/stock_analysis/pipeline/backtest_extras.py` — thêm: phần việc sau engine của ablation và (lát F) lưới, để `backtest.py` (đã hơn 570 dòng) không phình thêm.
+- `src/stock_analysis/cli/composition.py` — sửa: `backtest_setup(analyzers=None)` (giống `analysis_setup`), `variant_spec`.
+- `src/stock_analysis/cli/commands/backtest.py` — sửa: `--ablation`, `--analyzers`; in tóm tắt; trợ giúp có tiếng Anh (FR-018).
 
-**Lát C — đối chiếu giữa các nguồn (FR-023)**
+**Lát C — `volume_wyckoff` (F5.05)**
 
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: mục `reconcile` (`enabled`, `window_sessions`, `close_rel_tol`, `volume_rel_tol`, `max_mismatch_rate`, `max_missing_rate`).
-- `src/stock_analysis/core/models.py` — sửa: thêm `ReconcileResult` (bất biến) và `ReconcileRow`.
-- `src/stock_analysis/core/reconcile.py` — thêm: hàm thuần `compare(a, b, sessions, settings)`. Chỉ so trong khoảng hai nguồn cùng có dữ liệu. Tách riêng “ngày chỉ có ở một nguồn” với “giá đóng cửa lệch” và “khối lượng lệch”; kết luận `PASS`, `FAIL`, hoặc `NO_DATA` (không có ngày chung); giữ 20 dòng lệch lớn nhất.
-- `src/stock_analysis/core/ports.py` — sửa: thêm `ReconcileRepository` (`save_results`, `latest_results`).
-- `src/stock_analysis/adapters/storage/sqlite/reconciliations.py` — thêm: `SqliteReconciliations`; `repository.py` — sửa: ghép vào kho.
-- `src/stock_analysis/adapters/storage/sqlite/migrations/0009_sources.sql` — sửa: thêm bảng `reconciliation_results`.
-- `src/stock_analysis/pipeline/reconcile.py` — thêm: `run_reconcile(...)`: (tùy chọn) nhờ từng nguồn bảo đảm kho thô có dữ liệu, đọc file `raw` mới nhất phủ từng ngày, so, lưu kết quả, ghi báo cáo. Lỗi của một mã hoặc một nguồn không làm hỏng mã khác.
-- `src/stock_analysis/reporting/reconcile_report.py` — thêm: báo cáo `reports/reconcile/<run_id>.md` (số ngày so, số ngày thiếu mỗi bên, số dòng lệch, tỷ lệ, kết luận, 20 dòng lệch lớn nhất); có tuyên bố miễn trừ.
-- `src/stock_analysis/cli/commands/reconcile.py` — thêm: `sa reconcile [--symbols] [--sources a,b] [--from] [--to] [--fetch] [--json]`, có trợ giúp tiếng Anh. Không có `--fetch` thì chỉ đọc kho thô, không gọi mạng.
-- `src/stock_analysis/pipeline/steps.py` — sửa: thêm bước phụ `reconcile` vào `STEP_ORDER` và `POST_STEP_NAMES`, đứng trước `monitor`.
-- `src/stock_analysis/cli/composition.py` — sửa: `post_steps()` thêm `reconcile` khi `reconcile.enabled` và có ít nhất một nguồn dự phòng. Chạy bù (`notify = False`) chỉ so dữ liệu đã có trong kho thô, không gọi mạng.
-- `src/stock_analysis/pipeline/monitor.py` — sửa: điều kiện `reconcile_failed` (mỗi mã một cảnh báo, theo kết quả mới nhất) và `source_fallback` (phiên gần nhất có file thô từ nguồn không phải nguồn chính).
+- `src/stock_analysis/config/schema.py` — sửa: `VolumeWyckoffParams`, thêm vào `BUILTIN_ANALYZER_PARAMS`.
+- `src/stock_analysis/analyzers/volume_wyckoff.py` — thêm: dùng chỉ báo `volume_ratio`, `obv`, `chaikin_ad`, `mfi`, `donchian`, `adx` đã có; tái dùng `find_divergence` (truyền OBV và A/D vào chỗ RSI) và `swings`. Không gọi phương pháp khác (nguyên tắc VI).
+- `src/stock_analysis/locales/vi.yaml`, `en.yaml` — sửa: mẫu câu cho mỗi mã lý do khai báo trong `REASON_CODES` (FR-012). `test_locales.py` bắt thiếu.
+- `config/default.yaml`, `contracts/config.md` — sửa: thêm `{id: volume_wyckoff, enabled: false, ...}`.
+- `tests/golden/test_golden.py` — sửa: hàm `_model` hiện dựng mô hình từ **mọi** `config.analyzers`, không lọc `enabled` (khác `composition.py:192`). Thêm mục tắt vào `default.yaml` mà không sửa thì dự báo golden sẽ gộp cả phương pháp tắt và đổi giá trị. Sửa: `_model(data, *, enabled_only)`; `_analyzers` dùng `False` (ghi golden cho từng phương pháp, kể cả đang tắt), `_aggregator` và `_forecast` dùng `True`.
+- `tests/golden/expected.json` — sửa: tạo lại bằng `uv run python -m tests.golden.test_golden`. Thêm khóa `analyzer:volume_wyckoff`; `forecast.version` đổi vì chuỗi phiên bản gồm mọi phương pháp. **Trước khi lưu** phải so `values` của `forecast` và ba `analyzer:` cũ giữa bản cũ và bản mới bằng `differences()`, kết quả phải rỗng (vì `forecast.version` đổi nên test thường **không** tự so giá trị chỗ này); ghi kết quả so vào `implement-report.md`.
+- `tests/integration/test_cli_plugins.py` — sửa: `test_plugins_list_shows_every_plugin_with_its_columns` (dòng 63–68) đòi đúng ba phương pháp và mọi mục đều `enabled`; `test_plugins_that_are_not_used_are_listed_as_off` (dòng 99–104) đòi đúng bốn id. Cập nhật theo phương pháp mới (và `enabled: false`), mỗi lát C, D, E một lần.
+- `tests/unit/test_default_config.py` — thêm: test “thêm mục tắt không đổi `model_spec_version`” (xem “Cách kiểm thử”).
 
-**Lát D — sự kiện doanh nghiệp từ nguồn ngoài (FR-022)**
+**Lát D — đặc trưng thống kê và `quant` (F4.06, F5.07)**
 
-- `src/stock_analysis/core/adjustment/merge.py` — sửa: `merge_actions(manual, inferred, *, external=None, ...)`. Thứ tự ưu tiên: nhập tay, rồi nguồn ngoài, rồi suy ra. Cùng `(mã, ngày, loại)` mà khác số liệu thì dùng bản nhập tay và thêm cảnh báo xung đột nêu cả hai giá trị. Sự kiện ngoài thay sự kiện suy ra cùng ngày.
-- `src/stock_analysis/core/adjustment/actions_hash.py` — sửa: băm cả sự kiện từ nguồn ngoài, để sự kiện mới làm bước `quality` và `adjust` bị coi là cũ và chạy lại.
-- `src/stock_analysis/pipeline/actions.py` — sửa: `ActionSources` thêm `external: CorporateActionSource | None`; `load_actions` truyền xuống `merge_actions` và gom cảnh báo xung đột vào báo cáo điều chỉnh.
-- `src/stock_analysis/reporting/adjustment_report.py` — sửa: mục “xung đột nguồn” (chỉ khi có).
-- `src/stock_analysis/cli/composition.py` — sửa: dựng `external` khi nguồn đang bật khai báo có sự kiện; không có thì `None` và ghi rõ “nguồn không có sự kiện” (tiêu chí 5).
+- `src/stock_analysis/indicators/stat_features.py` — thêm, đăng ký chỉ báo: `log_return`, `moments` (skew, kurt cuốn), `acf` (một độ trễ mỗi lần gọi), `hurst` (R/S, cửa sổ ≥ 100), `zscore`, `linreg` (độ dốc, R², t của độ dốc), `ewma_vol`.
+- `src/stock_analysis/indicators/relative.py` — thêm, hàm thuần hai chuỗi: `align_on_common_days` (chỉ ngày chung, không điền), `relative_strength`, `rolling_beta`, `rolling_corr`.
+- `src/stock_analysis/indicators/stationarity.py` — thêm: `adf_statistic` (hồi quy `numpy`, số độ trễ cố định theo tham số) và bảng giá trị tới hạn MacKinnon (1%, 5%, 10%).
+- `src/stock_analysis/analyzers/quant.py`, `config/schema.py` (`QuantParams`), `locales/*.yaml`, `config/default.yaml`, `contracts/config.md` — thêm hoặc sửa như lát C. Tín hiệu theo chế độ (xem phần Dữ liệu).
+- `tests/golden/expected.json` — sửa: tạo lại; thêm `analyzer:quant` và 7 khóa `indicator:*`; `forecast.version` đổi. Cùng quy trình so `values` như lát C (phải không đổi với ba phương pháp cũ).
+- `tests/unit/test_default_config.py` — sửa: thêm test ghim rằng khác biệt phiên bản chỉ đến từ 7 chỉ báo mới (xem “Cách kiểm thử”).
+- `CHANGELOG.md`, `docs/operations.md` — sửa **trong cùng lát D**, không để đến lát G: ghi rằng từ lát D `model_spec_version` đổi một lần có chủ đích, dự báo thật trước đó vẫn được chấm riêng, scorecard tách làm hai, spec mới chưa có dải kỳ vọng cho đến lần `sa backtest` đầu, và quy trình triển khai vào ngày nghỉ (xem “Việc chờ chủ dự án” #1).
 
-**Lát E — nguồn thứ hai (FR-020)**
+**Lát E — `patterns` và bảng thống kê (F5.06)**
 
-*E1 — hạ tầng dùng chung (không phụ thuộc nguồn nào)*
+- `src/stock_analysis/analyzers/candles.py` — thêm: nhận diện engulfing, hammer, shooting star, doji, morning star, evening star, harami theo tỷ lệ thân và bóng trong tham số. Hàm thuần theo mảng, chỉ dùng nến đến `t`.
+- `src/stock_analysis/analyzers/price_patterns.py` — thêm: double top và double bottom từ swing **đã xác nhận** (dùng `swings.py`), phá đường cổ (neckline) mới tính là có mô hình.
+- `src/stock_analysis/analyzers/patterns.py`, `config/schema.py` (`PatternsParams`), `locales/*.yaml`, `config/default.yaml` (`enabled: false`), `contracts/config.md` — thêm hoặc sửa. Mọi mã mô hình xuất hiện tại `t` được ghi vào `metadata["events"]`, kể cả khi tín hiệu rỗng.
+- `src/stock_analysis/backtest/pattern_stats.py` — thêm: với mỗi (mã mô hình, khung): số lần xuất hiện, tỷ lệ đúng hướng, lợi suất theo hướng trung bình, mức chênh so với nền (mọi ngày), khoảng tin cậy, p-value (hoán vị khối), p đã hiệu chỉnh Holm. Dưới `min_occurrences` thì ghi “chưa đủ mẫu” và không đưa vào `m`.
+- `tests/golden/test_golden.py`, `tests/golden/expected.json`, `tests/integration/test_cli_plugins.py` — sửa như lát C: thêm khóa `analyzer:patterns`, cập nhật danh sách phương pháp.
+- `docs/plugins.md` — sửa: quy ước `metadata["events"]` (danh sách mã sự kiện của phương pháp) để thống kê mô hình dùng được cho plugin khác.
 
-- `src/stock_analysis/adapters/datasource/http_client.py` — thêm: `RateLimitedClient` bọc `httpx.Client`: giới hạn `requests_per_minute` (token bucket, đồng hồ tiêm vào), timeout, thử lại có chờ tăng dần cộng nhiễu với lỗi tạm thời (timeout, 5xx, 429), không thử lại lỗi vĩnh viễn (4xx khác), dừng ngay khi bị từ chối (403, 429 vượt số lần), `User-Agent` chung chung `stock-analysis`, log mỗi lần gọi (mã, khoảng ngày, số dòng, thời gian, số lần thử).
-- `src/stock_analysis/adapters/datasource/api_envelope.py` — thêm: định dạng file JSON gộp cho một phiên (mã, khoảng ngày, dòng giá, đơn vị đã quy về đồng và cổ phiếu) và hàm đọc ngược thành `BarBatch`; nội dung xác định (không chứa thời điểm), nên cùng dữ liệu thì cùng mã băm và kho thô không lưu trùng.
-- `src/stock_analysis/adapters/datasource/api_window.py` — thêm: hàm thuần chọn khoảng ngày cần gọi cho từng mã: bỏ phiên đã đóng và đã có trong kho thô, luôn gọi lại `refetch_sessions` phiên gần nhất và phiên chưa có (FR-111, FR-902).
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: `data_source.refetch_sessions` (mặc định 5).
+**Lát F — độ nhạy tham số (F7.08)**
 
-*E2 — adapter cụ thể (bị chặn đến khi chủ dự án xác nhận nguồn)*
+- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: mục `sensitivity` (`oos_windows`, `max_is_oos_gap`, `stable_band`, `min_stable_share`, `max_param_ratio`).
+- `src/stock_analysis/backtest/sensitivity.py` — thêm: đọc và kiểm tra lưới (từ chối `k` và mọi khóa `labels.*`, khóa không thuộc `Params` của phương pháp, giá trị trùng); chạy từng điểm bằng `run_signals` cho đúng phương pháp bị đổi, gộp với tín hiệu đã ghi của các phương pháp khác; tính chỉ số trong mẫu và ngoài mẫu; đo độ ổn định; sinh cảnh báo.
+- `src/stock_analysis/reporting/sensitivity_report.py`, `reporting/templates/sensitivity_report.md.j2`, `reporting/figures.py` — thêm hoặc sửa: bảng và heatmap theo tham số, cảnh báo, số biến thể.
+- `src/stock_analysis/pipeline/backtest_extras.py`, `pipeline/backtest.py`, `core/ports.py` — sửa: nhánh lưới của `run_backtest`.
+- `src/stock_analysis/cli/commands/sensitivity.py`, `cli/app.py` — thêm: `sa sensitivity --experiment ID --grid FILE [--metric] [--json]`, trợ giúp có tiếng Anh.
+- `config/sensitivity.example.yaml` — thêm: lưới mẫu cho `trend` (`fast`, `slow`).
 
-- `specs/002-daily-evaluation-dashboard/research-source.md` — thêm: kết quả khảo sát. Mỗi nguồn ứng viên ghi: miễn phí thật không (chấp nhận tài khoản miễn phí tại công ty chứng khoán, theo `docs/review.md` mục 4 D1), có API trực tiếp không (không cài gói mã đóng lên máy chủ), có giá gốc và đơn vị gì, có khối lượng, chỉ số VNINDEX, VN30 và sự kiện doanh nghiệp không, giới hạn tần suất, điều khoản sử dụng (NFR-11), có cần OTP hay đăng nhập tương tác không (không chạy tự động được thì loại), độ dài lịch sử. Kết luận kèm lý do để chủ dự án xác nhận.
-- `src/stock_analysis/adapters/datasource/<id>.py` — thêm: adapter cài `MarketDataSource` bằng E1; đăng ký `register_datasource`; mọi phụ thuộc vào thư viện hay API của nguồn nằm trọn trong file này. Khai báo rõ phần nó không có (chỉ số, giá điều chỉnh, sự kiện).
-- `src/stock_analysis/config/schema.py`, `config/default.yaml`, `contracts/config.md` — sửa: cấu hình của nguồn (`base_url`, `requests_per_minute`, `timeout_seconds`, `max_attempts`, `backoff_base_seconds`); khóa API **không** nằm trong `default.yaml`, chỉ đến từ biến môi trường `SA_DATA_SOURCE__<ID>__API_KEY`.
-- `tests/fixtures/<id>/` — thêm: mẫu phản hồi thô của nguồn làm fixture cho contract test.
-- `deploy/server.env.example`, `src/stock_analysis/ops/deploy/settings.py` — sửa (chỉ khi nguồn cần khóa): thêm **tên** biến, không có giá trị; đăng ký giá trị với bộ che bí mật.
+**Lát G — gắn thí nghiệm với cấu trúc, tài liệu (FR-030)**
 
-**Tài liệu**
-
-- `docs/operations.md` — sửa: mục “Nguồn dữ liệu”: bật nguồn dự phòng, đặt khóa vào `.env`, đọc cảnh báo `source_fallback`, `reconcile_failed`, `quality_blocked`, chạy `sa reconcile` tay.
-- `specs/002-daily-evaluation-dashboard/data-model.md` — sửa: ba thay đổi bảng, bảng `reconciliation_results`, quy tắc cổng.
-- `specs/002-daily-evaluation-dashboard/contracts/sources.md` — thêm: khung báo cáo và JSON của `sa reconcile`, mã thoát, ba loại cảnh báo mới, khung file JSON gộp của nguồn API.
-- `specs/002-daily-evaluation-dashboard/quickstart.md`, `CHANGELOG.md` — sửa.
+- `src/stock_analysis/adapters/storage/sqlite/migrations/0010_experiment_spec.sql` — thêm: cột `experiments.registered_spec` (cho phép rỗng) và trigger không cho sửa sau khi đăng ký.
+- `src/stock_analysis/core/models.py` — sửa: `Experiment.registered_spec`.
+- `src/stock_analysis/pipeline/experiments.py` — sửa: `register_experiment(..., spec_version)`; hàm `require_same_structure` dùng ở `run_backtest` (cùng kiểu với kiểm ngưỡng): thí nghiệm có `registered_spec` mà cấu trúc đang dùng khác thì từ chối, nêu cả hai mã. Thí nghiệm cũ (cột rỗng) không bị kiểm.
+- `src/stock_analysis/cli/commands/experiment.py` — sửa: `sa experiment new --analyzers a,b,c` (đăng ký cấu trúc ứng viên mà không phải sửa cấu hình); `sa experiment show` in `registered_spec` và số biến thể.
+- `specs/002-daily-evaluation-dashboard/contracts/analysis-methods.md` — thêm: quy tắc tín hiệu và mặc định của ba phương pháp, định nghĩa đặc trưng, ADF, mã lý do.
+- `specs/002-daily-evaluation-dashboard/contracts/validation.md` — thêm: khung JSON và báo cáo của `--ablation` và `sa sensitivity`, mã thoát, quy tắc kiểm định.
+- `specs/002-daily-evaluation-dashboard/data-model.md`, `quickstart.md`, `CHANGELOG.md` — sửa (phần về `model_spec_version` của lát D đã viết ở lát D; không ghi trùng).
+- `docs/operations.md` — sửa: mục “Đánh giá phương pháp” (đăng ký thí nghiệm, chạy ablation, đọc báo cáo, bật phương pháp sau khi `accepted`). Mục về triển khai lát D đã có từ lát D.
 
 ## Dữ liệu／giao diện thay đổi
 
-**Migration `0009_sources.sql`** (phiên bản schema 8 thành 9). SQLite không sửa được ràng buộc `CHECK`, nên ba bảng sau được dựng lại và **giữ nguyên mọi dòng**.
-
-| Bảng | Thay đổi | Ghi chú |
-|---|---|---|
-| `pipeline_runs` | `status` thêm `blocked` | Không bảng nào tham chiếu tới bảng này |
-| `alerts` | `kind` thêm `quality_blocked`, `source_fallback`, `reconcile_failed`; tạo lại index duy nhất `alerts_one_open` | Cảnh báo trùng vẫn được gom bằng chỉ mục này |
-| `daily_bars_history` | `reason` thêm `source_switch`; tạo lại `daily_bars_history_by_symbol` | Dòng cũ giữ lý do cũ |
-| `reconciliation_results` (mới) | `run_id`, `symbol`, `source_a`, `source_b`, `date_from`, `date_to`, `sessions`, `compared`, `only_a`, `only_b`, `close_mismatch`, `volume_mismatch`, `missing_rate`, `mismatch_rate`, `verdict` (`PASS`, `FAIL`, `NO_DATA`), `worst` (JSON, tối đa 20 dòng), `thresholds` (JSON), `created_at`. Khóa chính `(run_id, symbol, source_a, source_b)` | Chỉ-thêm: trigger chặn sửa và xóa, giống `forecast_explanations` |
-
-**Quy tắc cổng chất lượng**
-
-- Với mã tại ngày `as_of`, lấy các vấn đề `data_quality_issues` của lần `quality` gần nhất, chỉ xét ngày nằm trong `lookback_sessions` phiên cuối tính đến `as_of`.
-- Bị chặn khi số vấn đề mức `ERROR` vượt `max_error_issues`, hoặc tỷ lệ phiên thiếu (`Q_MISSING_DAY`) vượt `max_missing_rate`. Lý do ghi rõ quy tắc, ngày và số liệu.
-- Thứ tự kiểm: lý do từ dữ liệu (tạm ngừng, thiếu lịch sử, không có giá) rồi lý do chưa kiểm tra (`freshness`) rồi cổng. Cổng chỉ chạy khi hai bước trước đã qua, vì dữ liệu `quality` phải còn mới thì mới đáng tin.
-- `enabled: false` tắt cổng, trả về hành vi cũ.
-
-**Quy tắc đối chiếu**
-
-- Khoảng so = giao của khoảng dữ liệu hai nguồn, cắt theo `window_sessions` (hoặc `--from`, `--to`). Ngày chỉ có ở một nguồn **ngoài** khoảng của nguồn kia không bị tính là thiếu.
-- Một ngày “lệch giá” khi `|close_a − close_b| / close_a > close_rel_tol`; “lệch khối lượng” khi vượt `volume_rel_tol`. Chỉ dùng giá gốc (dataset `raw`).
-- `FAIL` khi `mismatch_rate > max_mismatch_rate` hoặc `missing_rate > max_missing_rate`. Mỗi lần so lưu cả ngưỡng đã dùng để kết quả cũ vẫn đọc được khi ngưỡng đổi.
-
-**Cấu hình mới** (đều có mặc định; chỉ đổi `config_version`, **không đổi `model_spec_version`**, có test kiểm):
+**Cấu hình mới** (đều có mặc định). Thêm các mục này **không đổi `model_spec_version`**: `significance` và `sensitivity` nằm ngoài phần được băm; ba mục `analyzers` có `enabled: false` bị `model_spec_version` bỏ qua. Có test kiểm (xem “Cách kiểm thử”). Điều này **không** có nghĩa là `model_spec_version` bất biến qua cả đợt: lát D đổi nó vì đăng ký chỉ báo (xem phần kế tiếp):
 
 ```yaml
-data_source:
-  primary: csv_cafef
-  fallback: []            # ví dụ: [<id nguồn thứ hai>] sau khi chủ dự án xác nhận
-  refetch_sessions: 5
-quality:
-  gate: {enabled: true, lookback_sessions: 20, max_error_issues: 0, max_missing_rate: 0.10}
-reconcile:
-  enabled: true           # chỉ chạy khi có ít nhất một nguồn dự phòng
-  window_sessions: 20
-  close_rel_tol: 0.005
-  volume_rel_tol: 0.05
-  max_mismatch_rate: 0.02
-  max_missing_rate: 0.05
+significance: {alpha: 0.05, correction: holm, min_occurrences: 30, permutations: 2000}
+sensitivity:  {oos_windows: 2, max_is_oos_gap: 0.05, stable_band: 0.01, min_stable_share: 0.25, max_param_ratio: 0.01}
+analyzers:    # thêm ba mục, mọi mục `enabled: false`, weight: 1.0
+  - {id: volume_wyckoff, ...}
+  - {id: quant, ...}
+  - {id: patterns, ...}
 ```
 
-**CLI mới hoặc đổi**: `sa reconcile`; `sa ingest --source ID`; `sa run daily --steps` và `sa rerun` nhận thêm bước `reconcile`; trạng thái `blocked` xuất hiện ở `sa analyze` và `sa run daily` (`--json` và bảng). Trợ giúp mọi lệnh và tùy chọn mới có tiếng Anh (FR-018). Chi tiết ở `contracts/sources.md`.
+Số trong `sensitivity` là giá trị khởi điểm, **chưa hiệu chỉnh**; chủ dự án đổi trước khi đăng ký thí nghiệm. Chúng vào `LATE_KEYS` nên được chụp khi đăng ký và không đổi được sau khi thấy kết quả.
 
-**Cảnh báo mới** (chủ thể là gì thì gom theo đó, mỗi điều kiện một cảnh báo đang mở):
+**Lát D đổi `model_spec_version` (chủ đích, một lần)**
 
-| Loại | Chủ thể | Khi nào | Tự đóng |
-|---|---|---|---|
-| `quality_blocked` | Mã | Dòng `analyze` mới nhất của mã là `blocked` | Khi mã không còn bị chặn |
-| `source_fallback` | Phiên | Phiên gần nhất có file thô từ nguồn không phải nguồn chính | Khi sang phiên mới mà nguồn chính phục hồi |
-| `reconcile_failed` | Mã | Kết quả đối chiếu mới nhất của mã là `FAIL` | Khi kết quả mới nhất là `PASS` |
+| Việc | Đổi `model_spec_version` của cấu hình mặc định? | Lý do |
+|---|---|---|
+| Thêm mục `significance`, `sensitivity` | Không | Không nằm trong dữ liệu được băm |
+| Thêm mục `analyzers` có `enabled: false` (lát C, E, và `quant` ở D) | Không | Chỉ phương pháp đang bật được băm (`version.py:78-80`) và được đưa vào `components` (`composition.py:467-473`) |
+| Đăng ký 7 chỉ báo mới (`log_return`, `moments`, `acf`, `hurst`, `zscore`, `linreg`, `ewma_vol`) ở lát D | **Có** | `component_versions` đưa mọi chỉ báo đã đăng ký vào `components`; `components` được băm |
+| Bật một phương pháp mới (chủ dự án làm sau khi thí nghiệm `accepted`) | Có | Cấu trúc dự báo đổi (tiêu chí 5) |
+
+Cách xử lý đã chọn là **(a)**: chấp nhận đổi một lần tại lát D. Dự báo thật tạo trước lát D giữ mã cũ và vẫn được chấm (kết quả đã ghi không sửa được, scorecard theo từng `model_spec_version` đã có sẵn ở `pipeline/scorecard.py:101-106`). Không cần migration và không cần sửa mã chấm điểm. Điều phải làm là tài liệu và test (xem “Cách kiểm thử”), vì **không** có test nào đang ghim mã thật của cấu hình mặc định: các test dùng chuỗi giả (`spec00000001`, `def456def456`…) hoặc so sánh tương đối.
+
+**Migration `0010`** (phiên bản schema 9 thành 10): thêm cột `experiments.registered_spec TEXT`. Mọi dòng cũ giữ nguyên, cột rỗng. Số `9` của phiên bản schema nằm rải rác trong test (`test_migrator.py`, `test_cli_config_db.py`); tìm bằng `rg "\b9\b"` như đã làm ở các đợt trước.
+
+**Bảng tín hiệu `signals.parquet`** (chỉ có khi `--ablation` hoặc `sa sensitivity`): `symbol`, `horizon`, `as_of_date`, `analyzer_id`, `direction`, `strength`, `confidence`, `p_up`, `p_side`, `p_down`, `tags` (các mã `events`, ngăn bằng dấu phẩy), `fwd_return`. `forecasts.parquet` không đổi cột.
+
+**`metrics.json` thêm khóa** (ngoài `_HASHED_KEYS`, nên `result_hash` cũ không đổi):
+
+- `variant_specs`: danh sách `model_spec_version` đã đo (lần chạy thường chỉ có mã của chính nó).
+- `ablation`, theo khung: `full`; `solo[id]` (chỉ số, `n_effective`, `p`, `p_adj`, `significant`); `drop[id]` (Δ của Brier, độ chính xác cân bằng, đúng hướng; mỗi Δ có `value`, `ci`; riêng độ chính xác cân bằng có thêm `p`, `p_adj`); `negative`, `clearly_negative`; `correlation`; `m`; `alpha`.
+- `pattern_stats`, theo khung và mã mô hình (chỉ khi có `patterns`).
+- `sensitivity`: lưới, chỉ số trong và ngoài mẫu từng điểm, `stable_share`, `warnings`.
+
+**Quy tắc kiểm định** (một chỗ, để báo cáo và test cùng dựa vào)
+
+- Mẫu: ngày chung của 5 mã. Khối dài `block_multiple × số phiên của khung` (mặc định 4 lần), không ngắn hơn khung nên nhãn chồng lấn không bị tách rời.
+- **Ablation** (Δ so với bỏ một phương pháp): Δ dương nghĩa là phương pháp có ích (Brier tính ngược dấu cho nhất quán). `p` là tỷ lệ mẫu bootstrap có Δ ≤ 0, tính là `(1 + đếm) / (B + 1)`.
+- **Riêng lẻ** (solo): `p` từ kiểm định hoán vị khối cho độ chính xác cân bằng của phương pháp đứng một mình.
+- **Mô hình nến**: Δ = lợi suất theo hướng tại ngày có mô hình trừ lợi suất theo hướng trung bình của mọi ngày; `p` từ hoán vị khối.
+- **Holm** trên mọi `p` của cùng một lần chạy; có ý nghĩa khi `p_adj < alpha`. `m` và `n_variants_total` đều in trong báo cáo.
+- “Đóng góp âm” (ứng viên loại) khi Δ độ chính xác cân bằng < 0; thêm nhãn “âm rõ” khi cả khoảng tin cậy < 0. Chỉ là đề xuất, **không tự tắt** phương pháp nào.
+- Phương pháp mô hình nến chỉ được báo cáo là “đủ bằng chứng để cân nhắc bật” khi có ít nhất một mã mô hình qua Holm; ngược lại báo cáo ghi “chưa đủ bằng chứng” và cấu hình mặc định giữ tắt (tiêu chí 3).
+
+**Tín hiệu của ba phương pháp** (số cụ thể và mã lý do nằm ở `contracts/analysis-methods.md`)
+
+| Phương pháp | Ý chính |
+|---|---|
+| `volume_wyckoff` | Khối lượng gấp ≥ 2 lần trung bình 20 phiên cộng với phá vỡ Donchian thì cùng hướng, độ tin cậy cao. Phá vỡ không có khối lượng thì không có ý kiến, `metadata.weak_breakout = true`. Phân kỳ OBV hoặc A/D với giá. Giá đi ngang (ADX thấp, biên độ hẹp) cùng OBV và A/D tăng thì nghiêng tích lũy, giảm thì nghiêng phân phối. MFI quá mua hoặc quá bán chỉ giảm độ tin cậy khi ngược hướng |
+| `quant` | Chế độ theo Hurst và ADF: xu hướng (Hurst > 0,55) theo dấu độ dốc hồi quy với độ mạnh theo R²; hồi quy về trung bình (Hurst < 0,45 và chuỗi dừng) thì z ≤ −2 là tăng, z ≥ 2 là giảm; còn lại không có ý kiến. Biến động EWMA cao hơn mức thường lệ thì giảm độ tin cậy. RS so với VNINDEX chỉ làm chứng cứ phụ |
+| `patterns` | Mô hình nến chỉ có nghĩa khi hợp với xu hướng ngữ cảnh (hammer sau xu hướng giảm, shooting star sau xu hướng tăng…). Double top hoặc bottom tính khi đã phá đường cổ. Độ mạnh và độ tin cậy là hằng số trong tham số, vì mục đích chính là đo xem mô hình có giá trị không |
+
+**CLI mới hoặc đổi**: `sa backtest --ablation [--analyzers a,b]`; `sa sensitivity --experiment ID --grid FILE`; `sa experiment new --analyzers a,b`. Mã thoát theo `contracts/cli.md` (cấu hình hoặc yêu cầu sai là 2). Chi tiết ở `contracts/validation.md`.
 
 ## Cách kiểm thử
 
-Test viết trước mã (constitution II), theo thứ tự lát; mỗi lát có task “xác nhận thất bại” trong `tasks.md`. Không test nào gọi mạng hay dùng giờ hệ thống: nguồn giả, `httpx.MockTransport`, đồng hồ giả.
+Test viết trước mã (constitution II), theo thứ tự lát; mỗi lát có task “xác nhận thất bại” trong `tasks.md`. Không test nào gọi mạng hay dùng giờ hệ thống, trừ test hiệu năng đo thời gian chạy như `test_evaluate_performance.py` đang làm. Giá trị tham chiếu của đặc trưng và kiểm định đến từ phép tính tay hoặc `numpy.corrcoef`, không chép từ đầu ra của chính code (constitution III).
 
-**Ánh xạ tiêu chí chấp nhận của US4**
+**Ánh xạ tiêu chí chấp nhận của US5**
 
 | Tiêu chí | Cách kiểm |
 |---|---|
-| 1. Nguồn chính lỗi, dùng dự phòng, từng dòng ghi đúng nguồn | `tests/unit/test_fetch_with_fallback.py`: `failed` thì chuyển sang nguồn kế, thứ tự theo cấu hình, ghi mọi lần thử; `not_published` thì **không** chuyển; mọi nguồn đều lỗi thì `failed` kèm lý do của từng nguồn. `tests/integration/test_ingest_fallback.py`: sau nạp, cột `source` của từng dòng `daily_bars` là nguồn thật sự trả file; `sa ingest --source` |
-| 2. Tách “thiếu ngày” và “lệch giá”, đạt hoặc không theo ngưỡng | `tests/unit/test_reconcile.py` (hàm thuần, dữ liệu có ngày thiếu và giá lệch cố ý, số tính tay), `tests/integration/test_reconcile_usecase.py`, `tests/integration/test_cli_reconcile.py`, `tests/unit/test_reconcile_report.py` |
-| 3. Mã có lỗi nghiêm trọng gần đây: không dự báo, báo cáo nêu lý do, mã khác vẫn chạy | `tests/unit/test_quality_gate.py` (biên: đúng ngưỡng, ngoài `lookback`, vấn đề sau `as_of` bị bỏ qua, `enabled: false`); `tests/integration/test_analyze_gate.py` (không có `Forecast`, dòng `blocked` kèm lý do, 4 mã còn lại có dự báo); `tests/unit/test_daily_report.py` (lý do hiện trong báo cáo ngày) |
-| 4. Nhập tay và nguồn ngoài khác nhau: dùng nhập tay, báo xung đột | `tests/unit/test_merge_actions.py` mở rộng: nhập tay thắng, cảnh báo nêu cả hai số liệu; sự kiện ngoài thay sự kiện suy ra; `tests/unit/test_actions_hash.py`: sự kiện ngoài đổi thì băm đổi |
-| 5. Thiếu chỉ số hoặc sự kiện: ghi phần thiếu, không dừng | `test_ingest_fallback.py` với nguồn giả không có chỉ số, không có giá điều chỉnh: `notes` nêu đúng phần thiếu, mã thoát không phải lỗi; `ActionSources.external = None` chạy bình thường |
-| 6. Khác quy ước điều chỉnh: so trên giá gốc | `test_reconcile.py`: hai nguồn có file giá điều chỉnh khác nhau nhưng giá gốc giống nhau thì `PASS`; thay đổi giá điều chỉnh không đổi kết luận |
+| 1. Bỏ từng phương pháp: mức đổi, khoảng tin cậy, chỉ ra cái đóng góp âm | `tests/unit/test_ablation.py`: ví dụ 2 phương pháp × vài ngày tính tay (Δ từng chỉ số, dấu của Brier); `test_recombine_matches_engine`: gộp đủ bộ phương pháp trùng từng cột của dự báo engine (sai số ≤ 1e-12); phương pháp luôn nói ngược nhãn có `negative` và `clearly_negative`. `tests/integration/test_backtest_ablation.py`: `sa backtest --ablation` trên dữ liệu mẫu, `ablation.md` có bảng Δ, khoảng tin cậy, khối cảnh báo, tuyên bố miễn trừ; `result_hash` của lần chạy không `--ablation` giống bản cũ |
+| 2. Ngẫu nhiên không có ý nghĩa; tín hiệu cài sẵn phân biệt được | `tests/unit/test_significance.py`: mô phỏng nhiều lần với seed cố định. Dự đoán ngẫu nhiên: tỷ lệ dương tính giả quanh `alpha` (nằm trong khoảng cho phép), cả với nhãn chồng lấn. Dự đoán có tín hiệu: phát hiện ở tỷ lệ cao. Holm tính tay. Cùng seed cho cùng p. `tests/integration/test_ablation_controls.py`: hai test double (ngẫu nhiên, tín hiệu cài sẵn) chạy qua engine thật: báo cáo đánh dấu cái thứ hai có ý nghĩa, cái thứ nhất thì không |
+| 3. Mô hình nến chưa chứng minh thì cấu hình mặc định tắt | `tests/unit/test_default_config.py`: ba phương pháp mới có `enabled: false`; so cấu hình mặc định **có** và **không có** ba mục này, với **cùng một registry**, thì `component_versions` và `model_spec_version` bằng nhau (chỉ so như vậy mới đúng, vì so với bản trước lát D sẽ lẫn tác động của 7 chỉ báo); `tests/unit/test_pattern_stats.py`: mô hình xuất hiện ngẫu nhiên không qua Holm, báo cáo ghi “chưa đủ bằng chứng”; dưới `min_occurrences` thì “chưa đủ mẫu” và không tính vào `m` |
+| 4. Lưới: đếm đủ, không dùng cửa sổ khóa, cảnh báo overfitting | `tests/unit/test_sensitivity.py`: lưới 3×2 cho 6 điểm, `variant_specs` có đủ 6; chuỗi có đỉnh nhọn đơn lẻ và chuỗi phẳng cho `stable_share` và cảnh báo đúng; điểm tốt trong mẫu mà kém ngoài mẫu thì có cảnh báo “trong mẫu hơn hẳn ngoài mẫu”. `tests/integration/test_cli_sensitivity.py`: `holdout_usage` không đổi, mọi cửa sổ dùng đều không khóa, `n_variants` của thí nghiệm tăng đúng bằng số điểm lưới có cấu trúc chưa từng đo (điểm trùng cấu hình hiện tại hoặc điểm đã đo trước đó không đếm đôi) |
+| 5. Đổi model spec: dự báo cũ vẫn được chấm, thống kê không gộp | `tests/integration/test_spec_change_scoring.py`: lưu và chấm dự báo dưới spec A, bật `volume_wyckoff` (spec B), chạy tiếp; kết quả của A vẫn được chấm; scorecard của A và B tách riêng (`scoring_rows(model_spec_version=…)`); `n_variants` tăng. Thêm hai ca cho lát D: (i) spec đổi chỉ vì đăng ký chỉ báo (không bật phương pháp nào) cũng cho scorecard tách riêng, spec mới chưa có dải kỳ vọng và scorecard vẫn tạo được; (ii) `SessionState.facts(phiên, spec_mới)` cho phiên đã có dự báo dưới spec cũ thì coi là chưa xong, và `decide` trước hạn trả `run`: ghim hành vi mà quy trình “triển khai vào ngày nghỉ” dựa vào |
+| 6. Đưa `k` vào lưới thì bị từ chối | `test_sensitivity.py`: `labels.k` và `k` đều bị từ chối trước khi chạy gì, thông báo nêu lý do (đổi `k` là đổi định nghĩa nhãn); CLI thoát mã 2 và không ghi gì vào kho |
 
-**Kiểm thêm**
+**Kiểm thêm theo constitution III**
 
-- **FR-020 / F1.01** (`tests/unit/test_http_client.py`, `test_api_window.py`, `test_api_envelope.py`): 429 hoặc timeout thì thử lại đúng số lần với thời gian chờ tăng dần, vượt thì lỗi nêu mã và khoảng ngày; không vượt `requests_per_minute` (đồng hồ giả); gọi hai lần cùng khoảng ngày cũ thì lần hai không có yêu cầu mạng; phiên chưa có ở lần đầu thì lần sau vẫn gọi và lấy được; cùng dữ liệu cho cùng mã băm. Adapter cụ thể (E2): contract test với fixture thô: đúng schema chuẩn, đúng đơn vị đồng và cổ phiếu, `source` và `ingested_at` đầy đủ.
-- **Bất biến dữ liệu cũ** (`tests/contract/test_migrator_0009.py`): tạo cơ sở dữ liệu ở phiên bản 8 có dòng ở ba bảng, nâng lên 9, mọi dòng còn nguyên; ràng buộc mới nhận giá trị mới và vẫn từ chối giá trị lạ; `alerts_one_open` còn hiệu lực; `reconciliation_results` chặn sửa và xóa. Sửa `test_migrator.py`, `test_cli_config_db.py` (tìm mọi chỗ ghi cứng số 8).
-- **Đổi nguồn không phải “nguồn sửa giá”** (`tests/unit/test_bar_merge.py`): dòng cũ từ nguồn dự phòng, dòng mới từ CafeF khác giá thì `source_switch`, không có cảnh báo “Nguồn sửa giá”; cùng nguồn khác giá thì vẫn `source_revision`.
-- **Dựng lại nhiều nguồn** (`tests/integration/test_reprocess_multisource.py`): một phiên lấy từ dự phòng, hôm sau CafeF phủ lên; xóa `daily_bars`, `reprocess` chỉ từ kho thô cho đúng `daily_bars` và `daily_bars_history` như trước.
-- **Vòng lặp tự động** (`tests/unit/test_auto_decision.py`, `tests/integration/test_cli_run_loop.py`): mã bị chặn không làm `sa run loop` chạy lại cả ngày, không sinh `pipeline_failed`; vẫn đúng một cảnh báo `quality_blocked`.
-- **Cảnh báo** (`tests/integration/test_monitor_usecase.py` mở rộng): mỗi tình huống mới đúng một cảnh báo, chạy lại không sinh trùng, hết điều kiện thì tự đóng.
-- **Bước phụ `reconcile`** (`tests/unit/test_steps.py`, `tests/integration/test_reconcile_step.py`): đứng trước `monitor`; không bật khi không có nguồn dự phòng; lỗi bước này không làm mất dự báo đã lưu và không đổi `DailyResult.status`; chạy bù không gọi mạng.
-- **Cấu hình** (`tests/unit/test_config_schema.py`): giá trị mặc định, từ chối số âm, ngưỡng ngoài `(0, 1]`, `fallback` trùng `primary`; `model_spec_version` không đổi.
-- **Plugin cũ không vỡ** (`tests/unit/test_composition_sources.py`): adapter không khai báo `symbols` vẫn được dựng như trước; adapter có khai báo thì nhận danh sách mã.
-- **Kiến trúc** (`test_architecture.py`): `core/reconcile.py` và `core/quality/gate.py` không import `reporting/`, adapter hay `httpx`; chỉ file adapter được import thư viện của nguồn.
-- **Trợ giúp tiếng Anh** (`test_cli_help.py`): `sa reconcile` và tùy chọn mới thiếu phần “EN:” thì thất bại.
-- **Bí mật** (`tests/unit/test_no_server_credentials.py`, chỉ khi E2 cần khóa): khóa mẫu không xuất hiện trong log, thông báo lỗi, `config_versions.snapshot` (bộ che `config/version.py` đã che khóa tên `api_key`), file tạo ra; `server.env.example` chỉ có tên biến.
-- **Hiệu năng (SC-008)** (`tests/integration/test_evaluate_performance.py` mở rộng): pipeline 5 mã với bước `reconcile` bật và nguồn giả vẫn dưới 5 phút; số yêu cầu mạng mỗi ngày của bước `reconcile` là O(số mã), không phải O(số mã × số phiên).
-- **Không đổi hành vi cũ**: `fallback: []` và không có nguồn thứ hai thì mọi test hiện có xanh, pipeline chạy y như trước. Cổng chất lượng mặc định bật nên các test dùng dữ liệu có lỗi mức `ERROR` cố ý phải được rà soát (liệt kê trong `tasks.md`).
-- **Chất lượng mã**: `uv run python scripts/check.py` ở cuối mỗi lát (chủ dự án chạy bản đầy đủ).
+- **Chỉ báo mới** (`tests/unit/test_stat_features.py`, `test_stationarity.py`, `test_relative.py`): giá trị tham chiếu tính tay trên chuỗi nhỏ; chưa đủ phiên thì không trả giá trị; chuỗi tổng hợp có tính chất biết trước (bước ngẫu nhiên cho Hurst quanh 0,5, chuỗi xu hướng trên 0,5, chuỗi hồi quy về trung bình dưới 0,5, trong dung sai); ADF phân biệt được bước ngẫu nhiên với AR(1) dừng. Bộ test nhìn trước tương lai của chỉ báo (`tests/lookahead/test_indicators.py`) tự áp dụng cho chỉ báo đã đăng ký; hàm hai chuỗi có test cắt riêng.
+- **Phương pháp mới** (`test_volume_wyckoff.py`, `test_quant_analyzer.py`, `test_patterns_analyzer.py`, `test_candles.py`, `test_price_patterns.py`): kịch bản dựng sẵn cho từng thành phần; mỗi mô hình nến một test trên nến tính tay; double top chỉ tính sau khi phá đường cổ. Bộ test chung `tests/lookahead/test_analyzers.py` tự áp dụng (cắt dữ liệu, đổi dữ liệu sau `t`, sự kiện sau `t`, hai lần chạy, đúng schema, `min_sessions` ≤ 250, không mạng). Mỗi mã lý do có mẫu câu ở hai ngôn ngữ (`test_locales.py`). Golden test trên dữ liệu mẫu cho ba phương pháp (`tests/golden/`), tạo bản lưu bằng lệnh có sẵn sau khi tự kiểm số liệu.
+- **Không đổi hành vi cũ**: với ba phương pháp mới đang tắt, mọi test hiện có xanh (sau khi cập nhật các test nêu ở mục kế tiếp); dự báo (nhãn, xác suất) trên dữ liệu mẫu không đổi; golden của `trend`, `momentum`, `volatility_breakout` không đổi. **Không** khẳng định `model_spec_version` bất biến qua lát D: mã này đổi một lần ở lát D (chỗ #10).
+- **Mã model spec qua lát D** (`tests/unit/test_default_config.py`):
+  - *Mục tắt không đổi mã*: cấu hình mặc định có và không có ba mục `analyzers` tắt, cùng registry, cho cùng `model_spec_version`. Chạy từ lát C; bật một trong ba thì mã phải khác.
+  - *Chỉ 7 chỉ báo làm đổi mã* (lát D, nếu chọn cách (a)): lấy `component_versions` của cấu hình mặc định, rồi tính lại với bản sao registry đã bỏ đúng 7 chỉ báo (dùng `monkeypatch`, theo cách `tests/helpers/plugins.py` hoàn lại registry). Phần chênh nhau của hai danh sách phải đúng bằng 7 mục `id@version` đó, `model_spec_version` hai bên phải khác nhau. Cộng với test trên, test này ghim rằng khác biệt phiên bản chỉ đến từ các chỉ báo mới, không phải từ phương pháp, cấu hình hay hàm nhãn.
+- **Test hiện có phải cập nhật khi từng lát vào** (đã rà bằng `rg model_spec_version tests` và đọc `tests/golden`):
 
-**Nghiệm thu thủ công** (ghi kết quả vào `implement-report.md`, không tick thay chủ dự án; cần nguồn thật nên chỉ làm được sau E2): (a) trỏ `data_source.csv_cafef.base_url` sang địa chỉ sai trên bản chạy thử, xem phiên được lấy từ nguồn dự phòng, có cảnh báo `source_fallback`, rồi khôi phục địa chỉ đúng và xem phiên hôm sau chuyển về CafeF; (b) chạy `sa reconcile` cho 5 mã trên ít nhất 60 phiên thật và xem kết luận `PASS`, `FAIL` có hợp lý với các ngưỡng mặc định không (nếu không, đề xuất ngưỡng mới vào `implement-report.md`); (c) chạy pipeline 5 phiên liên tiếp với nguồn thật để xác nhận không vượt giới hạn tần suất; (d) kiểm điều khoản sử dụng của nguồn đã chọn (NFR-11).
+| Test | Cập nhật | Lát |
+|---|---|---|
+| `tests/golden/expected.json`, `tests/golden/test_golden.py` | Golden dựng `IndicatorEngine` cho **mọi** chỉ báo đã đăng ký (`_indicators`) và mọi phương pháp trong cấu hình (`_model`), và `test_every_component_is_recorded` đòi tập khóa trùng hẳn. Mỗi lát thêm khóa mới (`analyzer:*`; ở lát D thêm 7 `indicator:*`) và `forecast.version` đổi vì chuỗi phiên bản gồm mọi thành phần. Lọc `enabled` trong `_model`, tạo lại bản lưu, và **so tay `values` của `forecast` và ba `analyzer:` cũ trước khi lưu** (không đổi) | C, D, E |
+| `tests/integration/test_cli_plugins.py` (dòng 49–68, 93–104) | Danh sách phương pháp và cờ `enabled` | C, D, E |
+| `tests/integration/test_plugin_extension.py` (dòng 40–42) | Nối thêm `dummy` vào `default["analyzers"]` nên vẫn đúng; chỉ cần xác nhận xanh | C |
+| `tests/lookahead/test_indicators.py`, `tests/lookahead/test_analyzers.py` | Lấy danh sách từ registry nên tự áp dụng cho thành phần mới; không sửa, nhưng thành phần mới phải qua | C, D, E |
+| `tests/contract/test_repository_*.py`, `tests/helpers/*` (`report_world.py`, `scorecard_rows.py`, `backtest_report_data.py`), `test_health.py`, `test_scorecard_*.py` | **Không đổi.** Chỉ dùng mã giả (`spec00000001`, `spec-a`, `def456def456`, `OLD`/`NEW`…), không ghim mã thật của cấu hình mặc định | — |
+| `tests/integration/test_cli_config_db.py` (dòng 97, 118), `test_rerun.py:137`, `tests/unit/test_analyze_usecase.py` (dòng 199, 209) | **Không đổi.** Chỉ kiểm độ dài 12 ký tự, có trong đầu ra, hoặc so sánh tương đối giữa hai mã | — |
+- **Cô lập lỗi**: một phương pháp mới ném lỗi thì các phương pháp khác vẫn ra tín hiệu và `analyzer_errors` ghi đúng (đã có cơ chế, thêm một ca cho phương pháp mới); ablation bỏ qua phương pháp lỗi và nêu lý do.
+- **Lưu trữ** (`tests/contract/test_migrator_0010.py`): nâng từ phiên bản 9 có thí nghiệm, mọi dòng còn nguyên, `registered_spec` rỗng; trigger chặn sửa cột này; `exploration` còn nguyên. `test_experiment_variants.py`: `count_variants` lấy hợp `variant_specs`, cùng một biến thể đo hai lần không đếm đôi.
+- **Thí nghiệm** (`tests/unit/test_experiments.py` mở rộng): `significance.alpha` đổi sau khi đăng ký thì bị từ chối; thí nghiệm đăng ký trước đợt này (không có khóa mới) không bị từ chối oan; `ablation` và `sa sensitivity` từ chối `exploration`; cấu trúc khác `registered_spec` bị từ chối và nêu cả hai mã.
+- **Kiến trúc** (`test_architecture.py`): `backtest/significance.py`, `ablation.py`, `sensitivity.py`, `pattern_stats.py` không import adapter, `reporting/` hay `pipeline/`; phương pháp mới không import phương pháp khác (chỉ module trợ giúp như `swings`, `divergence`, `levels`).
+- **Cấu hình** (`test_config_schema.py`): mặc định, từ chối `alpha` ngoài `(0, 1)`, `correction` lạ, số âm; file cấu hình cũ không có mục mới vẫn hợp lệ.
+- **Trợ giúp tiếng Anh** (`test_cli_help.py`): `--ablation`, `--analyzers`, `sa sensitivity`, `sa experiment new --analyzers` thiếu phần “EN:” thì thất bại. **Tuyên bố miễn trừ**: `ablation.md` và `sensitivity.md` thiếu thì thất bại.
+- **Tái lập**: chạy `--ablation` hai lần với cùng dữ liệu, cấu hình và seed cho cùng `metrics.ablation`.
+- **Hiệu năng**: đo `--ablation` và `sa sensitivity` (lưới 6 điểm) trên dữ liệu mẫu 5 mã và ghi thời gian vào `implement-report.md`. Với ba phương pháp mới **bật**, một lần chạy hằng ngày cho 5 mã vẫn dưới 5 phút (SC-008), theo cách `test_evaluate_performance.py` đang đo; khi tắt thì không có chi phí thêm.
+- **Chất lượng mã**: `ruff`, `mypy` (strict cho `analyzers`, `indicators`, `backtest`, `aggregators`) và test của lát sau mỗi lát; `uv run python scripts/check.py` do chủ dự án chạy.
+
+**Nghiệm thu thủ công** (ghi vào `implement-report.md`, không tick thay chủ dự án; cần dữ liệu CafeF thật đã nạp): (a) `sa experiment new --analyzers trend,momentum,volatility_breakout,volume_wyckoff,quant,patterns` với giả thuyết và tiêu chí viết trước; (b) `sa backtest --experiment <id> --ablation`, đọc `ablation.md`, kiểm tra từng con số có hợp lý (ví dụ phương pháp cho kết quả tệ hơn bỏ nó đi có được gắn “đóng góp âm” không); (c) `sa sensitivity` cho `trend`; (d) `sa experiment close` với quyết định; (e) chỉ khi `accepted` mới bật phương pháp trong `config/local.yaml`, và xác nhận dự báo thật của spec cũ vẫn được chấm.
 
 ## Rủi ro
 
 | Rủi ro | Mức | Cách giảm |
 |---|---|---|
-| Chủ dự án chưa xác nhận nguồn nên lát E2 không làm được; lát B–D chỉ có giá trị thật khi E2 xong | Cao (về tiến độ) | Lát A có giá trị ngay. Lát B–D và E1 làm xong bằng nguồn giả, nên khi nguồn được chọn chỉ còn viết adapter. Việc cần làm ghi rõ ở đầu file |
-| Không có nguồn miễn phí nào đủ tốt (có API trực tiếp, không cần OTP, đủ lịch sử, đúng điều khoản) | Trung bình | `research-source.md` ghi lý do loại từng ứng viên. Spec cho phép tài khoản miễn phí tại công ty chứng khoán; nếu vẫn không có, đây là kết luận hợp lệ và đợt này dừng ở lát A–D, báo lại chủ dự án |
-| Cổng chất lượng mặc định quá chặt, chặn nhầm mã vì một lỗi cũ | Trung bình | Chỉ xét 20 phiên cuối; lý do nêu quy tắc, ngày và số liệu; ngưỡng và `enabled` đổi qua cấu hình; báo cáo ngày và cảnh báo nói rõ để chủ dự án nhận ra ngay. Hiệu chỉnh khi có dữ liệu thật |
-| Cổng áp cho dự báo hằng ngày nhưng không áp cho backtest, nên điều kiện của hai bên khác nhau | Thấp | Backtest chạy trên lịch sử và đã có kiểm tra độ mới. Áp cổng theo từng ngày lịch sử cần dữ liệu chất lượng tại đúng thời điểm, hiện không có. Ghi ở `data-model.md`; không dùng cổng để diễn giải kết quả backtest |
-| Khối lượng hai nguồn khác đơn vị (cổ phiếu hay lô) hoặc giá khác đơn vị (nghìn đồng) làm đối chiếu báo lệch giả | Trung bình | Adapter phải quy về đồng và cổ phiếu (F1.01 bước 5); contract test bắt buộc kiểm đơn vị; báo cáo đối chiếu in tỷ số trung vị `close_a / close_b` để lệch đơn vị lộ ra ngay |
-| Dùng dữ liệu nguồn dự phòng chất lượng thấp hơn CafeF, rồi CafeF thay lại làm kết quả đã chấm đổi | Trung bình | Lý do `source_switch` ghi rõ dòng bị thay; `input_hash` của dự báo vẫn chứng minh dự báo dùng dữ liệu nào; không sửa dự báo hay kết quả đã lưu (constitution V) |
-| Phiên dự phòng thiếu file giá điều chỉnh và chỉ số, nên điều chỉnh giá và sức mạnh tương đối của phiên đó yếu hơn | Thấp | Ghi `notes`; `Q_FILE_DATE_GAP` báo; CafeF phát hành lại thì tự lấp. Dự báo hôm đó vẫn mang `input_hash` nên truy ra được |
-| Nguồn API đổi định dạng hoặc ngừng | Trung bình | Mọi phụ thuộc nằm trong một file adapter; kho thô giữ phản hồi gốc; lỗi định dạng báo rõ và chuyển sang nguồn khác, không lưu vào bảng giá (F1.01 bước 6) |
-| Vượt giới hạn tần suất hoặc vi phạm điều khoản làm nguồn chặn | Trung bình | Token bucket, kho thô nhớ phần đã tải, chạy bù không gọi mạng, dừng ngay khi bị từ chối, `User-Agent` chung chung; kiểm điều khoản ở khảo sát (NFR-11) |
-| Dựng lại bảng SQLite làm mất dòng cũ | Trung bình | Contract test nâng cấp từ phiên bản 8 có dữ liệu; migration chạy trong một transaction (đã có sẵn ở `migrator.py`), lỗi thì hoàn tác. Chủ dự án nên sao lưu cơ sở dữ liệu trước khi nâng cấp bản chạy thật (`docs/operations.md`) |
-| Khóa API của nguồn lọt vào log, cấu hình hay tài liệu | Cao | Khóa chỉ đến từ biến môi trường; `config/version.py` che mọi khóa tên `api_key`; test quét mở rộng; `detect-secrets` do chủ dự án chạy trước khi commit |
-| Số `8` của phiên bản schema nằm rải rác trong test | Thấp | Tìm bằng `rg "\b8\b"` ở `test_migrator.py`, `test_cli_config_db.py`, như đã làm ở US1–US3 |
-| Đổi chữ ký `load_file_sets` làm vỡ test nạp hiện có | Thấp | Tham số `readers` là tùy chọn, mặc định hành vi cũ; chạy `test_ingest.py`, `test_cli_ingest.py` ngay sau khi đổi |
+| **Thử nhiều, tìm được kết quả đẹp do may.** Ba phương pháp mới và nhiều mã mô hình nến làm số kiểm định tăng mạnh | Cao | Holm trên mọi `p` của lần chạy; `variant_specs` đếm cả biến thể bỏ-từng-cái và điểm lưới; báo cáo in `m` và `n_variants_total`; `alpha` bị khóa khi đăng ký. “Không phương pháp nào có ích” là kết luận hợp lệ (constitution V) |
+| Ablation trên 5 mã tương quan cao cho khoảng tin cậy quá rộng, mọi phương pháp đều “chưa kết luận được” | Cao | Đây là kết quả đúng chứ không phải lỗi; báo cáo nêu `n_effective` và cảnh báo “5 mã không độc lập”. Không nới `alpha` để có kết quả |
+| Dùng nhầm cửa sổ khóa để chỉnh tham số | Cao | Vùng dữ liệu lấy từ thí nghiệm (không khóa); các lệnh mới không có `--open-holdout`; test đếm `holdout_usage` trước và sau |
+| Phương pháp mới vô tình nhìn trước tương lai (Hurst, ADF, z-score, double top dùng swing chưa xác nhận) | Cao | Bộ test cắt và nhiễu của F5.01 tự áp dụng; chỉ báo tính cuốn và chỉ dùng dữ liệu đến dòng hiện tại; swing chỉ dùng khi đã xác nhận; `fwd_return` chỉ dùng để chấm điểm, không bao giờ là đầu vào của phương pháp |
+| Gộp lại tín hiệu cho từng biến thể chậm (khoảng 20 nghìn ngày-khung × hơn 10 biến thể, mỗi lần gọi bộ tổng hợp thật) | Trung bình | Dựng `Signal` một lần rồi dùng lại; đo ở lát B và ghi vào báo cáo. Nếu quá chậm thì tối ưu sau khi có số đo, giữ test “gộp đủ bộ trùng engine” làm hàng rào |
+| ADF tự cài sai hoặc kém chính xác so với `statsmodels` | Trung bình | Chỉ dùng để phân loại chế độ (vượt hay không vượt giá trị tới hạn 5%), không dùng p-value; test với giá trị tính tay và chuỗi có tính chất biết trước; ghi giới hạn vào `analysis-methods.md` |
+| Tín hiệu `quant` nhạy với cửa sổ Hurst (R/S nổi tiếng thiên lệch ở cửa sổ ngắn) | Trung bình | Cửa sổ mặc định ≥ 100 theo F4.06; vì có `sa sensitivity` nên độ nhạy của chính tham số này đo được |
+| Đặt ngưỡng ba phương pháp sau khi đã xem kết quả (chỉnh cho đẹp) | Cao | `registered_spec` đóng băng cấu trúc khi đăng ký; đổi ngưỡng là đổi `model_spec_version`, bị từ chối chạy tiếp dưới cùng thí nghiệm |
+| Bắt `registered_spec` làm vỡ quy trình của thí nghiệm đang mở | Thấp | Chỉ áp cho thí nghiệm đăng ký **sau** migration `0010`; thí nghiệm cũ có cột rỗng nên không bị kiểm |
+| **Lát D tách dự báo thật hằng ngày sang một model spec mới** dù cấu trúc dự báo không đổi: thống kê của spec mới bắt đầu từ 0, chưa có dải kỳ vọng, và `sa run auto` có thể tạo bộ dự báo thứ hai cho cùng phiên hoặc ghi “Bị lỡ” oan nếu triển khai giữa phiên | Trung bình | Chấp nhận có chủ đích (cách (a), Complexity Tracking). Lát D làm cuối và là commit riêng; chủ dự án xác nhận khi nhập. Triển khai vào ngày nghỉ rồi chạy `sa run auto` một lần; chạy `sa backtest` dưới spec mới để có dải kỳ vọng. Ghi trong `CHANGELOG.md` và `docs/operations.md`. Có test ghim hành vi `auto` khi spec đổi và test scorecard tách hai spec |
+| Golden test che mất thay đổi của dự báo: `forecast.version` đổi nên `test_outputs_change_only_together_with_the_version` không so giá trị | Trung bình | Quy trình bắt buộc: so `values` cũ và mới bằng `differences()` trước khi tạo lại `expected.json`, kết quả rỗng, ghi vào `implement-report.md`; `_model` lọc `enabled` để phương pháp tắt không lọt vào dự báo golden |
+| Test cũ giả định đúng ba phương pháp hoặc đúng 9 phiên bản schema | Thấp | Tìm bằng `rg` ở đầu từng lát (kết quả khảo sát cho thấy `test_registry.py` dùng `Registry` riêng nên không ảnh hưởng); sửa test theo đúng ý nghĩa, không nới lỏng |
+| Đổi `thresholds_snapshot` làm mọi thí nghiệm đã đăng ký bị báo “ngưỡng đã đổi” | Trung bình | `LATE_KEYS` bị bỏ qua nếu vắng trong bản cũ; test dựng thí nghiệm với snapshot cũ; bài học từ `quality.gate` ở đợt US4 |
+| Kết quả đo sau này khiến cả ba phương pháp bị bỏ, đợt này “không có gì để bật” | Trung bình | Chấp nhận được: SC-003 yêu cầu có ít nhất 4 nguyên lý **hoạt động** kèm đánh giá, không yêu cầu bật; spec nói rõ không có lợi thế vẫn là kết luận hợp lệ |
+| `scripts/check.py` quá dài (27 phút) nên lỗi hồi quy chỉ lộ muộn | Trung bình | Chạy test liên quan sau từng lát (`-n auto`), chạy lại các file integration chậm (`test_cli_run.py`, `test_rerun.py`, `test_report_step.py`, `test_cli_run_loop.py`) sau lát B và lát G vì các lát này đụng `pipeline/backtest.py`, `composition.py`, cấu hình |
 
 ## Kiểm tra constitution và ngoại lệ
 
 | Nguyên tắc | Đánh giá |
 |---|---|
-| I. Đúng thời điểm | Cổng chỉ dùng vấn đề chất lượng có ngày không sau `as_of`. Đối chiếu chỉ dùng dữ liệu đã tải; giờ chốt dữ liệu vẫn xét theo lúc tải file (`closed_sessions`), nên dựng lại cho cùng kết quả |
-| II. Test trước | Mỗi lát bắt đầu bằng test và bước “xác nhận thất bại” trong `tasks.md`. Lát E2 chỉ viết test khi đã có fixture thật của nguồn được chọn |
-| III. Kiểm theo loại thành phần | `compare` và `gate_reasons` là hàm thuần có test số tính tay; adapter lưu trữ và adapter nguồn có contract test; pipeline và CLI có test tích hợp với cơ sở dữ liệu tạm; không gọi mạng, không dùng giờ hệ thống |
-| IV. Chất lượng mã | Mọi ngưỡng, cửa sổ, tần suất, số lần thử nằm trong cấu hình. Chuỗi hiển thị của báo cáo nằm trong file ngôn ngữ nếu báo cáo song ngữ |
-| V. Bằng chứng trung thực | Dự báo, kết quả chấm và `reconciliation_results` không bị sửa. Dòng giá bị thay luôn được chép vào `daily_bars_history` kèm lý do. Ngoại lệ ở dưới |
-| VI. Lõi độc lập | `core/reconcile.py` và `core/quality/gate.py` là hàm thuần; mọi thứ biết đến một nguồn cụ thể nằm trong adapter; nguồn mới thêm bằng plugin, không sửa lõi |
-| Bí mật | Chỉ biến môi trường; không có khóa trong `default.yaml`; test quét và test đường lỗi |
+| I. Đúng thời điểm | Chỉ báo mới tính cuốn; swing chỉ dùng khi đã xác nhận; phương pháp chỉ đọc `AnalysisContext` (dữ liệu ≤ `as_of`). Lợi suất tương lai chỉ dùng chấm điểm. Đợt này không học trọng số nên không dùng nhãn tại mốc học (đó là US6) |
+| II. Test trước | Mỗi lát bắt đầu bằng test và task “xác nhận thất bại” trong `tasks.md` |
+| III. Kiểm theo loại thành phần | Chỉ báo, phương pháp, hàm kiểm định, chỉ số: xem phần kiểm thử. Có golden test cho ba phương pháp; test cắt tự áp dụng; `tests/lookahead` không cần sửa |
+| IV. Chất lượng mã | Mọi ngưỡng, cửa sổ và số lần lấy mẫu nằm trong cấu hình; chuỗi hiển thị của báo cáo nằm trong template; mọi lớp công khai có docstring |
+| V. Bằng chứng trung thực | `alpha` và cấu trúc bị khóa khi đăng ký; mọi biến thể được đếm; kết quả ghi bằng `BacktestRun` bất biến; không tự tắt phương pháp nào; “không có lợi thế” vẫn được báo cáo |
+| VI. Lõi độc lập | Phương pháp mới là plugin, thêm bằng một module cộng một đoạn cấu hình; không gọi nhau; module trợ giúp là hàm thuần. Hàm kiểm định và ablation không import adapter |
+| Phụ thuộc | Không thêm thư viện; `uv.lock` không đổi |
 
 **Complexity Tracking** (ngoại lệ cần chủ dự án duyệt)
 
 | Phức tạp thêm hoặc lệch | Vì sao cần | Phương án đơn giản hơn đã cân nhắc |
 |---|---|---|
-| Dựng lại ba bảng SQLite để sửa ràng buộc `CHECK` | `blocked`, ba loại cảnh báo và `source_switch` là giá trị mới của cột có ràng buộc; SQLite không có `ALTER ... CHECK` | Tái dùng `skipped` cho bị chặn và nhét lý do vào `message`: mất khả năng phân biệt, sai với F3.04. Bỏ ràng buộc `CHECK`: yếu hơn cách hiện tại ở mọi bảng khác |
-| Thêm trạng thái `blocked` | F3.04 và `features.md` mục F9.01 ghi rõ trạng thái này; cần để giám sát và vòng lặp phân biệt “bị chặn vì dữ liệu” với “bỏ qua vì lý do không đổi” | Dùng `skipped`: `monitor` không cảnh báo được đúng một lần cho mỗi mã |
-| Phụ thuộc tùy chọn `symbols` của adapter nguồn giá | API cần biết danh sách mã mà `fetch(session)` không truyền; không phá plugin đang có | Đổi chữ ký `fetch(session, symbols)`: phá hợp đồng plugin đã công bố ở `docs/plugins.md` |
-| Đối chiếu đọc kho thô thay vì `daily_bars` | `daily_bars` chỉ giữ một nguồn mỗi ngày nên không so được | Thêm bảng giá riêng cho từng nguồn: nhân đôi dữ liệu đã có trong kho thô và phải đồng bộ |
-| Cổng chất lượng không áp cho backtest | Không có dữ liệu chất lượng theo đúng thời điểm lịch sử (xem Rủi ro) | Áp cổng bằng chất lượng hiện tại cho cả quá khứ: vi phạm nguyên tắc I |
+| **Lệch `features.md` F5.07**: tự cài ADF bằng `numpy` (không có p-value), EWMA thay cho GARCH, bỏ mùa vụ | Không có `statsmodels` và `arch` trong `uv.lock`; thêm cần thao tác `uv lock` ngoài tầm của step này, và kéo thêm hai thư viện nặng lên máy chủ 4 GB | Thêm hai thư viện: đúng `features.md` hơn nhưng chặn cả lát D. `features.md` vẫn cho phép “GARCH không hội tụ thì dùng EWMA”, nên đợt này chọn đường đó |
+| Engine ghi tín hiệu rồi gộp lại bằng bộ tổng hợp thật (dựng lại `Signal` từ bảng) | Ablation và lưới cần nhiều biến thể mà không chạy lại phương pháp (F7.05 bước 4); phải dùng đúng bộ tổng hợp đang cấu hình | Viết bản vector hóa riêng của `weighted_vote`: nhanh hơn nhưng là bản tính thứ hai phải giữ khớp, và không dùng được với bộ tổng hợp plugin khác |
+| Cột `experiments.registered_spec` (migration `0010`) | FR-030 đòi mỗi thay đổi cấu trúc gắn với thí nghiệm đăng ký trước; hiện chỉ có ngưỡng được khóa, cấu trúc thì chưa | Chỉ từ chối `exploration` ở các lệnh mới (đã có) mà không khóa cấu trúc: yếu hơn, ngưỡng của phương pháp mới có thể bị chỉnh sau khi xem kết quả. Lát G tách riêng nên chủ dự án có thể bỏ riêng phần này |
+| `metrics.variant_specs` (đếm biến thể nằm trong một lần chạy) | FR-030 “lưới được đếm đủ số điểm”; điểm lưới và biến thể bỏ-từng-cái không phải là `BacktestRun` riêng | Lưu mỗi điểm thành một `BacktestRun`: ghi hàng chục dòng với báo cáo trống, làm nhiễu sổ thí nghiệm |
+| **Lát D đổi `model_spec_version` một lần** (đăng ký 7 chỉ báo vào registry toàn cục làm đổi `components`, dù ba phương pháp mới đều tắt). Dự báo thật trước lát D giữ mã cũ, vẫn được chấm riêng (tiêu chí 5), scorecard tách làm hai; spec mới chưa có dải kỳ vọng đến khi có `sa backtest` dưới spec mới | Chỉ báo thống kê (F4.06) cần là chỉ báo đã đăng ký để được `IndicatorEngine` tính cuốn và được bộ test nhìn trước tương lai (`tests/lookahead/test_indicators.py`) tự áp dụng. Spec FR-025 đòi tất cả phương pháp mới đạt kiểm tra này | **(b)** Không đăng ký 7 chỉ báo vào registry toàn cục (gọi như hàm thuần trong `quant`): `model_spec_version` không đổi ở lát D. Không chọn vì: mất bộ test nhìn trước tương lai tự áp dụng (phải viết test cắt riêng cho từng hàm, dễ sót khi thêm hàm mới); `quant` không dùng được `IndicatorEngine` (`indicators/engine.py:35` tạo chỉ báo qua registry) nên mất cả bộ nhớ đệm; chỉ trì hoãn việc tách, vì lúc chủ dự án bật `quant` thì `model_spec_version` vẫn đổi (tiêu chí 5). Đổi ý sang (b) thì sửa lát D, không ảnh hưởng lát khác |
+| Hai file báo cáo mới (`ablation.md`, `sensitivity.md`) thay vì thêm mục vào `report.md` | Không đánh lại số mục của báo cáo backtest đang có golden và test hợp đồng | Thêm mục có điều kiện vào `report.md`: ít file hơn nhưng đổi cấu trúc báo cáo cũ |
 
 ---
 
 ## Phụ lục: các đợt đã xong hoặc đang chờ
 
-- **US1** (chấm điểm hằng ngày): xong. Quy tắc nằm ở [data-model.md](data-model.md) và [contracts/evaluation.md](contracts/evaluation.md).
-- **US2** (chạy trên máy chủ): mã và test xong. Còn việc chờ chủ dự án (nhóm phụ thuộc `deploy` với `uv lock`, nghiệm thu trên máy chủ thật, đích sao lưu) ở [tasks.md](tasks.md) cũ và [implement-report.md](implement-report.md). Plan: `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md`.
-- **US3 lát A–E**: xong, `ruff` và `mypy` sạch, bộ test đầy đủ do chủ dự án chạy. **Lát F–G chờ thư viện**; plan: `git show 633a7ac:specs/002-daily-evaluation-dashboard/plan.md`. Một lệch nhỏ cần sửa trong plan đó nếu mở lại: hình biểu đồ nằm ở `reports/daily/<ngày>/<lang>/figures/`, không phải `reports/daily/<ngày>/figures/`.
+- **US1** (chấm điểm hằng ngày): xong. Quy tắc ở [data-model.md](data-model.md) và [contracts/evaluation.md](contracts/evaluation.md).
+- **US2** (chạy trên máy chủ): mã và test xong; còn nghiệm thu trên máy chủ thật và đích sao lưu (chủ dự án).
+- **US3 lát A–E**: xong. **Lát F–G chờ thư viện** (`fastapi`, `uvicorn`). Một lệch nhỏ cần sửa nếu mở lại: hình biểu đồ nằm ở `reports/daily/<ngày>/<lang>/figures/`, không phải `reports/daily/<ngày>/figures/`.
+- **US4**: lát A–E1 và tài liệu xong (cổng chất lượng, nguồn dự phòng, đối chiếu, sự kiện từ nguồn ngoài, hạ tầng HTTP). **Lát E2 (adapter cụ thể) chờ chủ dự án chọn nguồn**; khi đó `GET /api/data-status` của US3 lát F đọc `reconciliation_results`.
+- **US6**: chưa lập plan; cần kết quả đánh giá từng phương pháp của đợt này (FR-031 học trọng số dựa trên đóng góp của từng phương pháp).
