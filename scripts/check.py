@@ -15,7 +15,8 @@ STEPS: tuple[tuple[str, ...], ...] = (
     ("ruff", "format", "--check", "."),
     ("ruff", "check", "."),
     ("mypy",),
-    ("pytest", "--cov"),
+    # `-n auto`: chia test cho nhiều tiến trình (pytest-xdist), vì bộ test integration chạy rất lâu.
+    ("pytest", "-n", "auto", "--cov"),
 )
 
 
