@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from stock_analysis.config.schema import parse_config
+from stock_analysis.config.schema import ApiClientConfig, parse_config
 from stock_analysis.config.version import config_version, model_spec_version
 from stock_analysis.core.errors import ConfigError
 
@@ -477,6 +477,49 @@ def test_scorecard_settings_do_not_change_the_model_spec() -> None:
     assert config_version(first, files) != config_version(second, files)
 
 
+# --- cấu hình dùng chung của nguồn API (US4, FR-020) -------------------------------------------
+
+
+def test_the_shared_api_client_settings_have_defaults() -> None:
+    settings = ApiClientConfig()
+
+    assert settings.requests_per_minute == 30
+    assert settings.timeout_seconds == 15.0
+    assert settings.max_attempts == 3
+    assert settings.backoff_base_seconds == 1.0
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("requests_per_minute", 0),
+        ("requests_per_minute", -5),
+        ("timeout_seconds", 0),
+        ("timeout_seconds", -1.5),
+        ("max_attempts", 0),
+        ("backoff_base_seconds", 0),
+        ("backoff_base_seconds", -2),
+    ],
+)
+def test_non_positive_api_client_settings_are_rejected(key: str, value: float) -> None:
+    with pytest.raises(ValidationError, match=key):
+        ApiClientConfig.model_validate({key: value})
+
+
+def test_the_shared_api_client_settings_have_no_credential_field() -> None:
+    assert not [name for name in ApiClientConfig.model_fields if "key" in name or "secret" in name]
+    with pytest.raises(ValidationError, match="api_key"):
+        ApiClientConfig.model_validate({"api_key": "x"})
+
+
+def test_no_api_key_appears_in_the_default_yaml() -> None:
+    text = (Path(__file__).resolve().parents[2] / "config" / "default.yaml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "api_key" not in text.lower()
+
+
 # --- explanation, delivery (US3, FR-012) ------------------------------------------------------
 
 
@@ -614,3 +657,119 @@ def test_the_dashboard_does_not_change_the_model_spec() -> None:
 
     assert model_spec_version(first, components) == model_spec_version(second, components)
     assert config_version(first, files) != config_version(second, files)
+
+
+# --- quality.gate, data_source.refetch_sessions, reconcile (US4) -----------------------------
+
+COMPONENTS = ("trend@1", "adjustment@1")
+FILES: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+
+
+def assert_only_config_version_changes(changed: Data) -> None:
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, COMPONENTS) == model_spec_version(second, COMPONENTS)
+    assert config_version(first, FILES) != config_version(second, FILES)
+
+
+def test_the_quality_gate_defaults() -> None:
+    gate = parse_config(contract_defaults()).quality.gate
+
+    assert gate.model_dump() == {
+        "enabled": True,
+        "lookback_sessions": 20,
+        "max_error_issues": 0,
+        "max_missing_rate": 0.10,
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("lookback_sessions", 0),
+        ("lookback_sessions", -1),
+        ("max_error_issues", -1),
+        ("max_missing_rate", -0.1),
+        ("max_missing_rate", 1.5),
+    ],
+)
+def test_bad_quality_gate_values_are_rejected_with_their_path(key: str, value: float) -> None:
+    data = contract_defaults()
+    data["quality"]["gate"][key] = value
+
+    assert f"quality.gate.{key}" in issue_paths(data)
+
+
+def test_an_unknown_quality_gate_key_is_rejected_with_its_path() -> None:
+    data = contract_defaults()
+    data["quality"]["gate"]["surprise"] = 1
+
+    assert "quality.gate.surprise" in issue_paths(data)
+
+
+def test_the_quality_gate_does_not_change_the_model_spec() -> None:
+    changed = contract_defaults()
+    changed["quality"]["gate"].update({"lookback_sessions": 10, "max_error_issues": 3})
+
+    assert_only_config_version_changes(changed)
+
+
+def test_refetch_sessions_defaults_to_five_and_rejects_less_than_one() -> None:
+    assert parse_config(contract_defaults()).data_source.refetch_sessions == 5
+    data = contract_defaults()
+    data["data_source"]["refetch_sessions"] = 0
+
+    assert "data_source.refetch_sessions" in issue_paths(data)
+
+
+def test_a_fallback_equal_to_the_primary_source_is_rejected() -> None:
+    data = contract_defaults()
+    data["data_source"]["fallback"] = [data["data_source"]["primary"]]
+
+    assert "data_source.fallback" in issue_paths(data)
+
+
+def test_a_fallback_and_refetch_sessions_do_not_change_the_model_spec() -> None:
+    changed = contract_defaults()
+    changed["data_source"]["fallback"] = ["other_source"]
+    changed["data_source"]["refetch_sessions"] = 9
+
+    assert_only_config_version_changes(changed)
+
+
+def test_reconcile_defaults() -> None:
+    assert parse_config(contract_defaults()).reconcile.model_dump() == {
+        "enabled": True,
+        "window_sessions": 20,
+        "close_rel_tol": 0.005,
+        "volume_rel_tol": 0.05,
+        "max_mismatch_rate": 0.02,
+        "max_missing_rate": 0.05,
+    }
+
+
+@pytest.mark.parametrize("key", ["close_rel_tol", "volume_rel_tol", "max_mismatch_rate"])
+@pytest.mark.parametrize("value", [-0.1, 0, 1.5])
+def test_reconcile_thresholds_must_be_inside_zero_and_one(key: str, value: float) -> None:
+    data = contract_defaults()
+    data["reconcile"][key] = value
+
+    assert f"reconcile.{key}" in issue_paths(data)
+
+
+def test_reconcile_window_must_be_positive_and_keys_are_closed() -> None:
+    data = contract_defaults()
+    data["reconcile"]["window_sessions"] = 0
+    data["reconcile"]["surprise"] = 1
+
+    paths = issue_paths(data)
+
+    assert "reconcile.window_sessions" in paths
+    assert "reconcile.surprise" in paths
+
+
+def test_reconcile_does_not_change_the_model_spec() -> None:
+    changed = contract_defaults()
+    changed["reconcile"]["close_rel_tol"] = 0.01
+
+    assert_only_config_version_changes(changed)

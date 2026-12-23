@@ -18,7 +18,8 @@ from pydantic import (
 )
 
 Trigger = Literal["manual", "auto"]
-RunStatus = Literal["ok", "skipped", "waiting", "failed"]
+# `blocked`: mã bị cổng chất lượng chặn, không có dự báo (FR-024).
+RunStatus = Literal["ok", "skipped", "waiting", "failed", "blocked"]
 # `symbol` của các bước không theo mã.
 ALL_SYMBOLS = "*"
 # Chỉ hai bước này xử lý danh sách sự kiện nên mới có `actions_hash`.
@@ -635,7 +636,14 @@ class HoldoutUsage(Model):
 
 
 AlertKind = Literal[
-    "pipeline_failed", "pipeline_missed", "data_stale", "disk_high", "backup_failed"
+    "pipeline_failed",
+    "pipeline_missed",
+    "data_stale",
+    "disk_high",
+    "backup_failed",
+    "quality_blocked",
+    "source_fallback",
+    "reconcile_failed",
 ]
 AlertStatus = Literal["open", "resolved"]
 # `auto`: hết điều kiện; `ack`: người dùng xác nhận.
@@ -660,3 +668,51 @@ class Alert(Model):
     status: AlertStatus = "open"
     resolved_at: AwareDatetime | None = None
     resolution: AlertResolution | None = None
+
+
+ReconcileVerdict = Literal["PASS", "FAIL", "NO_DATA"]
+
+
+class ReconcileRow(Model):
+    """Một ngày giá gốc hoặc khối lượng của hai nguồn lệch nhau quá ngưỡng (FR-023).
+
+    `close_rel_diff` và `volume_rel_diff` là độ lệch tương đối so với nguồn `a`.
+    """
+
+    day: date
+    close_a: _NonNegative
+    close_b: _NonNegative
+    volume_a: _NonNegative
+    volume_b: _NonNegative
+    close_rel_diff: _NonNegative
+    volume_rel_diff: _NonNegative
+
+
+class ReconcileResult(Model):
+    """Kết quả đối chiếu một mã giữa hai nguồn (`reconciliation_results`). Bất biến, chỉ-thêm.
+
+    `only_a` và `only_b` là số ngày chỉ có ở một nguồn **trong khoảng cả hai nguồn cùng có dữ
+    liệu**. `missing_rate` = (`only_a` + `only_b`) / `sessions`; `mismatch_rate` = số ngày lệch
+    giá hoặc khối lượng / `compared`. `median_ratio` là trung vị của `close_a / close_b`, để lệch
+    đơn vị (nghìn đồng, lô) lộ ra. `run_id` và `created_at` do bước lưu điền.
+    """
+
+    run_id: str | None = None
+    symbol: str = Field(min_length=1)
+    source_a: str = Field(min_length=1)
+    source_b: str = Field(min_length=1)
+    date_from: date | None = None
+    date_to: date | None = None
+    sessions: int = Field(ge=0)
+    compared: int = Field(ge=0)
+    only_a: int = Field(ge=0)
+    only_b: int = Field(ge=0)
+    close_mismatch: int = Field(ge=0)
+    volume_mismatch: int = Field(ge=0)
+    missing_rate: _NonNegative
+    mismatch_rate: _NonNegative
+    verdict: ReconcileVerdict
+    median_ratio: _NonNegative | None = None
+    worst: tuple[ReconcileRow, ...] = ()
+    thresholds: dict[str, float]
+    created_at: AwareDatetime | None = None

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from typer.testing import CliRunner, Result
 
 from stock_analysis.adapters.code_version import CodeVersion
@@ -123,6 +124,24 @@ def test_a_skipped_symbol_makes_the_result_partial(ingested: Path) -> None:
     assert "sa quality" in error["message"]
 
 
+def test_a_blocked_symbol_shows_the_gate_reason_on_screen_and_in_json(ingested: Path) -> None:
+    """US4 tiêu chí 3: mã bị cổng chất lượng chặn (FR-024) phải nêu lý do, không chỉ im lặng."""
+    check(ingested)
+    day = ["--date", "2026-12-18"]  # dữ liệu mẫu chỉ có một ngày nên cổng chặn các mã
+
+    _, payload = sa_json(ingested, "analyze", *day)
+    screen = sa(ingested, "analyze", *day)
+
+    messages = [error["message"] for error in payload["errors"]]
+    assert messages, payload
+    # Mã không có giá hôm đó bị bỏ qua; mã có giá nhưng thiếu phiên thì bị cổng chặn.
+    blocked = [message for message in messages if "bị cổng chất lượng chặn" in message]
+    assert blocked, messages
+    assert all("Q_MISSING_DAY" in message for message in blocked)
+    assert "bị cổng chất lượng chặn" in screen.stdout
+    assert "Q_MISSING_DAY" in screen.stdout
+
+
 def test_skipping_every_symbol_is_a_failure(ingested: Path) -> None:
     code, payload = sa_json(ingested, "analyze", *DATE)
 
@@ -150,9 +169,17 @@ def code_is(monkeypatch: pytest.MonkeyPatch, *, dirty: bool) -> None:
     )
 
 
+def gate_off(config: Path) -> None:
+    """Dữ liệu mẫu chỉ có một ngày nên cổng chất lượng (FR-024) sẽ chặn; test này kiểm cảnh báo."""
+    data = yaml.safe_load(config.read_text(encoding="utf-8"))
+    data.setdefault("quality", {}).setdefault("gate", {})["enabled"] = False
+    config.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+
 def test_a_live_forecast_from_uncommitted_code_shows_a_warning(
     ingested: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    gate_off(ingested)
     check(ingested)
     code_is(monkeypatch, dirty=True)
 
@@ -169,6 +196,7 @@ def test_a_live_forecast_from_uncommitted_code_shows_a_warning(
 
 
 def test_clean_code_shows_no_warning(ingested: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gate_off(ingested)
     check(ingested)
     code_is(monkeypatch, dirty=False)
 

@@ -3,8 +3,8 @@
 import json
 import shutil
 import sqlite3
-from collections.abc import Callable
-from datetime import date, datetime
+from collections.abc import Callable, Iterator
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +12,11 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from stock_analysis.cli.app import app
+from stock_analysis.cli.composition import AppContext
 from stock_analysis.core.models import Dataset
 from tests.helpers.cafef_zip import FIXTURES_DIR, build_zip
+from tests.helpers.clock import VIETNAM, FakeClock
+from tests.helpers.scripted_source import ScriptedSource, backup_source, shell_world
 
 SESSION = date(2024, 6, 28)
 # Một ngày sau đoạn liên tục mà dữ liệu mẫu có giá của VCB (quanh sự kiện 12/03/2025).
@@ -46,6 +49,78 @@ def rows(workdir: Path, query: str) -> list[tuple[Any, ...]]:
         return database.execute(query).fetchall()
     finally:
         database.close()
+
+
+@pytest.fixture
+def pair(
+    temp_config: Path,
+    workdir: Path,
+    tmp_path: Path,
+    clock: FakeClock,
+    fixed_clock: Callable[[datetime], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[ScriptedSource, ScriptedSource]]:
+    """Nguồn chính và nguồn dự phòng giả; đồng hồ ở tối thứ Sáu 28/06/2024."""
+    fixed_clock(datetime.combine(SESSION, time(22), VIETNAM))
+    shell = shell_world(temp_config, workdir, clock)
+    primary = ScriptedSource(shell, tmp_path / "files")
+    backup = backup_source(shell, tmp_path / "backup-files")
+    by_id = {primary.id: primary, backup.id: backup}
+    monkeypatch.setattr(
+        AppContext, "data_source", lambda self, source_id=None: by_id[source_id or primary.id]
+    )
+    monkeypatch.setattr(AppContext, "fallback_sources", lambda self: [backup])
+    yield primary, backup
+    shell.repository.close()
+
+
+def stored_sources(workdir: Path) -> set[str]:
+    found = rows(
+        workdir, "SELECT DISTINCT substr(file_id, 1, instr(file_id, ':') - 1) FROM daily_bars"
+    )
+    return {name for (name,) in found}
+
+
+def test_a_failed_primary_hands_over_to_the_backup_and_the_summary_says_so(
+    temp_config: Path, workdir: Path, pair: tuple[ScriptedSource, ScriptedSource]
+) -> None:
+    primary, backup = pair
+    primary.fail(SESSION)
+    backup.publish(SESSION, omit=("index",))
+
+    result = sa(temp_config, "ingest")
+
+    assert result.exit_code == 0, result.output
+    assert "Nguồn đã dùng: backup" in result.stdout
+    assert "nguồn không có file chỉ số" in result.stdout
+    assert stored_sources(workdir) == {"backup"}
+
+
+def test_source_forces_one_source_and_never_falls_back(
+    temp_config: Path, workdir: Path, pair: tuple[ScriptedSource, ScriptedSource]
+) -> None:
+    primary, backup = pair
+    primary.fail(SESSION)
+    backup.publish(SESSION)
+
+    code, payload = sa_json(temp_config, "ingest", "--source", primary.id)
+
+    assert (code, payload["status"]) == (3, "failed")
+    assert backup.calls == 0
+    assert rows(workdir, "SELECT COUNT(*) FROM daily_bars") == [(0,)]
+
+
+def test_source_can_name_the_backup_and_the_primary_is_not_asked(
+    temp_config: Path, workdir: Path, pair: tuple[ScriptedSource, ScriptedSource]
+) -> None:
+    primary, backup = pair
+    backup.publish(SESSION)
+
+    code, payload = sa_json(temp_config, "ingest", "--source", backup.id)
+
+    assert (code, payload["status"]) == (0, "ok")
+    assert primary.calls == 0
+    assert stored_sources(workdir) == {"backup"}
 
 
 def test_first_load_summarises_each_symbol(temp_config: Path, tmp_path: Path) -> None:

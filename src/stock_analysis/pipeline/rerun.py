@@ -81,6 +81,7 @@ def run_rerun(
     steps: Sequence[str] = STEP_ORDER,
     symbols: Sequence[str] | None = None,
     post_steps: Sequence[PostStep] = (),
+    fallbacks: Sequence[MarketDataSource] = (),
 ) -> RerunResult:
     """Chạy lại từng phiên trong `[start, end]`, cũ nhất trước.
 
@@ -117,6 +118,7 @@ def run_rerun(
                 steps=wanted,
                 post_steps=post_steps,
                 backfill=True,
+                fallbacks=fallbacks,
             )
         except Exception as error:  # một ngày lỗi không chặn các ngày khác
             logger.exception("chạy bù %s lỗi", day, extra={"event": "rerun_day_failed"})

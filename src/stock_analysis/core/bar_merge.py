@@ -60,6 +60,8 @@ def merge_bars(stored: pd.DataFrame, incoming: pd.DataFrame) -> BarChanges:
 
     - Phiên chưa có: thêm. Giống hệt: bỏ qua. Khác: thay, chép bản cũ vào lịch sử.
     - Bản cũ là giá quy đổi và file có giá thật: thay, không tính là nguồn sửa dữ liệu.
+    - Bản cũ và bản mới đến từ hai nguồn khác nhau: lý do `source_switch` và cảnh báo “Đổi
+      nguồn”, không lẫn với “Nguồn sửa giá” (cùng một nguồn phát hành lại).
     - Phiên đã lưu mà file không có: giữ lại và cảnh báo.
     """
     old = stored.set_index("date", drop=False)
@@ -78,7 +80,14 @@ def merge_bars(stored: pd.DataFrame, incoming: pd.DataFrame) -> BarChanges:
         replaced_by_file_id=updated["file_id"],
     )
     was_derived = history["derived"].astype(bool) & ~updated["derived"].astype(bool)
-    history["reason"] = was_derived.map({True: "derived_replaced", False: "source_revision"})
+    if "source" in history.columns and "source" in updated.columns:
+        switched = history["source"].to_numpy() != updated["source"].to_numpy()
+    else:  # bảng giá dựng tay không ghi nguồn: không biết có đổi nguồn hay không
+        switched = [False] * len(history)
+    history["reason"] = [
+        "derived_replaced" if derived else "source_switch" if other else "source_revision"
+        for derived, other in zip(was_derived, switched, strict=True)
+    ]
 
     # Phiên quy đổi vốn không có trong file giá gốc, nên không coi là bị mất.
     absent = old.index.difference(new.index)
@@ -89,6 +98,12 @@ def merge_bars(stored: pd.DataFrame, incoming: pd.DataFrame) -> BarChanges:
     revised = [day.date() for day in history.index[history["reason"] == "source_revision"]]
     if revised:
         warnings.append(f"Nguồn sửa giá {len(revised)} phiên: {_listed(revised)}")
+    switched_days = [day.date() for day in history.index[history["reason"] == "source_switch"]]
+    if switched_days:
+        warnings.append(
+            f"Đổi nguồn: {len(switched_days)} phiên đã lưu từ nguồn khác bị thay bằng giá của "
+            f"nguồn mới: {_listed(switched_days)}"
+        )
     if missing:
         warnings.append(
             f"File mới thiếu {len(missing)} phiên đã lưu (vẫn giữ): {_listed(list(missing))}"

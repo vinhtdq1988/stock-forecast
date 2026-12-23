@@ -31,7 +31,10 @@ class ThresholdDiff:
 def thresholds_snapshot(config: AppConfig) -> dict[str, Any]:
     """Các khóa ở mục “Ngưỡng phải đăng ký” của `contracts/config.md`, dạng `mục.khóa`."""
     data = config.model_dump(mode="json")
-    found: dict[str, Any] = {f"quality.{key}": value for key, value in data["quality"].items()}
+    # `quality.gate` là cấu hình vận hành (FR-024), không phải ngưỡng phải đăng ký.
+    found: dict[str, Any] = {
+        f"quality.{key}": value for key, value in data["quality"].items() if key != "gate"
+    }
     found["analysis.history_start"] = data["analysis"]["history_start"]
     for key in ("min_signals", "p_min", "agreement_min"):
         found[f"aggregator.{key}"] = data["aggregator"][key]

@@ -7,14 +7,23 @@ bằng `sa alerts ack`.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from stock_analysis.config.schema import AppConfig, MonitoringConfig
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
-from stock_analysis.core.models import ALL_SYMBOLS, Alert, AlertKind, RunRecord, RunStatus, Trigger
+from stock_analysis.core.models import (
+    ALL_SYMBOLS,
+    Alert,
+    AlertKind,
+    RawFile,
+    ReconcileResult,
+    RunRecord,
+    RunStatus,
+    Trigger,
+)
 from stock_analysis.core.ports import Clock, DailyRepository, DiskProbe
 from stock_analysis.pipeline.auto_decision import target_session
 from stock_analysis.pipeline.health import HealthReport, collect_health
@@ -31,6 +40,9 @@ AUTO_CLOSE_KINDS: tuple[AlertKind, ...] = (
     "data_stale",
     "disk_high",
     "backup_failed",
+    "quality_blocked",
+    "source_fallback",
+    "reconcile_failed",
 )
 
 
@@ -122,6 +134,65 @@ def _post_step_conditions(health: HealthReport, runs: Sequence[RunRecord]) -> li
     return found
 
 
+def _quality_blocked_conditions(runs: Sequence[RunRecord]) -> list[Condition]:
+    """Mỗi mã có dòng `analyze` mới nhất là `blocked` được một cảnh báo (FR-024)."""
+    symbols = sorted({run.symbol for run in runs if run.step == "analyze"})
+    found: list[Condition] = []
+    for symbol in symbols:
+        last = _latest([run for run in runs if run.step == "analyze" and run.symbol == symbol])
+        if last is not None and last.status == "blocked":
+            found.append(
+                Condition(
+                    "quality_blocked",
+                    symbol,
+                    f"Mã {symbol} không có dự báo vì dữ liệu chưa đạt chất lượng: "
+                    f"{last.message or 'không rõ lý do'}",
+                )
+            )
+    return found
+
+
+def _reconcile_conditions(results: Mapping[str, Sequence[ReconcileResult]]) -> list[Condition]:
+    """Mỗi mã có kết quả đối chiếu mới nhất là `FAIL` được một cảnh báo (FR-023)."""
+    found: list[Condition] = []
+    for symbol in sorted(results):
+        failing = [result for result in results[symbol] if result.verdict == "FAIL"]
+        if not failing:
+            continue
+        details = "; ".join(
+            f"{r.source_a} so với {r.source_b}: lệch giá {r.close_mismatch} ngày, "
+            f"lệch khối lượng {r.volume_mismatch} ngày, thiếu {r.only_a}+{r.only_b}/{r.sessions} "
+            f"phiên"
+            for r in failing
+        )
+        found.append(
+            Condition("reconcile_failed", symbol, f"Mã {symbol} đối chiếu không đạt: {details}")
+        )
+    return found
+
+
+def _fallback_condition(raw_files: Sequence[RawFile], *, primary: str) -> list[Condition]:
+    """Phiên gần nhất có file giá mà không có file nào của nguồn chính (FR-021).
+
+    File của nguồn phụ lấy thêm để đối chiếu không tính, vì phiên đó vẫn có file của nguồn chính.
+    """
+    files = [file for file in raw_files if file.dataset == "raw"]
+    if not files:
+        return []
+    latest = max(file.file_date for file in files)
+    sources = sorted({file.source for file in files if file.file_date == latest})
+    if primary in sources:
+        return []
+    return [
+        Condition(
+            "source_fallback",
+            latest.isoformat(),
+            f"Phiên {latest} chỉ có file giá từ nguồn dự phòng ({', '.join(sources)}); "
+            f"nguồn chính {primary} chưa có file của phiên này",
+        )
+    ]
+
+
 def _stale_condition(
     health: HealthReport, *, target: date, calendar: TradingCalendar, limit: int
 ) -> list[Condition]:
@@ -182,14 +253,23 @@ def find_conditions(
     disk_percent: float,
     monitoring: MonitoringConfig,
     backup_max_age_hours: int | None,
+    reconciliations: Mapping[str, Sequence[ReconcileResult]] | None = None,
+    raw_files: Sequence[RawFile] = (),
+    primary_source: str | None = None,
 ) -> list[Condition]:
     """Mọi tình huống đang đúng lúc `now`.
 
     `target` là phiên đích hiện tại. `backup_max_age_hours` là `None` khi sao lưu bị tắt.
-    `runs` là mọi dòng `pipeline_runs`, cũ nhất trước.
+    `runs` là mọi dòng `pipeline_runs`, cũ nhất trước. `reconciliations` là kết quả đối chiếu mới
+    nhất theo mã; `raw_files` và `primary_source` để phát hiện phiên chỉ có file của nguồn dự
+    phòng (không có `primary_source` thì bỏ qua điều kiện này).
     """
     found = _session_conditions(health, runs)
     found += _post_step_conditions(health, runs)
+    found += _quality_blocked_conditions(runs)
+    found += _reconcile_conditions(reconciliations or {})
+    if primary_source is not None:
+        found += _fallback_condition(raw_files, primary=primary_source)
     found += _stale_condition(
         health, target=target, calendar=calendar, limit=monitoring.data_stale_sessions
     )
@@ -296,6 +376,11 @@ def _monitor(
         disk_percent=disk.used_percent(),
         monitoring=config.monitoring,
         backup_max_age_hours=backup_max_age_hours,
+        reconciliations={
+            item.symbol: repository.latest_results(item.symbol) for item in config.universe.symbols
+        },
+        raw_files=repository.load_raw_files(),
+        primary_source=config.data_source.primary,
     )
     alerts = [repository.raise_alert(c.kind, c.subject, c.message, at=now) for c in found]
     resolved: list[Alert] = []

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from stock_analysis.core.adjustment.merge import CONFLICT_PREFIX
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import AdjustmentMismatch, MismatchKind, QualityIssue
 from stock_analysis.reporting.quality_report import (
@@ -109,6 +110,23 @@ def write_adjustment_report(
         for m in of_kind("inferred")
     ]
     jumps = [[j.symbol, j.date, j.value] for item in symbols for j in item.jumps]
+    conflicts = [w.removeprefix(CONFLICT_PREFIX) for w in warnings if w.startswith(CONFLICT_PREFIX)]
+    other_warnings = [w for w in warnings if not w.startswith(CONFLICT_PREFIX)]
+    # Mục này chỉ hiện khi có xung đột (khác các mục khác, vốn in “Không có” khi rỗng).
+    conflict_sections = (
+        [
+            section(
+                "Xung đột nguồn",
+                [
+                    "Sự kiện nhập tay khác số liệu của nguồn ngoài. Hệ thống dùng bản nhập tay.",
+                    "",
+                    *(f"- {c}" for c in conflicts),
+                ],
+            )
+        ]
+        if conflicts
+        else []
+    )
 
     write_markdown(
         path,
@@ -166,6 +184,7 @@ def write_adjustment_report(
             section("Nhảy giá còn lại sau điều chỉnh", listing(["Mã", "Ngày", "Mức đổi"], jumps)),
             section("Mã bị bỏ qua", [f"- {s}: {'; '.join(r)}" for s, r in skipped.items()]),
             section("Mã bị lỗi", [f"- {s}: {error}" for s, error in errors.items()]),
-            section("Cảnh báo về sự kiện doanh nghiệp", [f"- {w}" for w in warnings]),
+            *conflict_sections,
+            section("Cảnh báo về sự kiện doanh nghiệp", [f"- {w}" for w in other_warnings]),
         ],
     )

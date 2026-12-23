@@ -9,7 +9,15 @@ from typing import Any
 import pytest
 
 from stock_analysis.core import run_context
-from stock_analysis.core.models import Alert, AlertKind, RunRecord, RunStatus
+from stock_analysis.core.models import (
+    Alert,
+    AlertKind,
+    RawFile,
+    ReconcileResult,
+    ReconcileVerdict,
+    RunRecord,
+    RunStatus,
+)
 from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
 from stock_analysis.pipeline.session_state import daily_message
 from tests.helpers.clock import VIETNAM
@@ -234,6 +242,181 @@ def test_a_missed_session_closes_only_by_acknowledging_it(setup: Setup) -> None:
 
 
 # --- dòng nhật ký của chính bước monitor -------------------------------------------------------
+
+
+# --- quality_blocked (FR-024) -------------------------------------------------------------------
+
+
+def add_analyze(setup: Setup, symbol: str, status: RunStatus, text: str | None = None) -> None:
+    setup.world.clock.advance(timedelta(minutes=1))
+    now = setup.world.clock.now()
+    setup.world.repository.save_run(
+        RunRecord(
+            run_id=str(uuid.uuid4()),
+            step="analyze",
+            symbol=symbol,
+            target_session=FRIDAY,
+            trigger="auto",
+            status=status,
+            started_at=now,
+            finished_at=now,
+            message=text,
+        )
+    )
+
+
+def test_each_blocked_symbol_gets_exactly_one_quality_blocked_alert(setup: Setup) -> None:
+    add_analyze(setup, "VCB", "blocked", "Q_OHLC_ORDER ngày 2024-06-18")
+    add_analyze(setup, "SSI", "blocked", "Q_MISSING_DAY thiếu 3/20")
+    add_analyze(setup, "MBB", "ok")
+
+    for _ in range(3):
+        setup.world.clock.advance(timedelta(minutes=30))
+        setup.monitor()
+
+    alerts = setup.alerts("quality_blocked")
+    assert sorted((a.subject, a.occurrences) for a in alerts) == [("SSI", 3), ("VCB", 3)]
+    [vcb] = [a for a in alerts if a.subject == "VCB"]
+    assert "Q_OHLC_ORDER" in vcb.message
+
+
+def test_a_quality_blocked_alert_closes_by_itself_when_the_symbol_is_no_longer_blocked(
+    setup: Setup,
+) -> None:
+    add_analyze(setup, "VCB", "blocked", "Q_OHLC_ORDER ngày 2024-06-18")
+    setup.monitor()
+    assert [a.subject for a in setup.alerts("quality_blocked")] == ["VCB"]
+    add_analyze(setup, "VCB", "ok")
+
+    setup.monitor()
+
+    assert setup.alerts("quality_blocked") == []
+    [alert] = closed(setup, "quality_blocked")
+    assert (alert.subject, alert.resolution) == ("VCB", "auto")
+
+
+# --- reconcile_failed và source_fallback (FR-021, FR-023) ----------------------------------------
+
+
+def add_reconciliation(setup: Setup, symbol: str, verdict: ReconcileVerdict) -> None:
+    setup.world.clock.advance(timedelta(minutes=1))
+    now = setup.world.clock.now()
+    failing = verdict == "FAIL"
+    setup.world.repository.save_results(
+        str(uuid.uuid4()),
+        [
+            ReconcileResult(
+                symbol=symbol,
+                source_a="csv_cafef",
+                source_b="backup",
+                date_from=date(2024, 6, 3),
+                date_to=FRIDAY,
+                sessions=20,
+                compared=20,
+                only_a=0,
+                only_b=0,
+                close_mismatch=3 if failing else 0,
+                volume_mismatch=0,
+                missing_rate=0.0,
+                mismatch_rate=0.15 if failing else 0.0,
+                verdict=verdict,
+                thresholds={"close_rel_tol": 0.005},
+            )
+        ],
+        at=now,
+    )
+
+
+def test_each_failing_symbol_gets_exactly_one_reconcile_failed_alert(setup: Setup) -> None:
+    add_reconciliation(setup, "VCB", "FAIL")
+    add_reconciliation(setup, "SSI", "FAIL")
+    add_reconciliation(setup, "MBB", "PASS")
+    add_reconciliation(setup, "STB", "NO_DATA")
+
+    for _ in range(3):
+        setup.world.clock.advance(timedelta(minutes=30))
+        setup.monitor()
+
+    alerts = setup.alerts("reconcile_failed")
+    assert sorted((a.subject, a.occurrences) for a in alerts) == [("SSI", 3), ("VCB", 3)]
+    [vcb] = [a for a in alerts if a.subject == "VCB"]
+    assert "csv_cafef" in vcb.message
+    assert "backup" in vcb.message
+    assert "3" in vcb.message
+
+
+def test_a_reconcile_failed_alert_closes_when_the_latest_result_passes(setup: Setup) -> None:
+    add_reconciliation(setup, "VCB", "FAIL")
+    setup.monitor()
+    assert [a.subject for a in setup.alerts("reconcile_failed")] == ["VCB"]
+    add_reconciliation(setup, "VCB", "PASS")
+
+    setup.monitor()
+
+    assert setup.alerts("reconcile_failed") == []
+    [alert] = closed(setup, "reconcile_failed")
+    assert (alert.subject, alert.resolution) == ("VCB", "auto")
+
+
+def add_raw_file(setup: Setup, source: str, day: date) -> None:
+    setup.world.clock.advance(timedelta(minutes=1))
+    count = len(setup.world.repository.load_raw_files())
+    setup.world.repository.save_raw_file(
+        RawFile(
+            file_id=f"{source}:{day:%Y%m%d}",
+            source=source,
+            dataset="raw",
+            file_date=day,
+            sha256=f"{count:064x}",
+            path=f"raw/{source}/{day:%Y%m%d}.zip",
+            size_bytes=1,
+            fetched_at=setup.world.clock.now(),
+            origin="download",
+        )
+    )
+
+
+def test_a_session_served_only_by_a_fallback_source_gets_one_source_fallback_alert(
+    setup: Setup,
+) -> None:
+    add_raw_file(setup, "backup", FRIDAY)
+
+    for _ in range(3):
+        setup.world.clock.advance(timedelta(minutes=30))
+        setup.monitor()
+
+    [alert] = setup.alerts("source_fallback")
+    assert (alert.subject, alert.occurrences) == (FRIDAY.isoformat(), 3)
+    assert "backup" in alert.message
+    assert "csv_cafef" in alert.message
+
+
+def test_a_session_with_a_primary_file_has_no_source_fallback_alert(setup: Setup) -> None:
+    add_raw_file(setup, "csv_cafef", FRIDAY)
+    add_raw_file(setup, "backup", FRIDAY)  # nguồn phụ được lấy thêm để đối chiếu
+
+    setup.monitor()
+
+    assert setup.alerts("source_fallback") == []
+
+
+def test_source_fallback_closes_when_a_new_session_comes_from_the_primary(setup: Setup) -> None:
+    add_raw_file(setup, "backup", FRIDAY)
+    setup.monitor()
+    assert len(setup.alerts("source_fallback")) == 1
+    add_raw_file(setup, "csv_cafef", MONDAY)
+
+    setup.monitor()
+
+    assert setup.alerts("source_fallback") == []
+    [alert] = closed(setup, "source_fallback")
+    assert alert.resolution == "auto"
+
+
+def test_the_three_new_alert_kinds_close_by_themselves() -> None:
+    from stock_analysis.pipeline.monitor import AUTO_CLOSE_KINDS
+
+    assert {"quality_blocked", "source_fallback", "reconcile_failed"} <= set(AUTO_CLOSE_KINDS)
 
 
 def test_the_monitor_writes_one_ok_row(setup: Setup) -> None:

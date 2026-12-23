@@ -10,6 +10,7 @@ from stock_analysis.adapters.storage.sqlite.bars import SqliteBars
 from stock_analysis.adapters.storage.sqlite.experiments import SqliteExperiments
 from stock_analysis.adapters.storage.sqlite.outcomes import SqliteOutcomes
 from stock_analysis.adapters.storage.sqlite.quality import SqliteQuality
+from stock_analysis.adapters.storage.sqlite.reconciliations import SqliteReconciliations
 from stock_analysis.adapters.storage.sqlite.runs import SqliteRuns
 from stock_analysis.adapters.storage.sqlite.scorecards import SqliteScorecards
 from stock_analysis.core.errors import ConfigError
@@ -24,6 +25,7 @@ class SqliteRepository(
     SqliteExperiments,
     SqliteAlerts,
     SqliteScorecards,
+    SqliteReconciliations,
 ):
     """Kho dữ liệu trên một file SQLite."""
 

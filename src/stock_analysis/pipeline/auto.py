@@ -79,6 +79,7 @@ def run_auto(
     lock: RunLock,
     reports_dir: Path,
     post_steps: Sequence[PostStep] = (),
+    fallbacks: Sequence[MarketDataSource] = (),
 ) -> AutoResult:
     """Giữ khóa, quyết định theo lịch và dữ liệu đã lưu, rồi chạy các bước khi cần.
 
@@ -116,6 +117,7 @@ def run_auto(
             symbols=list(decision.symbols),
             trigger="auto",
             post_steps=post_steps,
+            fallbacks=fallbacks,
         )
         result.daily = daily
         result.status = "ok" if daily.status == "waiting" else daily.status

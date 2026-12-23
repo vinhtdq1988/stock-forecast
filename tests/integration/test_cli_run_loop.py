@@ -18,6 +18,7 @@ from stock_analysis.cli.commands.run import run_loop_cycle
 from stock_analysis.cli.composition import AppContext
 from stock_analysis.config.loader import load_config
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.pipeline.analyze import _Analysis
 from stock_analysis.pipeline.health import INSTALL_STEP
 from tests.helpers.clock import VIETNAM, FakeClock
 from tests.helpers.pipeline_world import ROOT, World
@@ -178,6 +179,41 @@ def test_the_scheduled_backup_without_a_repository_is_a_partial_failure_naming_i
     # Việc chính vẫn xong.
     assert cycle["auto"]["action"] == "run"
     assert [error["step"] for error in payload["errors"]] == ["backup"]
+
+
+def test_a_blocked_symbol_is_settled_so_the_loop_does_not_rerun_the_session(
+    temp_config: Path,
+    source: ScriptedSource,
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Cổng chặn VCB (FR-024): lần chạy đầu ghi dòng `analyze` là `blocked`; chu kỳ sau coi mã đó
+    # là đã xong, không tải lại hay phân tích lại cả ngày, và không sinh `pipeline_failed`.
+    monkeypatch.setattr(
+        _Analysis,
+        "gate",
+        lambda self, symbol: ("lý do chặn của test",) if symbol == "VCB" else (),
+    )
+    source.publish(FRIDAY)
+    first_code, first = sa_json(temp_config, "run", "loop", "--once")
+    fetches_after_first = len(source.fetches)
+
+    second_code, second = sa_json(temp_config, "run", "loop", "--once")
+
+    repository = SqliteRepository(workdir / "db" / "stock_analysis.sqlite")
+    try:
+        blocked = repository.list_runs(step="analyze", symbol="VCB", status="blocked")
+        alerts = repository.list_alerts(include_resolved=True)
+    finally:
+        repository.close()
+    # Một mã bị chặn là việc cần người xem (giống mã bị bỏ qua) nên chu kỳ đầu là `partial`.
+    assert (first_code, first["status"]) == (1, "partial")
+    assert len(blocked) == 1
+    assert cycle_of(first)["auto"]["action"] == "run"
+    assert cycle_of(second)["auto"]["action"] == "exit"
+    assert second_code == 0
+    assert len(source.fetches) == fetches_after_first
+    assert "pipeline_failed" not in [alert.kind for alert in alerts]
 
 
 def test_a_session_missed_after_the_first_cycle_is_seen_by_health_and_alerts(

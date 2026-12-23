@@ -23,7 +23,7 @@ from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from tests.helpers.clock import VIETNAM, FakeClock
 from tests.helpers.pipeline_world import ROOT, SYMBOLS, World
-from tests.helpers.scripted_source import ScriptedSource
+from tests.helpers.scripted_source import ScriptedSource, backup_source, shell_world
 
 FRIDAY, MONDAY = date(2024, 6, 28), date(2024, 7, 1)
 
@@ -88,6 +88,47 @@ def source(
     monkeypatch.setattr(composition, "run_schtasks", FakeSystem())
     yield fake
     shell.repository.close()
+
+
+@pytest.fixture
+def backup(
+    source: ScriptedSource,
+    temp_config: Path,
+    workdir: Path,
+    tmp_path: Path,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[ScriptedSource]:
+    """Nguồn dự phòng giả đứng sau nguồn chính (`source`)."""
+    shell = shell_world(temp_config, workdir, clock)
+    fake = backup_source(shell, tmp_path / "backup-files")
+    monkeypatch.setattr(AppContext, "fallback_sources", lambda self: [fake])
+    yield fake
+    shell.repository.close()
+
+
+def test_daily_uses_the_backup_source_when_the_primary_fails(
+    temp_config: Path, source: ScriptedSource, backup: ScriptedSource
+) -> None:
+    source.fail(FRIDAY)
+    backup.publish(FRIDAY)
+
+    code, payload = sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert (code, payload["status"], payload["errors"]) == (0, "ok", [])
+    forecasts = [item for item in payload["items"] if "horizon" in item]
+    assert len(forecasts) == 10
+    assert backup.calls == 1
+
+
+def test_daily_still_waits_when_the_primary_is_only_not_published(
+    temp_config: Path, source: ScriptedSource, backup: ScriptedSource
+) -> None:
+    backup.publish(FRIDAY)
+
+    sa_json(temp_config, "run", "daily", "--date", "2024-06-28")
+
+    assert backup.calls == 0
 
 
 def test_daily_gives_ten_live_forecasts_and_the_disclaimer(

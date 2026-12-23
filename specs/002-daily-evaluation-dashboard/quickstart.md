@@ -149,3 +149,48 @@ Mọi trợ giúp (`sa <lệnh> --help`) có cả tiếng Việt và tiếng Anh
 ### Mở dashboard (chưa dùng được)
 
 Giao diện web và API cần thư viện `fastapi` và `uvicorn`, chưa có trong `pyproject.toml`. Lớp trang, banner và xác thực đã xong và có test; phần nối vào HTTP chờ chủ dự án chạy `uv add fastapi uvicorn` rồi `uv lock`. Xem [contracts/dashboard.md](./contracts/dashboard.md) mục “Trạng thái”.
+
+---
+
+## Nguồn dữ liệu thứ hai và cổng chất lượng (US4)
+
+Hợp đồng đầy đủ ở [contracts/sources.md](./contracts/sources.md); cách bật nguồn dự phòng ở [docs/operations.md](../../docs/operations.md), mục “Nguồn dữ liệu”.
+
+### Đối chiếu hai nguồn bằng tay
+
+```
+sa reconcile                                   # đọc kho thô, không gọi mạng
+sa reconcile --fetch                           # lấy phiên gần nhất từ mỗi nguồn rồi so
+sa reconcile --symbols VNM --sources csv_cafef,<id nguồn phụ> --from 2026-11-01
+sa reconcile --json                            # cho script
+```
+
+Cần ít nhất hai nguồn (nguồn chính và một nguồn trong `data_source.fallback`, hoặc `--sources`). Báo cáo nằm ở `data/artifacts/reports/reconcile/<run_id>.md`.
+
+| Thấy | Nghĩa là |
+|---|---|
+| `PASS` | Số ngày thiếu và số ngày lệch nằm trong ngưỡng `reconcile.*` |
+| `FAIL` | Vượt ngưỡng. Mở báo cáo, xem 20 dòng lệch lớn nhất |
+| `NO_DATA` | Hai nguồn không có ngày chung; chưa kết luận được |
+| Tỷ số trung vị gần 1000 hoặc 0,001 | Một nguồn dùng đơn vị khác (nghìn đồng), không phải giá lệch thật |
+
+Mã thoát: 0 khi đạt, 1 khi có `FAIL`, 3 khi lỗi mà không có kết quả nào.
+
+### Đọc trạng thái `blocked`
+
+Mã bị cổng chất lượng chặn **không có dự báo hôm nay**. Biết qua ba chỗ:
+
+1. Báo cáo ngày: mục “mã không có dự báo”, kèm lý do (ví dụ “1 lỗi `ERROR` trong 20 phiên cuối, ngưỡng 0”).
+2. `sa alerts list`: cảnh báo `quality_blocked` của mã đó.
+3. `sa run daily` in lý do; kết quả chung là `partial` (mã thoát 1) vì có mã không có dự báo.
+
+Các mã khác vẫn có dự báo. Sửa dữ liệu của mã bị chặn rồi chạy lại:
+
+```
+sa quality --symbols VNM
+sa analyze --symbols VNM
+```
+
+Cảnh báo `quality_blocked` tự đóng khi mã hết bị chặn.
+
+Lưu ý: `sa analyze` hiện **chưa in** lý do bị chặn ra màn hình; xem lý do ở ba chỗ trên.

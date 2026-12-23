@@ -4,6 +4,17 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Nguồn dữ liệu thứ hai và cổng chất lượng (Phase 2, US4)
+
+- **Cổng chất lượng chặn phân tích:** mã có lỗi mức `ERROR` hoặc tỷ lệ phiên thiếu vượt ngưỡng trong 20 phiên cuối thì **không có dự báo**; dòng `analyze` là `blocked` kèm lý do, các mã khác vẫn chạy. Tắt bằng `quality.gate.enabled: false`. Cổng không áp cho backtest.
+- **Nguồn dự phòng:** `data_source.fallback` được thử theo thứ tự khi nguồn chính `failed` (không chuyển khi `not_published`). Mỗi dòng giá ghi đúng nguồn đã trả file; đổi nguồn ghi `source_switch`, khác `source_revision`. `sa ingest --source`, `sa reprocess` dựng lại từ file của nhiều nguồn.
+- **Đối chiếu giữa các nguồn:** `sa reconcile` và bước phụ `reconcile` (chỉ bật khi có nguồn dự phòng) so giá gốc và khối lượng, tách “thiếu ngày” với “lệch giá” và “lệch khối lượng”, kết luận `PASS`, `FAIL` hoặc `NO_DATA`; báo cáo ở `reports/reconcile/`. Bảng `reconciliation_results` chỉ thêm.
+- **Cảnh báo mới:** `quality_blocked`, `source_fallback`, `reconcile_failed`, tự đóng khi hết tình huống.
+- **Sự kiện doanh nghiệp từ nguồn ngoài:** thứ tự ưu tiên nhập tay, rồi nguồn ngoài, rồi suy ra; xung đột được báo cáo (mục “Xung đột nguồn” của báo cáo điều chỉnh) và nằm trong `actions_hash`. Chưa có nguồn thật khai báo sự kiện.
+- **Hạ tầng gọi API dùng chung:** giới hạn tần suất, thử lại có chờ tăng dần, file JSON gộp xác định, chọn khoảng ngày cần gọi. Chưa có adapter nguồn thứ hai cụ thể: chờ chủ dự án khảo sát và xác nhận nguồn.
+- **Cấu hình mới:** `quality.gate.*`, `reconcile.*`, `data_source.refetch_sessions`. Schema cơ sở dữ liệu lên phiên bản 9 (dựng lại `pipeline_runs`, `alerts`, `daily_bars_history`; thêm `reconciliation_results`): **sao lưu trước khi nâng cấp bản chạy thật**. `config_version` đổi, `model_spec_version` không đổi.
+- Chi tiết: [data-model.md](specs/002-daily-evaluation-dashboard/data-model.md), [contracts/sources.md](specs/002-daily-evaluation-dashboard/contracts/sources.md), [quickstart.md](specs/002-daily-evaluation-dashboard/quickstart.md), [docs/operations.md](docs/operations.md).
+
 ### Giải thích, bảng điểm và dashboard (Phase 2, US3)
 
 - **Giải thích song ngữ:** mỗi dự báo có câu giải thích tiếng Việt và tiếng Anh, lưu bất biến cùng dự báo (bảng `forecast_explanations`). Câu mở đầu chỉ lấy từ nhãn dự báo nên không nói ngược xu thế; điểm chưa hiệu chỉnh luôn gọi là “điểm tin cậy”. Bù cho dự báo cũ bằng `sa explain --backfill`.

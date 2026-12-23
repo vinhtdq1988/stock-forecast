@@ -139,6 +139,50 @@ Dự báo chạy bù **không phải dự báo thật** và không gửi thông 
 
 Chỉ `pipeline_missed` không tự đóng, vì phiên lỡ không tự lành.
 
+## Nguồn dữ liệu
+
+Mặc định hệ thống chỉ dùng CafeF (`data_source.primary`). Có thể thêm **nguồn dự phòng** để vẫn có dữ liệu khi CafeF lỗi, và để đối chiếu số liệu giữa hai nguồn.
+
+### Bật nguồn dự phòng
+
+1. Sửa `config/default.yaml` (hoặc file cấu hình riêng): `data_source.fallback: [<id nguồn>]`. Nguồn dự phòng không được trùng nguồn chính.
+2. Nếu nguồn cần khóa API: đặt khóa trong file `.env` trên máy chủ, **không** đặt trong `config/`:
+
+   ```
+   SA_DATA_SOURCE__<ID>__API_KEY=<khóa>
+   ```
+
+   Chỉ ghi **tên** biến trong `deploy/server.env.example`, không ghi giá trị. Khóa không được xuất hiện trong log, thông báo lỗi hay bản chụp cấu hình.
+3. Chạy `sa run daily` như thường. Nguồn chính trả `failed` thì hệ thống thử nguồn dự phòng theo thứ tự. Nguồn chính trả `not_published` (chưa đăng dữ liệu) thì **vẫn chờ**, không chuyển nguồn.
+
+Mỗi dòng giá ghi đúng nguồn đã trả file. Nguồn dự phòng thiếu chỉ số hoặc giá điều chỉnh thì phần thiếu được ghi vào bản tóm tắt của `sa ingest`; đó không phải lỗi.
+
+Nạp tay từ một nguồn: `sa ingest --source <id>` (không chuyển dự phòng).
+
+### Cảnh báo về nguồn dữ liệu và chất lượng
+
+| Loại | Nghĩa | Việc cần làm |
+|---|---|---|
+| `source_fallback` | Phiên gần nhất chỉ có dữ liệu từ nguồn dự phòng | Xem vì sao nguồn chính lỗi (log, `sa health --json`). Tự đóng khi sang phiên mới mà nguồn chính phục hồi |
+| `reconcile_failed` | Giá hoặc khối lượng của một mã lệch giữa hai nguồn quá ngưỡng, hoặc hai nguồn thiếu ngày quá ngưỡng | Đọc `reports/reconcile/<run_id>.md`, xem tỷ số trung vị (lệch đơn vị?), rồi quyết định tin nguồn nào. Tự đóng khi lần đối chiếu mới nhất là `PASS` |
+| `quality_blocked` | Mã có lỗi dữ liệu nghiêm trọng trong 20 phiên gần nhất, nên **không có dự báo** | Xem lý do trong báo cáo ngày hoặc `sa alerts list`, sửa dữ liệu rồi chạy `sa quality` và `sa analyze`. Tự đóng khi mã hết bị chặn |
+
+Muốn tạm tắt cổng chất lượng: `quality.gate.enabled: false`. Chỉ nên làm khi đã biết dữ liệu sai ở đâu, vì cổng tồn tại để tránh dự báo từ dữ liệu hỏng.
+
+### Chạy `sa reconcile` bằng tay
+
+```
+sa reconcile                          # chỉ đọc kho thô, không gọi mạng
+sa reconcile --fetch                  # nhờ mỗi nguồn lấy phiên gần nhất trước khi so (có gọi mạng)
+sa reconcile --symbols VNM,VCB --sources csv_cafef,<id> --from 2026-11-01 --to 2026-12-18
+```
+
+Mã thoát 0 khi mọi cặp đạt, 1 khi có cặp `FAIL`. Chi tiết ở [contracts/sources.md](../specs/002-daily-evaluation-dashboard/contracts/sources.md).
+
+### Trước khi nâng cấp bản chạy thật
+
+Schema cơ sở dữ liệu lên phiên bản 9 (dựng lại ba bảng, thêm bảng `reconciliation_results`). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
+
 ## Sao lưu và khôi phục
 
 Sao lưu dùng `restic`: mã hóa, chống trùng, giữ 7 bản theo ngày, 4 theo tuần, 6 theo tháng. Mỗi bản có cơ sở dữ liệu (bản chụp nhất quán), `config/`, kho thô và `data/artifacts` (trừ `cache/`), cùng `manifest.json` ghi băm từng file. **Không có `.env`.**

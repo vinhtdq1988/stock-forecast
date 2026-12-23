@@ -178,12 +178,37 @@ class CsvCafefConfig(FrozenModel):
     format: CsvFormat
 
 
+class ApiClientConfig(FrozenModel):
+    """Giới hạn gọi API dùng chung cho mọi nguồn API (FR-020).
+
+    Cấu hình riêng của từng nguồn (địa chỉ, v.v.) kế thừa lớp này. Khóa API không nằm ở đây:
+    chỉ đến từ biến môi trường `SA_DATA_SOURCE__<ID>__API_KEY`.
+    """
+
+    requests_per_minute: PositiveInt = 30
+    timeout_seconds: PositiveFloat = 15.0
+    max_attempts: PositiveInt = 3
+    backoff_base_seconds: PositiveFloat = 1.0
+
+
 class DataSourceConfig(FrozenModel):
     """Nguồn giá chính, nguồn dự phòng và cấu hình từng nguồn."""
 
     primary: Name
     fallback: Names
+    # Số phiên gần nhất luôn được lấy lại từ nguồn API (FR-020). Không ảnh hưởng dự báo.
+    refetch_sessions: PositiveInt = 5
     csv_cafef: CsvCafefConfig
+
+    @field_validator("fallback")
+    @classmethod
+    def _fallback_excludes_primary(
+        cls, value: tuple[str, ...], info: ValidationInfo
+    ) -> tuple[str, ...]:
+        if info.data.get("primary") in value:
+            raise ValueError("không được chứa nguồn chính (primary)")
+        _require_unique(list(value), "nguồn dự phòng")
+        return value
 
 
 class CorporateActionsConfig(FrozenModel):
@@ -195,6 +220,17 @@ class CorporateActionsConfig(FrozenModel):
     match_window_sessions: NonNegativeInt
 
 
+class QualityGateConfig(FrozenModel):
+    """Cổng chất lượng chặn phân tích (FR-024): xét `lookback_sessions` phiên cuối; chặn khi số
+    lỗi mức `ERROR` vượt `max_error_issues` hoặc tỷ lệ phiên thiếu vượt `max_missing_rate`.
+    Không nằm trong phần tính `model_spec_version`."""
+
+    enabled: bool = True
+    lookback_sessions: PositiveInt = 20
+    max_error_issues: NonNegativeInt = 0
+    max_missing_rate: Annotated[float, Field(ge=0, le=1)] = 0.10
+
+
 class QualityConfig(FrozenModel):
     """Ngưỡng của các quy tắc kiểm tra chất lượng dữ liệu."""
 
@@ -202,6 +238,18 @@ class QualityConfig(FrozenModel):
     max_zero_volume_streak: NonNegativeInt
     min_history_sessions: PositiveInt
     source_mismatch_threshold: PositiveFloat
+    gate: QualityGateConfig = QualityGateConfig()
+
+
+class ReconcileConfig(FrozenModel):
+    """Đối chiếu giá gốc và khối lượng giữa hai nguồn (FR-023). Không ảnh hưởng dự báo."""
+
+    enabled: bool = True
+    window_sessions: PositiveInt = 20
+    close_rel_tol: UnitScore = 0.005
+    volume_rel_tol: UnitScore = 0.05
+    max_mismatch_rate: UnitScore = 0.02
+    max_missing_rate: UnitScore = 0.05
 
 
 class AnalysisConfig(FrozenModel):
@@ -525,6 +573,7 @@ class AppConfig(FrozenModel):
     storage: StorageConfig
     corporate_actions: CorporateActionsConfig
     quality: QualityConfig
+    reconcile: ReconcileConfig = ReconcileConfig()
     analysis: AnalysisConfig
     indicators: dict[str, dict[str, Any]]
     analyzers: Annotated[tuple[AnalyzerConfig, ...], Field(strict=False)]

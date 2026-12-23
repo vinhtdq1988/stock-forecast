@@ -17,7 +17,7 @@ from stock_analysis.core import run_context
 from stock_analysis.core.adjustment.actions_hash import actions_hash
 from stock_analysis.core.adjustment.derive import AdjustedFile, derive_missing
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
-from stock_analysis.core.adjustment.merge import merge_actions
+from stock_analysis.core.adjustment.merge import CONFLICT_PREFIX, merge_actions
 from stock_analysis.core.bar_merge import VALUE_COLUMNS, BarChanges, closed_sessions
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.models import (
@@ -40,12 +40,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ActionSources:
-    """Hai nguồn sự kiện và nơi lấy giá điều chỉnh để quy đổi."""
+    """Các nguồn sự kiện và nơi lấy giá điều chỉnh để quy đổi.
+
+    `external` là nguồn sự kiện của bên thứ hai (FR-022); `None` khi nguồn đang bật không có.
+    """
 
     manual: CorporateActionSource
     inferred: CorporateActionSource
     data_source: MarketDataSource
     raw_store: RawStore
+    external: CorporateActionSource | None = None
 
 
 @dataclass
@@ -66,23 +70,51 @@ class LoadedActions:
 
     symbols: list[SymbolActions] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    conflicts: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
-def _hashes(batch: ActionBatch, config: AppConfig, symbols: Sequence[str]) -> dict[str, str]:
+NO_EXTERNAL_NOTE = (
+    "Ghi chú: nguồn không có sự kiện doanh nghiệp từ bên ngoài, "
+    "nên chỉ dùng sự kiện nhập tay và suy ra."
+)
+
+
+def _hashes(
+    batch: ActionBatch,
+    config: AppConfig,
+    symbols: Sequence[str],
+    external: ActionBatch | None = None,
+) -> dict[str, str]:
     settings = config.corporate_actions.model_dump(mode="json")
     return {
         symbol: actions_hash(
-            symbol, batch.entries, settings=settings, adjustment_version=ADJUSTMENT_VERSION
+            symbol,
+            batch.entries,
+            settings=settings,
+            adjustment_version=ADJUSTMENT_VERSION,
+            external=None if external is None else external.actions,
         )
         for symbol in symbols
     }
 
 
 def current_actions_hashes(
-    manual: CorporateActionSource, config: AppConfig, symbols: Sequence[str]
+    manual: CorporateActionSource,
+    config: AppConfig,
+    symbols: Sequence[str],
+    external: CorporateActionSource | None = None,
 ) -> dict[str, str]:
-    """`actions_hash` theo file và cấu hình hiện tại, không đọc giá và không ghi gì."""
-    return _hashes(manual.load(symbols), config, symbols)
+    """`actions_hash` theo file và cấu hình hiện tại, không đọc giá và không ghi gì.
+
+    Bước dùng `external` khi `load_actions` cũng dùng nó, để hai mã băm khớp nhau.
+    """
+    return _hashes(
+        manual.load(symbols),
+        config,
+        symbols,
+        None if external is None else external.load(symbols),
+    )
 
 
 class _AdjustedFiles:
@@ -192,16 +224,30 @@ def load_actions(
     inferred = (
         sources.inferred.load(symbols) if config.corporate_actions.infer_missing else ActionBatch()
     )
+    external = None if sources.external is None else sources.external.load(symbols)
     merged = merge_actions(
         manual,
         inferred.actions,
+        external=external,
         calendar=calendar,
         window_sessions=config.corporate_actions.match_window_sessions,
     )
-    hashes = _hashes(manual, config, symbols)
-    result = LoadedActions(warnings=[*inferred.warnings, *merged.warnings])
+    hashes = _hashes(manual, config, symbols, external)
+    outside_warnings = () if external is None else external.warnings
+    result = LoadedActions(
+        warnings=[
+            *inferred.warnings,
+            *outside_warnings,
+            *merged.warnings,
+            *(CONFLICT_PREFIX + conflict for conflict in merged.conflicts),
+        ],
+        conflicts=list(merged.conflicts),
+        notes=[NO_EXTERNAL_NOTE] if external is None else [],
+    )
     for warning in result.warnings:
         logger.warning(warning, extra={"event": "action_warning"})
+    for note in result.notes:
+        logger.info(note, extra={"event": "no_external_actions"})
 
     adjusted: _AdjustedFiles | None = None
     if not preview:

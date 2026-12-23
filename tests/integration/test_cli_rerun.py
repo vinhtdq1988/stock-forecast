@@ -20,7 +20,7 @@ from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from tests.helpers.clock import VIETNAM, FakeClock
 from tests.helpers.pipeline_world import ROOT, World
-from tests.helpers.scripted_source import ScriptedSource
+from tests.helpers.scripted_source import ScriptedSource, backup_source, shell_world
 
 THURSDAY, FRIDAY, MONDAY = date(2024, 6, 27), date(2024, 6, 28), date(2024, 7, 1)
 
@@ -63,6 +63,39 @@ def source(
     monkeypatch.setattr(AppContext, "data_source", lambda self, source_id=None: fake)
     yield fake
     shell.repository.close()
+
+
+@pytest.fixture
+def backup(
+    source: ScriptedSource,
+    temp_config: Path,
+    workdir: Path,
+    tmp_path: Path,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[ScriptedSource]:
+    """Nguồn dự phòng giả đứng sau nguồn chính (`source`)."""
+    shell = shell_world(temp_config, workdir, clock)
+    fake = backup_source(shell, tmp_path / "backup-files")
+    monkeypatch.setattr(AppContext, "fallback_sources", lambda self: [fake])
+    yield fake
+    shell.repository.close()
+
+
+def test_rerun_uses_the_backup_source_for_a_day_the_primary_fails(
+    temp_config: Path, source: ScriptedSource, backup: ScriptedSource
+) -> None:
+    source.fail(THURSDAY)
+    backup.publish(THURSDAY)
+    source.publish(FRIDAY)
+
+    code, payload = sa_json(
+        temp_config, "rerun", "--from", "2024-06-27", "--to", "2024-06-28", "--symbols", "MBB,VNM"
+    )
+
+    assert (code, payload["status"], payload["errors"]) == (0, "ok", [])
+    assert [item["session"] for item in payload["items"]] == ["2024-06-27", "2024-06-28"]
+    assert backup.calls == 1
 
 
 def test_rerun_gives_one_item_per_day_the_disclaimer_and_no_live_forecast(

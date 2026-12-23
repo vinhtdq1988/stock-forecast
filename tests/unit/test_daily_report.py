@@ -183,6 +183,26 @@ def test_a_missing_symbol_is_listed_in_every_output(
             assert "thiếu dữ liệu giá" in text
 
 
+def test_a_blocked_symbol_is_listed_with_the_gate_reason_in_both_languages(
+    repository: SqliteRepository, locales: Locales
+) -> None:
+    reason = "Bị cổng chất lượng chặn: Có 1 lỗi mức ERROR (Q_OHLC_ORDER ngày 2024-06-18)"
+    store(
+        repository,
+        default_forecasts(skip={"VCB"}),
+        extra_runs={"VCB": run_row("analyze", "VCB", "blocked", reason)},
+    )
+
+    data = build(repository)
+
+    assert [(item.symbol, item.reason) for item in data.missing] == [("VCB", reason)]
+    for lang in LANGUAGES:
+        for fmt in FORMATS:
+            text = render_daily(data, lang=lang, fmt=fmt, locales=locales)
+            assert "VCB" in text
+            assert "Q_OHLC_ORDER" in text
+
+
 def test_a_missing_symbol_without_a_record_gets_a_default_reason(
     repository: SqliteRepository, locales: Locales
 ) -> None:

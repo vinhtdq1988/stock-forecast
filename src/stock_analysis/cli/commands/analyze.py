@@ -72,9 +72,13 @@ def fill_result(result: CommandResult, report: AnalyzeResult, *, problems: bool 
             result.errors.append(
                 ErrorItem(f"{item.symbol}: {item.error}", symbol=item.symbol, step="analyze")
             )
-        elif item.skip_reasons:
-            reasons = "; ".join(item.skip_reasons)
-            message = f"{item.symbol}: bỏ qua: {reasons}"
+        elif item.skip_reasons or item.blocked_reasons:
+            if item.skip_reasons:
+                reasons = "; ".join(item.skip_reasons)
+                message = f"{item.symbol}: bỏ qua: {reasons}"
+            else:
+                reasons = "; ".join(item.blocked_reasons)
+                message = f"{item.symbol}: bị cổng chất lượng chặn: {reasons}"
             if problems:
                 result.errors.append(
                     ErrorItem(

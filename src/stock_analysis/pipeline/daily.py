@@ -28,9 +28,11 @@ from stock_analysis.pipeline.evaluate import EvaluateResult, run_evaluate
 from stock_analysis.pipeline.ingest import (
     IngestReport,
     SymbolSummary,
-    load_file_sets,
+    fetch_with_fallback,
+    load_fetched,
     record_runs,
     selected_symbols,
+    waiting_or_failed,
 )
 from stock_analysis.pipeline.quality import run_quality
 from stock_analysis.pipeline.session_state import SessionState, daily_message
@@ -83,8 +85,11 @@ def run_daily(
     steps: Sequence[str] = STEP_ORDER,
     post_steps: Sequence[PostStep] = (),
     backfill: bool = False,
+    fallbacks: Sequence[MarketDataSource] = (),
 ) -> DailyResult:
     """Chạy các bước cho `session`, chỉ với `symbols` (mặc định: mọi mã trong cấu hình).
+
+    `source` là nguồn chính; nó `failed` thì thử lần lượt `fallbacks` (FR-021).
 
     `steps` chọn bước nào được chạy. `post_steps` là các bước phụ chạy sau `evaluate`, mỗi bước
     cô lập lỗi. `backfill` đánh dấu chạy bù: dự báo bù không bao giờ là dự báo thật, nên `status`
@@ -127,6 +132,7 @@ def run_daily(
             trigger=trigger,
             wanted=frozenset(steps),
             backfill=backfill,
+            fallbacks=fallbacks,
         )
     except Exception as error:
         total_row("failed", f"{type(error).__name__}: {error}")
@@ -187,20 +193,16 @@ def _run_steps(
     trigger: Trigger,
     wanted: frozenset[str],
     backfill: bool,
+    fallbacks: Sequence[MarketDataSource],
 ) -> DailyResult:
     config = setup.config
     version = setup.version.model_spec_version
     started_at = clock.now()
     if "ingest" in wanted:
-        fetched = source.fetch(session)
-        if fetched.status != "ready" or fetched.files is None:
-            report = IngestReport(
-                symbols=[SymbolSummary(s) for s in selected],
-                indices=[SymbolSummary(code) for code in config.universe.indices],
-                session=session,
-                source_status="waiting" if fetched.status == "not_published" else "failed",
-                message=fetched.reason,
-            )
+        found = fetch_with_fallback([source, *fallbacks], session)
+        fetched = found.result
+        if found.source is None or fetched.files is None:
+            report = waiting_or_failed(found, selected=selected, config=config, session=session)
             record_runs(
                 report,
                 repository=repository,
@@ -214,10 +216,14 @@ def _run_steps(
                 run_id, session, status, fetched.reason or "Nguồn chưa có file", report
             )
 
-        report = load_file_sets(
-            [fetched.files], source=source, repository=repository, config=config, symbols=selected
+        report = load_fetched(
+            found,
+            [source, *fallbacks],
+            repository=repository,
+            config=config,
+            symbols=selected,
+            session=session,
         )
-        report.session = session
         record_runs(
             report,
             repository=repository,
@@ -357,6 +363,8 @@ def _why(symbol: str, reasons: dict[str, str], analysis: AnalyzeResult | None) -
             return item.error
         if item.skip_reasons:
             return "; ".join(item.skip_reasons)
+        if item.blocked_reasons:
+            return "Bị cổng chất lượng chặn: " + "; ".join(item.blocked_reasons)
         return "Chưa có dự báo thật cho mọi khung (tạo sau giờ mở cửa phiên kế tiếp)"
     return "Không được phân tích"
 

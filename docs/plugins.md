@@ -237,6 +237,26 @@ Một nguồn dữ liệu phải tuân theo:
 - Lưu file gốc vào kho (`store`) trước, rồi mới đọc từ kho. Nhờ vậy `sa reprocess` dựng lại được dữ liệu mà không cần mạng.
 - File hỏng thì không trả dòng nào.
 
+### Tham số tùy chọn `symbols`
+
+Hàm `fetch(session)` không biết cần lấy mã nào. Nguồn gọi API từng mã (khác file CafeF chứa sẵn mọi mã) cần danh sách này, nên có thể khai báo thêm tham số `symbols` ở hàm khởi tạo:
+
+```python
+def __init__(self, *, settings, store, calendar, clock, index_codes, symbols):
+    self._symbols = tuple(symbols)  # mọi mã trong universe.symbols, theo thứ tự cấu hình
+```
+
+Chỉ nguồn khai báo `symbols` mới nhận nó. Nguồn như `plain_csv` ở trên không khai báo thì vẫn chạy như cũ, không phải sửa.
+
+### Nguồn dự phòng
+
+`data_source.fallback` là danh sách `id` nguồn thử theo thứ tự khi nguồn chính **lỗi** (`failed`). Ví dụ `fallback: [backup_api]`.
+
+- Nguồn trả `not_published` (chưa phát hành file) thì hệ thống vẫn chờ, **không** chuyển sang nguồn dự phòng.
+- Mỗi dòng giá ghi đúng nguồn đã trả file. Nguồn dự phòng thiếu giá điều chỉnh hoặc chỉ số thì phần thiếu được ghi chú, không phải lỗi.
+- `sa ingest --source ID` ép dùng đúng một nguồn và không chuyển dự phòng.
+- `sa reprocess` không chọn `--source` thì dựng lại từ file của mọi nguồn đang bật, mỗi file đọc bằng đúng nguồn đã tạo ra nó.
+
 **Giới hạn hiện tại:** nguồn ngoài chưa có mục cấu hình riêng, nên `settings` luôn là `None`. Địa chỉ hay khóa truy cập phải đặt trong module hoặc đọc từ biến môi trường. Đừng ghi khóa bí mật vào file đưa lên git.
 
 ## Kênh xuất báo cáo (exporter)

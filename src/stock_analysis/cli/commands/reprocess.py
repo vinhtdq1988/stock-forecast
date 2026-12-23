@@ -24,8 +24,8 @@ def reprocess(
         typer.Option(
             "--source",
             help=bilingual(
-                "Nguồn cần dựng lại; mặc định nguồn chính.",
-                "Data source to rebuild; defaults to the primary source.",
+                "Chỉ dựng lại từ file của nguồn này; mặc định dùng file của mọi nguồn đang bật.",
+                "Rebuild from this source's files only; defaults to every enabled source.",
             ),
         ),
     ] = None,
@@ -38,8 +38,16 @@ def reprocess(
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
             context.repository.migrate()
+            primary = context.data_source(source)
+            # Không chọn `--source`: dựng lại từ file của mọi nguồn đang bật.
+            readers = (
+                None
+                if source
+                else {item.id: item for item in [primary, *context.fallback_sources()]}
+            )
             report = run_reprocess(
-                source=context.data_source(source),
+                source=primary,
+                readers=readers,
                 raw_store=context.raw_store,
                 repository=context.repository,
                 config=context.config,

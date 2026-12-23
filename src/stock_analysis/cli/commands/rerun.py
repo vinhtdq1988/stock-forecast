@@ -82,6 +82,7 @@ def rerun(
                 outcome = run_rerun(
                     setup,
                     source=context.data_source(),
+                    fallbacks=context.fallback_sources(),
                     repository=context.repository,
                     sources=context.action_sources(),
                     calendar=context.calendar,

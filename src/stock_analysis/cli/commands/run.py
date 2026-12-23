@@ -112,6 +112,7 @@ def daily(
                 outcome = run_daily(
                     setup,
                     source=context.data_source(),
+                    fallbacks=context.fallback_sources(),
                     repository=context.repository,
                     sources=context.action_sources(),
                     calendar=calendar,
@@ -143,6 +144,7 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
             outcome = run_auto(
                 context.analysis_setup(),
                 source=context.data_source(),
+                fallbacks=context.fallback_sources(),
                 repository=context.repository,
                 sources=context.action_sources(),
                 calendar=context.calendar,
@@ -193,6 +195,7 @@ def run_loop_cycle(config: Path | None) -> CycleResult:
             return run_auto(
                 setup,
                 source=context.data_source(),
+                fallbacks=context.fallback_sources(),
                 repository=context.repository,
                 sources=context.action_sources(),
                 calendar=context.calendar,

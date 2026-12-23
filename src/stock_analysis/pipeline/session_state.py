@@ -51,11 +51,14 @@ class SessionState:
             model_spec_version=model_spec_version, as_of=session
         ):
             live.setdefault(forecast.symbol, set()).add(forecast.horizon)
+        blocked = self._blocked_symbols(session)
         result = []
         for item in self._config.universe.symbols:
             if symbols is not None and item.symbol not in symbols:
                 continue
-            settled = is_settled_skip(
+            # Mã bị cổng chất lượng chặn cũng là đã xong: lý do (lỗi trong 20 phiên cuối) không
+            # mất đi khi thử lại, nên chạy lại cả ngày chỉ sinh thêm `pipeline_failed` trùng.
+            settled = item.symbol in blocked or is_settled_skip(
                 Instrument.model_validate(item.model_dump()),
                 self._price_dates(item.symbol),
                 session=session,
@@ -64,6 +67,14 @@ class SessionState:
             )
             result.append(SymbolFacts(item.symbol, frozenset(live.get(item.symbol, ())), settled))
         return result
+
+    def _blocked_symbols(self, session: date) -> set[str]:
+        """Mã mà dòng `analyze` mới nhất của phiên là `blocked`."""
+        latest: dict[str, RunRecord] = {}
+        for run in self._repository.list_runs(step="analyze"):
+            if run.target_session == session:
+                latest[run.symbol] = run
+        return {symbol for symbol, run in latest.items() if run.status == "blocked"}
 
     def _price_dates(self, symbol: str) -> list[date]:
         if symbol not in self._dates:

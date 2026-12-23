@@ -25,6 +25,7 @@ market_rules:
 data_source:
   primary: csv_cafef
   fallback: []
+  refetch_sessions: 5            # số phiên gần nhất luôn lấy lại từ nguồn API (FR-020)
   csv_cafef:
     auto_download: true          # tự kiểm tra và tải sau mỗi phiên; false = chỉ nạp tay
     base_url: "https://cafef1.mediacdn.vn/data/ami_data"
@@ -64,6 +65,19 @@ quality:
   max_zero_volume_streak: 5
   min_history_sessions: 250
   source_mismatch_threshold: 0.005
+  gate:                          # cổng chặn phân tích khi dữ liệu có lỗi nghiêm trọng (FR-024)
+    enabled: true
+    lookback_sessions: 20        # chỉ xét vấn đề trong chừng này phiên cuối
+    max_error_issues: 0          # số lỗi mức ERROR được phép
+    max_missing_rate: 0.10       # tỷ lệ phiên thiếu tối đa
+
+reconcile:                       # đối chiếu giá gốc giữa hai nguồn (FR-023)
+  enabled: true                  # chỉ chạy khi có ít nhất một nguồn dự phòng
+  window_sessions: 20
+  close_rel_tol: 0.005
+  volume_rel_tol: 0.05
+  max_mismatch_rate: 0.02
+  max_missing_rate: 0.05
 
 analysis:
   history_start: 2015-01-01      # dùng chung cho backtest và chạy hằng ngày

@@ -38,6 +38,7 @@ from stock_analysis.core.models import (
     QualityIssue,
     RawFile,
     RawFileSet,
+    ReconcileResult,
     RunRecord,
     RunStatus,
     ScorecardSnapshot,
@@ -395,6 +396,21 @@ class ScorecardRepository(Protocol):
         ...
 
 
+class ReconcileRepository(Protocol):
+    """Kết quả đối chiếu giữa các nguồn (FR-023). Chỉ-thêm: không có hàm sửa hay xóa."""
+
+    def save_results(
+        self, run_id: str, results: Sequence[ReconcileResult], *, at: datetime
+    ) -> None:
+        """Ghi các kết quả của một lần chạy trong một transaction. Trùng
+        `(run_id, symbol, source_a, source_b)` thì lỗi và không ghi gì."""
+        ...
+
+    def latest_results(self, symbol: str) -> list[ReconcileResult]:
+        """Các kết quả (mọi cặp nguồn) của lần chạy mới nhất có mã `symbol`; rỗng nếu chưa có."""
+        ...
+
+
 class AnalysisRepository(QualityRunRepository, ForecastRepository, OutcomeRepository, Protocol):
     """Những gì bước phân tích, chấm điểm và chạy hằng ngày cần.
 
@@ -436,8 +452,8 @@ class AlertRepository(Protocol):
         ...
 
 
-class DailyRepository(EvaluationRepository, AlertRepository, Protocol):
-    """Những gì `run_daily` và bước `monitor` cần: chấm điểm cộng cảnh báo."""
+class DailyRepository(EvaluationRepository, AlertRepository, ReconcileRepository, Protocol):
+    """Những gì `run_daily` và bước `monitor` cần: chấm điểm, cảnh báo và kết quả đối chiếu."""
 
 
 @dataclass(frozen=True)

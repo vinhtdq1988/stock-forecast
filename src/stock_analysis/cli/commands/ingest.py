@@ -46,6 +46,9 @@ def fill_result(result: CommandResult, report: IngestReport, step: str) -> None:
     result.status = "ok" if report.status == "ok" else report.status
     if report.message:
         result.lines.append(report.message)
+    if report.source_id:
+        result.lines.append(f"Nguồn đã dùng: {report.source_id}")
+    result.lines += [f"Phần thiếu: {note}" for note in report.notes]
     for item in report.items:
         data = asdict(item)
         del data["errors"]
@@ -96,6 +99,16 @@ def ingest(
         ),
     ] = None,
     symbols: SymbolsOption = "all",
+    source_id: Annotated[
+        str | None,
+        typer.Option(
+            "--source",
+            help=bilingual(
+                "Chỉ dùng nguồn này (theo id), không chuyển sang nguồn dự phòng.",
+                "Use only this source (by id) and never fall back to another.",
+            ),
+        ),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option(
@@ -112,7 +125,8 @@ def ingest(
         with open_app(config) as context:
             context.repository.migrate()
             report = run_ingest(
-                source=context.data_source(),
+                source=context.data_source(source_id),
+                fallbacks=[] if source_id else context.fallback_sources(),
                 repository=context.repository,
                 config=context.config,
                 clock=context.clock,

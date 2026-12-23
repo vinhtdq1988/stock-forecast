@@ -17,7 +17,14 @@ from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import Dataset, FetchResult, RawFileSet
-from stock_analysis.pipeline.ingest import IngestReport, run_ingest
+from stock_analysis.pipeline.ingest import (
+    IngestReport,
+    group_files,
+    load_file_sets,
+    missing_notes,
+    record_runs,
+    run_ingest,
+)
 from tests.helpers.cafef_zip import FIXTURES_DIR, build_zip
 from tests.helpers.clock import VIETNAM, FakeClock
 
@@ -93,6 +100,83 @@ def break_vcb(line: str) -> str:
 
 def by_symbol(report: IngestReport) -> dict[str, Any]:
     return {item.symbol: item for item in report.symbols}
+
+
+class BrokenReader:
+    """Bộ đọc không được dùng: mọi lần đọc đều lỗi."""
+
+    id = "broken"
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"không được gọi {name}")
+
+
+def stored_file_sets(world: World) -> list[RawFileSet]:
+    return group_files([world.source.add_file(path) for path in world.files()])
+
+
+def test_each_file_set_is_read_by_the_source_that_made_it(world: World) -> None:
+    file_sets = stored_file_sets(world)
+
+    report = load_file_sets(
+        file_sets,
+        source=BrokenReader(),
+        repository=world.repository,
+        config=world.config,
+        readers={"csv_cafef": world.source},
+    )
+
+    assert report.status == "ok"
+    assert by_symbol(report)["VCB"].inserted > 0
+
+
+def test_a_file_from_a_source_without_a_reader_is_an_error_naming_it(world: World) -> None:
+    file_sets = stored_file_sets(world)
+
+    with pytest.raises(ConfigError, match="csv_cafef"):
+        load_file_sets(
+            file_sets,
+            source=world.source,
+            repository=world.repository,
+            config=world.config,
+            readers={"other": world.source},
+        )
+
+
+def test_without_readers_the_given_source_reads_everything_as_before(world: World) -> None:
+    report = load_file_sets(
+        stored_file_sets(world),
+        source=world.source,
+        repository=world.repository,
+        config=world.config,
+    )
+
+    assert report.status == "ok"
+
+
+def test_the_run_log_names_the_source_and_what_it_did_not_have(world: World) -> None:
+    [raw, _adjusted, _index] = [world.source.add_file(path) for path in world.files()]
+    only_raw = RawFileSet(raw=raw)
+    report = load_file_sets(
+        [only_raw], source=world.source, repository=world.repository, config=world.config
+    )
+    report.source_id, report.notes = "csv_cafef", missing_notes(only_raw)
+
+    record_runs(
+        report,
+        repository=world.repository,
+        step="ingest",
+        trigger="manual",
+        started_at=world.clock.now(),
+        clock=world.clock,
+    )
+
+    [row] = world.repository.list_runs(step="ingest", symbol="VCB")
+    assert row.message is not None
+    assert "nguồn: csv_cafef" in row.message
+    assert "giá điều chỉnh" in row.message
+    assert "chỉ số" in row.message
+    assert "giá gốc" not in row.message
 
 
 def test_loads_every_symbol_and_the_index(world: World) -> None:

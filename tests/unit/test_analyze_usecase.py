@@ -37,6 +37,7 @@ def analyze(
     *,
     analyzers: Sequence[str] | None = None,
     code_dirty: bool | None = None,
+    gate: bool = True,
     **changes: Any,
 ) -> AnalyzeResult:
     arguments: dict[str, Any] = {
@@ -50,6 +51,11 @@ def analyze(
     setup = app_context(world).analysis_setup(analyzers)
     if code_dirty is not None:  # ép cờ để test không phụ thuộc cây làm việc thật
         setup = replace(setup, code_dirty=code_dirty)
+    if not gate:  # dữ liệu mẫu của ngày 18/12/2026 thiếu nhiều phiên nên cổng chất lượng sẽ chặn
+        quality = setup.config.quality
+        gate_off = quality.gate.model_copy(update={"enabled": False})
+        off = quality.model_copy(update={"gate": gate_off})
+        setup = replace(setup, config=setup.config.model_copy(update={"quality": off}))
     return run_analyze(setup, **{**arguments, **changes})
 
 
@@ -113,7 +119,7 @@ def test_the_latest_session_is_the_default_day(world: World) -> None:
 
 
 def test_a_live_forecast_from_uncommitted_code_is_saved_with_a_warning(world: World) -> None:
-    result = analyze(world, as_of=None, code_dirty=True)
+    result = analyze(world, as_of=None, code_dirty=True, gate=False)
 
     # Dữ liệu mẫu chỉ có giá ngày 18/12/2026 cho một số mã; mã khác bị bỏ qua.
     saved = world.repository.load_forecasts()
@@ -125,7 +131,7 @@ def test_a_live_forecast_from_uncommitted_code_is_saved_with_a_warning(world: Wo
 
 
 def test_clean_code_gives_no_warning(world: World) -> None:
-    result = analyze(world, as_of=None, code_dirty=False)
+    result = analyze(world, as_of=None, code_dirty=False, gate=False)
 
     assert world.repository.load_forecasts()
     assert all(f.live_eligible and not f.code_dirty for f in world.repository.load_forecasts())

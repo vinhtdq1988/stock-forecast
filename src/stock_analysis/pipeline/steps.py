@@ -1,7 +1,7 @@
 """Các bước của pipeline hằng ngày và bước phụ cắm thêm (F9.01, FR-006).
 
-Năm bước đầu (`ingest` đến `evaluate`) do `run_daily` làm. Các bước sau (`monitor`, `learn`,
-`report`) là bước phụ: lỗi của chúng được ghi lại nhưng không làm mất dự báo đã lưu.
+Năm bước đầu (`ingest` đến `evaluate`) do `run_daily` làm. Các bước sau (`reconcile`, `monitor`,
+`learn`, `report`) là bước phụ: lỗi của chúng được ghi lại nhưng không làm mất dự báo đã lưu.
 """
 
 from collections.abc import Callable, Sequence
@@ -19,12 +19,13 @@ STEP_ORDER: tuple[str, ...] = (
     "adjust",
     "analyze",
     "evaluate",
+    "reconcile",
     "monitor",
     "learn",
     "report",
 )
-# Các bước phụ chạy sau `evaluate`.
-POST_STEP_NAMES: tuple[str, ...] = ("monitor", "learn", "report")
+# Các bước phụ chạy sau `evaluate`. `reconcile` đứng trước `monitor` để `monitor` đọc kết quả mới.
+POST_STEP_NAMES: tuple[str, ...] = ("reconcile", "monitor", "learn", "report")
 
 
 def parse_steps(text: str) -> tuple[str, ...]:

@@ -203,3 +203,68 @@ Mật khẩu, bản băm, khóa ký phiên và khóa API **không** nằm trong 
 ## Kho mở chỉ đọc
 
 `SqliteRepository(path, read_only=True)` mở file với `PRAGMA query_only = ON`. Kho chỉ đọc không chạy migration, không tạo file mới và báo lỗi rõ khi cơ sở dữ liệu thiếu hoặc sai phiên bản. Dashboard luôn mở kho theo cách này.
+
+---
+
+# Đợt US4: nguồn dữ liệu thứ hai
+
+Migration `0009_sources.sql` đưa schema lên **phiên bản 9**. Tất cả trong một transaction; dòng cũ giữ nguyên.
+
+## Thay đổi bảng
+
+SQLite không sửa được ràng buộc `CHECK` tại chỗ, nên ba bảng dưới đây được dựng lại: tạo bảng mới, chép dữ liệu, xóa bảng cũ, đổi tên, tạo lại mọi index (gồm `alerts_one_open` và `daily_bars_history_by_symbol`).
+
+| Bảng | Giá trị mới | Dùng để |
+|---|---|---|
+| `pipeline_runs` | `status = 'blocked'` | Mã bị cổng chất lượng chặn ở bước `analyze` (lý do nằm ở `message`) |
+| `alerts` | `kind` thêm `quality_blocked`, `source_fallback`, `reconcile_failed` | Ba cảnh báo mới của giám sát |
+| `daily_bars_history` | `reason = 'source_switch'` | Dòng giá cũ bị thay vì **đổi nguồn** (khác `source_revision`: cùng nguồn sửa giá) |
+
+### Bảng mới `reconciliation_results`
+
+Mỗi lần `sa reconcile` hoặc bước phụ `reconcile` ghi một dòng cho mỗi cặp `(mã, nguồn A, nguồn B)`. Bảng chỉ thêm: trigger chặn `UPDATE` và `DELETE`.
+
+| Cột | Ý nghĩa |
+|---|---|
+| `run_id`, `symbol`, `source_a`, `source_b` | Khóa chính. Ghi trùng bị từ chối |
+| `date_from`, `date_to` | Khoảng ngày đã so |
+| `sessions`, `compared` | Số phiên trong khoảng; số ngày có ở cả hai nguồn |
+| `only_a`, `only_b` | Số ngày chỉ có ở một nguồn (tách riêng với “lệch giá”) |
+| `close_mismatch`, `volume_mismatch` | Số ngày lệch giá đóng cửa gốc; số ngày lệch khối lượng |
+| `missing_rate`, `mismatch_rate` | Tỷ lệ thiếu ngày; tỷ lệ lệch (giá hoặc khối lượng) |
+| `verdict` | `PASS`, `FAIL` hoặc `NO_DATA` |
+| `median_ratio` | Trung vị của `close_a / close_b`, để lộ lệch đơn vị (ví dụ gấp 1000 lần). Rỗng khi không có ngày chung |
+| `worst` | JSON: tối đa 20 dòng lệch lớn nhất |
+| `thresholds` | JSON: ngưỡng đã dùng lúc so, để đọc lại đúng kết luận về sau |
+
+Đối chiếu chỉ so **giá gốc và khối lượng gốc** (không so giá điều chỉnh), vì mỗi nguồn có thể điều chỉnh theo quy ước riêng.
+
+## Cổng chất lượng (`quality.gate`)
+
+Chạy ở bước `analyze`, **sau** `freshness`, bằng hàm thuần `gate_reasons` từ các vấn đề dữ liệu đã lưu:
+
+- Chỉ xét `lookback_sessions` (20) phiên cuối tính đến ngày phân tích; vấn đề có ngày sau ngày phân tích bị bỏ qua.
+- Chặn khi số vấn đề mức `ERROR` vượt `max_error_issues` (0), hoặc tỷ lệ phiên thiếu (`Q_MISSING_DAY`) vượt `max_missing_rate` (0,10). Đúng ngưỡng thì qua.
+- Mã bị chặn không có dự báo; dòng `analyze` là `blocked` kèm lý do. Các mã khác chạy bình thường.
+- `quality.gate.enabled = false` thì cổng không chạy.
+- **Cổng không áp cho backtest.** Backtest chạy trên lịch sử và đã có kiểm tra độ mới. Áp cổng theo từng ngày lịch sử cần dữ liệu chất lượng tại đúng thời điểm đó, mà hiện không có. Dùng chất lượng hiện tại cho cả quá khứ là nhìn trước tương lai (nguyên tắc I). Vì vậy điều kiện của dự báo hằng ngày và của backtest khác nhau; đừng dùng cổng để diễn giải kết quả backtest.
+
+## Cấu hình mới
+
+| Khóa | Mặc định | Nghĩa |
+|---|---|---|
+| `quality.gate.enabled` | `true` | Bật cổng |
+| `quality.gate.lookback_sessions` | `20` | Số phiên cuối được xét |
+| `quality.gate.max_error_issues` | `0` | Số vấn đề `ERROR` tối đa |
+| `quality.gate.max_missing_rate` | `0.10` | Tỷ lệ phiên thiếu tối đa |
+| `data_source.refetch_sessions` | `5` | Số phiên gần nhất luôn lấy lại từ nguồn API |
+| `reconcile.enabled` | `true` | Bật bước phụ `reconcile` (chỉ chạy khi có nguồn dự phòng) |
+| `reconcile.window_sessions` | `20` | Số phiên cuối được so |
+| `reconcile.close_rel_tol` | `0.005` | Sai lệch tương đối tối đa của giá đóng cửa |
+| `reconcile.volume_rel_tol` | `0.05` | Sai lệch tương đối tối đa của khối lượng |
+| `reconcile.max_mismatch_rate` | `0.02` | Tỷ lệ lệch tối đa để `PASS` |
+| `reconcile.max_missing_rate` | `0.05` | Tỷ lệ thiếu ngày tối đa để `PASS` |
+
+Giới hạn gọi API dùng chung (`requests_per_minute` = 30, `timeout_seconds` = 15, `max_attempts` = 3, `backoff_base_seconds` = 1) là mặc định của lớp `ApiClientConfig`. Mỗi nguồn API có mục cấu hình riêng kế thừa lớp này. Khóa API **không** nằm trong cấu hình, chỉ ở biến môi trường `SA_DATA_SOURCE__<ID>__API_KEY`.
+
+`config_version` đổi, `model_spec_version` **không đổi**: các mục trên nằm ngoài phần tính `model_spec_version`.

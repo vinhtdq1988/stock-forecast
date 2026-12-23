@@ -7,7 +7,8 @@ dự báo tích lũy (khoảng 250 phiên) để so với giới hạn.
 
 import time
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 
 import pandas as pd
@@ -17,10 +18,12 @@ from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.core import run_context
 from stock_analysis.core.models import ForecastOutcome
 from stock_analysis.pipeline.monitor import run_monitor
+from stock_analysis.pipeline.reconcile import run_reconcile
 from stock_analysis.pipeline.scorecard import run_scorecard
 from tests.helpers.analysis_world import app_context
 from tests.helpers.backtest_world import BacktestWorld, calendar
 from tests.helpers.bars import rising
+from tests.helpers.clock import VIETNAM
 from tests.helpers.evaluation_world import (
     HORIZONS,
     LAST_DATA_DAY,
@@ -33,6 +36,7 @@ from tests.helpers.evaluation_world import (
 from tests.helpers.pipeline_world import SYMBOLS as SCORED_SYMBOLS
 from tests.helpers.pipeline_world import create_world
 from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
+from tests.helpers.scripted_source import backup_source, with_source
 from tests.integration.test_scorecard_usecase import add_backtest, add_experiment
 
 LIMIT_SECONDS = 300.0  # SC-008
@@ -131,6 +135,36 @@ def test_the_monitor_step_added_after_scoring_keeps_the_daily_run_within_the_lim
     )
     assert monitor_seconds < MONITOR_LIMIT_SECONDS, detail
     assert scored_in + monitor_seconds < LIMIT_SECONDS, detail
+
+
+def test_the_reconcile_step_over_five_symbols_stays_within_the_limit(tmp_path: Path) -> None:
+    session = date(2024, 6, 28)
+    created, primary = with_source(create_world(tmp_path / "recon"), tmp_path / "files")
+    backup = backup_source(created, tmp_path / "backup-files")
+    created.clock.set(datetime.combine(session, clock_time(22), VIETNAM))
+    for source in (primary, backup):
+        source.publish(session)
+    try:
+        started = time.perf_counter()
+        outcome = run_reconcile(
+            sources=[primary, backup],
+            store=created.store,
+            repository=created.repository,
+            config=created.config,
+            calendar=created.calendar,
+            clock=created.clock,
+            reports_dir=tmp_path / "reports",
+            fetch=True,
+        )
+        elapsed = time.perf_counter() - started
+    finally:
+        created.repository.close()
+
+    detail = f"đối chiếu {len(outcome.results)} mã trong {elapsed:.1f}s"
+    assert len(outcome.results) == len(SCORED_SYMBOLS), detail
+    assert elapsed < LIMIT_SECONDS, detail
+    # Số yêu cầu mạng là O(số mã): mỗi nguồn đúng một yêu cầu cho cả 5 mã.
+    assert (primary.calls, backup.calls) == (1, 1)
 
 
 class RealisticWorld:

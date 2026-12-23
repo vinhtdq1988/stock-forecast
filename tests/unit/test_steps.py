@@ -3,7 +3,7 @@
 import pytest
 
 from stock_analysis.core.errors import ConfigError
-from stock_analysis.pipeline.steps import STEP_ORDER, parse_steps
+from stock_analysis.pipeline.steps import POST_STEP_NAMES, STEP_ORDER, parse_steps
 
 
 def test_the_canonical_order_ends_with_the_post_steps() -> None:
@@ -13,10 +13,21 @@ def test_the_canonical_order_ends_with_the_post_steps() -> None:
         "adjust",
         "analyze",
         "evaluate",
+        "reconcile",
         "monitor",
         "learn",
         "report",
     )
+
+
+def test_reconcile_runs_before_monitor_in_both_lists() -> None:
+    assert STEP_ORDER.index("reconcile") + 1 == STEP_ORDER.index("monitor")
+    assert POST_STEP_NAMES.index("reconcile") + 1 == POST_STEP_NAMES.index("monitor")
+    assert set(POST_STEP_NAMES) <= set(STEP_ORDER)
+
+
+def test_a_steps_list_accepts_reconcile_in_the_canonical_order() -> None:
+    assert parse_steps("monitor,reconcile,evaluate") == ("evaluate", "reconcile", "monitor")
 
 
 def test_a_list_is_returned_in_the_canonical_order() -> None:

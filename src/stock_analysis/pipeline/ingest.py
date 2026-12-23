@@ -6,7 +6,7 @@ tạo dòng trùng.
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -23,6 +23,7 @@ from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import (
     ALL_SYMBOLS,
     BarBatch,
+    FetchResult,
     Instrument,
     RawFile,
     RawFileSet,
@@ -35,6 +36,60 @@ from stock_analysis.core.ports import Clock, IngestRepository, MarketDataSource
 logger = logging.getLogger(__name__)
 
 ReportStatus = Literal["ok", "partial", "failed", "waiting"]
+FetchStatus = Literal["ready", "not_published", "failed"]
+# Tên tiếng Việt của từng loại file, để ghi phần còn thiếu khi nguồn dự phòng không có đủ.
+_DATASET_NAMES = {"raw": "giá gốc", "adjusted": "giá điều chỉnh", "index": "chỉ số"}
+
+
+@dataclass(frozen=True)
+class FetchAttempt:
+    """Một lần hỏi một nguồn: nguồn nào, kết quả gì, vì sao."""
+
+    source_id: str
+    status: FetchStatus
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class FallbackFetch:
+    """Kết quả `fetch_with_fallback`: nguồn đã trả file (nếu có), kết quả và mọi lần thử."""
+
+    source: MarketDataSource | None
+    result: FetchResult
+    attempts: tuple[FetchAttempt, ...]
+
+
+def fetch_with_fallback(sources: Sequence[MarketDataSource], session: date) -> FallbackFetch:
+    """Hỏi lần lượt các nguồn theo thứ tự cấu hình (FR-021).
+
+    - `ready`: dừng và dùng nguồn đó.
+    - `failed` hoặc nguồn tự ném lỗi: ghi lại rồi thử nguồn kế. Mọi nguồn lỗi thì kết quả là
+      `failed`, kèm lý do của từng nguồn.
+    - `not_published`: dừng và chờ, không sang nguồn kế. Nguồn chưa phát hành không phải nguồn
+      hỏng, và nguồn dự phòng có thể có giá khác.
+    """
+    if not sources:
+        raise ValueError("Cần ít nhất một nguồn để lấy dữ liệu")
+    attempts: list[FetchAttempt] = []
+    for source in sources:
+        try:
+            result = source.fetch(session)
+        except Exception as error:  # nguồn lỗi bất ngờ cũng là `failed`, thử nguồn kế
+            if len(sources) == 1:
+                raise  # không có nguồn kế: giữ hành vi cũ, để lệnh báo lỗi thật
+            logger.exception("nguồn lỗi", extra={"event": "fetch_raised", "source": source.id})
+            result = FetchResult(status="failed", reason=f"{type(error).__name__}: {error}")
+        attempts.append(FetchAttempt(source.id, result.status, result.reason))
+        if result.status == "ready":
+            return FallbackFetch(source, result, tuple(attempts))
+        if result.status == "not_published":
+            return FallbackFetch(None, result, tuple(attempts))
+    if len(attempts) == 1:  # một nguồn duy nhất: giữ nguyên lý do như trước khi có dự phòng
+        return FallbackFetch(
+            None, FetchResult(status="failed", reason=attempts[0].reason), tuple(attempts)
+        )
+    reasons = "; ".join(f"{a.source_id}: {a.reason}" for a in attempts)
+    return FallbackFetch(None, FetchResult(status="failed", reason=reasons), tuple(attempts))
 
 
 @dataclass
@@ -74,6 +129,10 @@ class IngestReport:
     # Trạng thái của cả bước khi không nạp được gì: đang chờ nguồn, hoặc lỗi nguồn.
     source_status: Literal["waiting", "failed"] | None = None
     message: str | None = None
+    # Nguồn đã trả file, mọi lần thử, và phần thiếu của file (không phải lỗi).
+    source_id: str | None = None
+    attempts: tuple[FetchAttempt, ...] = ()
+    notes: list[str] = field(default_factory=list)
 
     @property
     def items(self) -> list[SymbolSummary]:
@@ -104,13 +163,19 @@ def selected_symbols(config: AppConfig, symbols: Sequence[str] | None) -> list[s
 
 
 def group_files(files: Sequence[RawFile]) -> list[RawFileSet]:
-    """Gom các file đứng liền nhau, cùng ngày dữ liệu, mỗi loại một file."""
+    """Gom các file đứng liền nhau, cùng ngày dữ liệu và cùng nguồn, mỗi loại một file."""
     groups: list[dict[str, RawFile]] = []
     day: date | None = None
+    origin: str | None = None
     for file in files:
-        if not groups or file.file_date != day or file.dataset in groups[-1]:
+        if (
+            not groups
+            or file.file_date != day
+            or file.source != origin
+            or file.dataset in groups[-1]
+        ):
             groups.append({})
-            day = file.file_date
+            day, origin = file.file_date, file.source
         groups[-1][file.dataset] = file
     return [RawFileSet.model_validate(group) for group in groups]
 
@@ -279,17 +344,94 @@ def load_file_sets(
     date_from: date | None = None,
     date_to: date | None = None,
     dry_run: bool = False,
+    readers: Mapping[str, MarketDataSource] | None = None,
 ) -> IngestReport:
-    """Nạp lần lượt các bộ file đã có trong kho thô. Không ghi nhật ký chạy."""
+    """Nạp lần lượt các bộ file đã có trong kho thô. Không ghi nhật ký chạy.
+
+    Có `readers` (nguồn theo `id`) thì mỗi bộ file được đọc bằng nguồn đã tạo ra nó; thiếu bộ đọc
+    của một nguồn là lỗi cấu hình. Không có thì `source` đọc tất cả, như trước.
+    """
     report = IngestReport(
         symbols=[SymbolSummary(s) for s in selected_symbols(config, symbols)],
         indices=[SymbolSummary(code) for code in config.universe.indices],
     )
     if not dry_run:
         repository.save_instruments(_instruments(config))
-    loader = _Loader(source, repository, config, date_from, date_to, dry_run)
     for files in file_sets:
-        loader.load(files, report)
+        reader = source if readers is None else _reader_of(files, readers)
+        _Loader(reader, repository, config, date_from, date_to, dry_run).load(files, report)
+    return report
+
+
+def _reader_of(files: RawFileSet, readers: Mapping[str, MarketDataSource]) -> MarketDataSource:
+    """Nguồn đã tạo ra bộ file; các file của một bộ cùng một nguồn."""
+    ids = sorted({file.source for file in files.files()})
+    if len(ids) != 1:
+        raise ConfigError(f"Bộ file lẫn nhiều nguồn: {', '.join(ids) or '(trống)'}")
+    try:
+        return readers[ids[0]]
+    except KeyError:
+        known = ", ".join(sorted(readers)) or "(không có)"
+        raise ConfigError(
+            f"Không có bộ đọc cho nguồn {ids[0]}; các nguồn đang bật: {known}"
+        ) from None
+
+
+def _provenance(report: IngestReport) -> list[str]:
+    """Nguồn đã trả file và phần thiếu, để đọc lại từ `pipeline_runs`; rỗng khi chưa biết nguồn."""
+    if report.source_id is None:
+        return []
+    return [f"nguồn: {report.source_id}", *report.notes]
+
+
+def missing_notes(files: RawFileSet) -> list[str]:
+    """Phần nguồn không có (giá điều chỉnh, chỉ số): ghi chú, không phải lỗi."""
+    return [
+        f"nguồn không có file {name}"
+        for dataset, name in _DATASET_NAMES.items()
+        if getattr(files, dataset) is None
+    ]
+
+
+def waiting_or_failed(
+    found: FallbackFetch, *, selected: Sequence[str], config: AppConfig, session: date
+) -> IngestReport:
+    """Báo cáo cho trường hợp không có file nào để nạp: đang chờ nguồn, hoặc mọi nguồn lỗi."""
+    return IngestReport(
+        symbols=[SymbolSummary(s) for s in selected],
+        indices=[SymbolSummary(code) for code in config.universe.indices],
+        session=session,
+        source_status="waiting" if found.result.status == "not_published" else "failed",
+        message=found.result.reason,
+        attempts=found.attempts,
+    )
+
+
+def load_fetched(
+    found: FallbackFetch,
+    sources: Sequence[MarketDataSource],
+    *,
+    repository: IngestRepository,
+    config: AppConfig,
+    symbols: Sequence[str],
+    session: date,
+) -> IngestReport:
+    """Nạp bộ file của nguồn đã trả file (`found.source` khác `None`, `found.result.files` có)."""
+    used, files = found.source, found.result.files
+    if used is None or files is None:
+        raise ValueError("Không có file nào để nạp")
+    report = load_file_sets(
+        [files],
+        source=used,
+        repository=repository,
+        config=config,
+        symbols=symbols,
+        readers={source.id: source for source in sources},
+    )
+    report.session = session
+    report.source_id = used.id
+    report.attempts = found.attempts
+    report.notes = missing_notes(files)
     return report
 
 
@@ -305,9 +447,10 @@ def record_runs(
     """Ghi một dòng `pipeline_runs` cho từng mã và chỉ số."""
     run_id = run_context.current().run_id or str(uuid.uuid4())
     finished_at = clock.now()
+    provenance = _provenance(report)
     for item in report.items or [SymbolSummary(ALL_SYMBOLS)]:
         status: RunStatus = "failed" if item.errors else "ok"
-        message = "; ".join(item.errors) or None
+        message = "; ".join([*item.errors, *provenance]) or None
         if report.source_status is not None:
             status, message = report.source_status, report.message
         repository.save_run(
@@ -347,11 +490,13 @@ def run_ingest(
     date_to: date | None = None,
     dry_run: bool = False,
     trigger: Trigger = "manual",
+    fallbacks: Sequence[MarketDataSource] = (),
 ) -> IngestReport:
     """Lấy file (nạp tay từ `paths`, hoặc tải phiên gần nhất) rồi nạp và ghi nhật ký.
 
     `dry_run` cho biết sẽ thay đổi gì mà không ghi cơ sở dữ liệu. File tải về vẫn được giữ
-    trong kho thô.
+    trong kho thô. Khi tải, nguồn chính `failed` thì thử lần lượt `fallbacks` (FR-021); file nạp
+    tay luôn đi qua nguồn chính.
     """
     selected = selected_symbols(config, symbols)
     if date_from is not None and date_to is not None and date_from > date_to:
@@ -359,6 +504,8 @@ def run_ingest(
     started_at = clock.now()
     session: date | None
     failure: IngestReport | None = None
+    used: FallbackFetch | None = None
+    readers: Mapping[str, MarketDataSource] | None = None
 
     if paths:
         files = [source.add_file(path, store=not dry_run) for path in paths]
@@ -367,29 +514,32 @@ def run_ingest(
         file_sets = group_files(files)
     else:
         session = latest_session(clock, calendar, config)
-        result = source.fetch(session)
-        if result.files is not None and result.status == "ready":
-            file_sets = [result.files]
+        sources = [source, *fallbacks]
+        found = fetch_with_fallback(sources, session)
+        if found.source is not None and found.result.files is not None:
+            file_sets = [found.result.files]
+            readers = {item.id: item for item in sources}
+            used = found
         else:
             file_sets = []
-            failure = IngestReport(
-                symbols=[SymbolSummary(s) for s in selected],
-                indices=[SymbolSummary(code) for code in config.universe.indices],
-                source_status="waiting" if result.status == "not_published" else "failed",
-                message=result.reason,
-            )
+            failure = waiting_or_failed(found, selected=selected, config=config, session=session)
 
     report = failure or load_file_sets(
         file_sets,
-        source=source,
+        source=source if used is None or used.source is None else used.source,
         repository=repository,
         config=config,
         symbols=selected,
         date_from=date_from,
         date_to=date_to,
         dry_run=dry_run,
+        readers=readers,
     )
     report.session = session
+    if used is not None and used.source is not None and used.result.files is not None:
+        report.source_id = used.source.id
+        report.attempts = used.attempts
+        report.notes = missing_notes(used.result.files)
     if not dry_run:
         record_runs(
             report,

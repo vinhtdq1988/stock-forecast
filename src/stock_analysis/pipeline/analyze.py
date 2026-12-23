@@ -36,6 +36,7 @@ from stock_analysis.core.models import (
 )
 from stock_analysis.core.ports import AnalysisRepository, Clock, CorporateActionSource
 from stock_analysis.core.quality.eligibility import StepRun, skip_reasons
+from stock_analysis.core.quality.gate import gate_reasons
 from stock_analysis.pipeline.actions import current_actions_hashes
 from stock_analysis.pipeline.ingest import latest_session, selected_symbols
 
@@ -68,6 +69,8 @@ class SymbolAnalysis:
     symbol: str
     status: RunStatus = "ok"
     skip_reasons: tuple[str, ...] = ()
+    # Lý do cổng chất lượng chặn mã (FR-024); khác `skip_reasons` ở chỗ dữ liệu đã kiểm tra rồi.
+    blocked_reasons: tuple[str, ...] = ()
     analyzer_skips: dict[str, str] = field(default_factory=dict)
     analyzer_errors: dict[str, str] = field(default_factory=dict)
     signals: list[Signal] = field(default_factory=list)
@@ -167,6 +170,20 @@ class _Analysis:
             actions_hash=self.actions_hashes[symbol],
         )
 
+    def gate(self, symbol: str) -> tuple[str, ...]:
+        """Lý do cổng chất lượng chặn mã, dựa trên lần `quality` gần nhất (FR-024)."""
+        settings = self.setup.config.quality.gate
+        if not settings.enabled:
+            return ()
+        runs = self.repository.list_runs(step="quality", symbol=symbol, status="ok")
+        if not runs:
+            return ()
+        sessions = self.calendar.trading_days(
+            self.calendar.add_sessions(self.as_of, -settings.lookback_sessions), self.as_of
+        )
+        issues = self.repository.load_issues(run_id=runs[-1].run_id, symbol=symbol)
+        return tuple(gate_reasons(issues, sessions, self.as_of, settings))
+
     def analyze(self, item: SymbolAnalysis, instrument: Instrument) -> None:
         repository, config = self.repository, self.setup.config
         symbol = instrument.symbol
@@ -174,6 +191,11 @@ class _Analysis:
         item.skip_reasons = self.eligibility(instrument, bars)
         if item.skip_reasons:
             item.status = "skipped"
+            return
+        # Cổng chỉ chạy khi dữ liệu đã được kiểm tra mới: `quality` cũ thì không đáng tin.
+        item.blocked_reasons = self.gate(symbol)
+        if item.blocked_reasons:
+            item.status = "blocked"
             return
         actions = repository.load_actions(symbol)
         [day] = forecast_days(
@@ -279,6 +301,8 @@ def _message(item: SymbolAnalysis) -> str | None:
         return item.error
     if item.skip_reasons:
         return "; ".join(item.skip_reasons)
+    if item.blocked_reasons:
+        return "Bị cổng chất lượng chặn: " + "; ".join(item.blocked_reasons)
     if item.analyzer_errors:
         return "; ".join(
             f"phương pháp {name} lỗi: {text}" for name, text in item.analyzer_errors.items()

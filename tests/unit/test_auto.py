@@ -1,5 +1,6 @@
 """`sa run auto`: chọn phiên đích và việc cần làm theo lịch, đồng hồ và trạng thái đã lưu (R8)."""
 
+import uuid
 from collections.abc import Iterator, Sequence
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from stock_analysis.pipeline.auto_decision import (
     session_deadline,
     target_session,
 )
+from stock_analysis.pipeline.session_state import SessionState
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from tests.helpers.analysis_world import app_context, check_and_adjust
 from tests.helpers.clock import VIETNAM
@@ -437,6 +439,51 @@ def test_without_post_steps_nothing_extra_runs(auto: Setup) -> None:
     assert result.daily is not None
     assert result.daily.post_steps == []
     assert list(auto.world.repository.list_runs(step="report")) == []
+
+
+def analyze_row(symbol: str, status: str, session: date, started: datetime) -> RunRecord:
+    return RunRecord.model_validate(
+        {
+            "run_id": str(uuid.uuid4()),
+            "step": "analyze",
+            "symbol": symbol,
+            "target_session": session,
+            "trigger": "auto",
+            "status": status,
+            "started_at": started,
+            "finished_at": started,
+            "message": "thử nghiệm",
+        }
+    )
+
+
+def settled(auto: Setup, session: date) -> dict[str, bool]:
+    state = SessionState(auto.world.repository, auto.world.config)
+    return {fact.symbol: fact.settled_skip for fact in state.facts(session, "spec")}
+
+
+def test_a_symbol_blocked_by_the_quality_gate_counts_as_settled_for_the_session(
+    auto: Setup,
+) -> None:
+    repository = auto.world.repository
+    repository.save_run(analyze_row("VNM", "blocked", FRIDAY, at(FRIDAY, 22)))
+
+    found = settled(auto, FRIDAY)
+
+    assert found["VNM"] is True
+    assert not any(value for symbol, value in found.items() if symbol != "VNM")
+
+
+def test_a_blocked_row_of_another_session_or_an_older_row_does_not_settle(auto: Setup) -> None:
+    repository = auto.world.repository
+    repository.save_run(analyze_row("VNM", "blocked", date(2024, 6, 27), at(FRIDAY, 22)))
+    repository.save_run(analyze_row("VCB", "blocked", FRIDAY, at(FRIDAY, 22)))
+    repository.save_run(analyze_row("VCB", "ok", FRIDAY, at(FRIDAY, 23)))
+
+    found = settled(auto, FRIDAY)
+
+    assert found["VNM"] is False
+    assert found["VCB"] is False
 
 
 def test_a_second_run_at_the_same_time_is_refused(auto: Setup) -> None:

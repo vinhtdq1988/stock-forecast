@@ -174,6 +174,34 @@ def test_the_web_package_never_reaches_into_adapters_or_the_cli() -> None:
     assert {name: modules for name, modules in found.items() if modules} == {}
 
 
+US4_PURE_FILES = ("core/reconcile.py", "core/quality/gate.py")
+SOURCE_LIBRARY = "httpx"
+SOURCE_LIBRARY_HOME = "stock_analysis.adapters.datasource"
+
+
+def test_the_reconcile_and_gate_rules_are_pure_functions_of_the_core() -> None:
+    """Hàm đối chiếu và cổng chất lượng không biết báo cáo, adapter hay thư viện HTTP."""
+    found = {}
+    for name in US4_PURE_FILES:
+        path = PACKAGE / name
+        assert path.exists(), f"thiếu {name}"
+        found[name] = violations(path.read_text(encoding="utf-8"), module_of(path))
+
+    assert found == {name: [] for name in US4_PURE_FILES}
+
+
+def test_only_datasource_adapters_import_the_http_library() -> None:
+    """Thư viện gọi mạng của nguồn dữ liệu chỉ nằm trong `adapters/datasource/`."""
+    users = sorted(
+        module_of(path)
+        for path in PACKAGE.rglob("*.py")
+        if any(is_inside(m, SOURCE_LIBRARY) for m in imports_of(path))
+    )
+
+    assert users
+    assert [name for name in users if not is_inside(name, SOURCE_LIBRARY_HOME)] == []
+
+
 def test_the_check_catches_every_form_of_forbidden_import() -> None:
     sample = """
 import sqlite3

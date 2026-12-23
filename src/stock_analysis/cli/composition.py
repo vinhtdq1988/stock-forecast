@@ -3,6 +3,7 @@
 import functools
 import importlib
 import importlib.util
+import inspect
 import logging
 import os
 import pkgutil
@@ -53,6 +54,7 @@ from stock_analysis.core.models import ConfigVersion, Direction
 from stock_analysis.core.ports import (
     BackupStore,
     Clock,
+    CorporateActionSource,
     DiskProbe,
     Exporter,
     JobScheduler,
@@ -66,6 +68,7 @@ from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
 from stock_analysis.pipeline.backup import BackupResult, run_backup
 from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
+from stock_analysis.pipeline.reconcile import ReconcileOutcome, run_reconcile
 from stock_analysis.pipeline.report import ReportResult, run_report
 from stock_analysis.pipeline.scorecard import ScorecardResult, run_scorecard
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
@@ -233,16 +236,24 @@ class AppContext:
     def data_source(self, source_id: str | None = None) -> MarketDataSource:
         """Nguồn giá `source_id`, mặc định là `data_source.primary`."""
         name = source_id or self.config.data_source.primary
-        source: MarketDataSource = registry.create(
-            "datasource",
-            name,
-            settings=getattr(self.config.data_source, name, None),
-            store=self.raw_store,
-            calendar=self.calendar,
-            clock=self.clock,
-            index_codes=self.config.universe.indices,
-        )
+        dependencies: dict[str, Any] = {
+            "settings": getattr(self.config.data_source, name, None),
+            "store": self.raw_store,
+            "calendar": self.calendar,
+            "clock": self.clock,
+            "index_codes": self.config.universe.indices,
+        }
+        # `symbols` là phụ thuộc tùy chọn: chỉ adapter khai báo nó (nguồn API) mới nhận, nên
+        # plugin đã có không phải sửa.
+        factory = registry.default_registry.get("datasource", name).factory
+        if "symbols" in inspect.signature(factory).parameters:
+            dependencies["symbols"] = tuple(item.symbol for item in self.config.universe.symbols)
+        source: MarketDataSource = registry.create("datasource", name, **dependencies)
         return source
+
+    def fallback_sources(self) -> list[MarketDataSource]:
+        """Các nguồn dự phòng theo đúng thứ tự `data_source.fallback`; rỗng khi không có."""
+        return [self.data_source(name) for name in self.config.data_source.fallback]
 
     @property
     def reports_dir(self) -> Path:
@@ -269,14 +280,28 @@ class AppContext:
             reader_settings="" if settings is None else settings.model_dump_json(),
         )
 
+    def external_actions(self) -> CorporateActionSource | None:
+        """Sự kiện doanh nghiệp của nguồn đang bật (chính, rồi dự phòng) khai báo có sự kiện.
+
+        Adapter khai báo bằng phương thức `external_actions()` trả về một `CorporateActionSource`.
+        Không nguồn nào khai báo thì trả `None` (FR-022, tiêu chí 5).
+        """
+        for source in [self.data_source(), *self.fallback_sources()]:
+            factory = getattr(source, "external_actions", None)
+            if callable(factory):
+                actions: CorporateActionSource = factory()
+                return actions
+        return None
+
     def action_sources(self) -> ActionSources:
-        """Hai nguồn sự kiện doanh nghiệp, dùng nguồn giá chính."""
+        """Các nguồn sự kiện doanh nghiệp, dùng nguồn giá chính."""
         data_source = self.data_source()
         return ActionSources(
             manual=self.manual_actions(),
             inferred=self.inferred_actions(data_source),
             data_source=data_source,
             raw_store=self.raw_store,
+            external=self.external_actions(),
         )
 
     def artifact_store(self) -> FileArtifactStore:
@@ -351,6 +376,23 @@ class AppContext:
         }
         return run_scorecard(**{**arguments, **changes})
 
+    def reconcile(self, **changes: Any) -> ReconcileOutcome:
+        """Đối chiếu các nguồn ngay với cấu hình và đồng hồ của lệnh.
+
+        Mặc định so nguồn chính với từng nguồn dự phòng (`sources` ghi đè được).
+        """
+        arguments: dict[str, Any] = {
+            "store": self.raw_store,
+            "repository": self.repository,
+            "config": self.config,
+            "calendar": self.calendar,
+            "clock": self.clock,
+            "reports_dir": self.reports_dir,
+        }
+        if "sources" not in changes:
+            arguments["sources"] = [self.data_source(), *self.fallback_sources()]
+        return run_reconcile(**{**arguments, **changes})
+
     def exporters(self) -> list[tuple[str, Exporter]]:
         """Mọi kênh xuất báo cáo đã đăng ký (có sẵn và từ `plugins/`), theo thứ tự `id`."""
         load_plugins(self.plugins_dir)
@@ -403,7 +445,20 @@ class AppContext:
                 raise RuntimeError("; ".join([*result.errors.values(), result.summary]))
             return StepOutcome(result.summary)
 
-        return [PostStep("monitor", monitor), PostStep("report", report)]
+        def reconcile(context: StepContext) -> StepOutcome:
+            # Chạy bù (`notify = False`) chỉ so dữ liệu đã có trong kho thô, không gọi mạng.
+            outcome = self.reconcile(
+                symbols=list(context.symbols) or None, date_to=context.session, fetch=context.notify
+            )
+            if outcome.errors and not outcome.results:
+                raise RuntimeError("; ".join([*outcome.errors.values(), outcome.summary]))
+            return StepOutcome(outcome.summary)
+
+        steps = [PostStep("monitor", monitor), PostStep("report", report)]
+        # Đối chiếu cần ít nhất hai nguồn nên chỉ bật khi có nguồn dự phòng.
+        if self.config.reconcile.enabled and self.config.data_source.fallback:
+            steps.insert(0, PostStep("reconcile", reconcile))
+        return steps
 
     def component_versions(self, config: AppConfig | None = None) -> list[str]:
         """`id@version` của chỉ báo, phương pháp đang bật, cách tổng hợp, hàm nhãn, cách điều

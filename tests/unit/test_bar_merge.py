@@ -72,6 +72,47 @@ def test_changed_value_is_replaced_with_history_and_warning(column: str) -> None
     assert "2024-06-27" in changes.warnings[0]
 
 
+def test_a_different_price_from_another_source_is_a_source_switch_not_a_revision() -> None:
+    changes = merge_bars(
+        stored({"date": "2024-06-27", "source": "backup"}),
+        bars({"date": "2024-06-27", "close": 500}),
+    )
+
+    assert changes.updated["close"].tolist() == [500]
+    assert changes.history["source"].tolist() == ["backup"]
+    assert changes.history["reason"].tolist() == ["source_switch"]
+    assert len(changes.warnings) == 1
+    assert "Đổi nguồn" in changes.warnings[0]
+    assert "2024-06-27" in changes.warnings[0]
+    assert "Nguồn sửa giá" not in changes.warnings[0]
+
+
+def test_the_same_source_with_a_different_price_is_still_a_revision() -> None:
+    changes = merge_bars(
+        stored({"date": "2024-06-27", "source": "backup"}),
+        bars({"date": "2024-06-27", "close": 500, "source": "backup"}),
+    )
+
+    assert changes.history["reason"].tolist() == ["source_revision"]
+    assert "Nguồn sửa giá" in changes.warnings[0]
+    assert not any("Đổi nguồn" in warning for warning in changes.warnings)
+
+
+def test_a_switch_and_a_revision_in_one_file_get_one_warning_each() -> None:
+    changes = merge_bars(
+        stored(
+            {"date": "2024-06-26", "source": "backup"},
+            {"date": "2024-06-27"},
+        ),
+        bars({"date": "2024-06-26", "close": 500}, {"date": "2024-06-27", "close": 600}),
+    )
+
+    reasons = dict(zip(days(changes.history), changes.history["reason"], strict=True))
+    assert reasons == {"2024-06-26": "source_switch", "2024-06-27": "source_revision"}
+    assert sum("Đổi nguồn" in warning for warning in changes.warnings) == 1
+    assert sum("Nguồn sửa giá" in warning for warning in changes.warnings) == 1
+
+
 def test_real_price_replaces_a_derived_one_without_a_source_warning() -> None:
     changes = merge_bars(
         stored({"date": "2024-06-27", "derived": True}), bars({"date": "2024-06-27"})

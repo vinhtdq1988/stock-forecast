@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any
 
 from stock_analysis.core.adjustment.actions_hash import actions_hash
+from stock_analysis.core.models import CorporateAction
 
 SETTINGS: dict[str, Any] = {
     "file": "config/corporate_actions.yaml",
@@ -37,6 +38,47 @@ def test_changing_a_parameter_or_the_adjustment_version_changes_it() -> None:
     assert digest(DIVIDEND) != digest(DIVIDEND, inferred_min_change=0.003)
     assert digest(DIVIDEND) != digest(DIVIDEND, infer_missing=False)
     assert digest(DIVIDEND) != digest(DIVIDEND, version="adjustment@2")
+
+
+def outside(symbol: str = "VNM", day: date = date(2024, 9, 24), **fields: Any) -> CorporateAction:
+    values = {"type": "cash_dividend", "amount": 1500, **fields}
+    return CorporateAction.model_validate(
+        {"symbol": symbol, "ex_date": day, "source": "vendor_x", **values}
+    )
+
+
+def with_external(*external: CorporateAction, entries: tuple[dict[str, Any], ...] = ()) -> str:
+    return actions_hash(
+        "VNM", entries, settings=SETTINGS, adjustment_version="adjustment@1", external=external
+    )
+
+
+def test_an_empty_or_missing_external_source_leaves_the_hash_as_before() -> None:
+    before = digest(DIVIDEND)
+
+    assert with_external(entries=(DIVIDEND,)) == before
+    assert (
+        actions_hash(
+            "VNM", [DIVIDEND], settings=SETTINGS, adjustment_version="adjustment@1", external=None
+        )
+        == before
+    )
+
+
+def test_changing_an_external_event_of_the_symbol_changes_it() -> None:
+    base = with_external(outside())
+
+    assert base != with_external()
+    assert base != with_external(outside(amount=1400))
+    assert base != with_external(outside(), outside(day=date(2025, 3, 3)))
+    assert base != with_external(outside(source="vendor_y"))
+
+
+def test_external_events_of_other_symbols_and_their_order_do_not_matter() -> None:
+    first, second = outside(), outside(day=date(2025, 3, 3))
+
+    assert with_external(first, second) == with_external(second, first)
+    assert with_external(first) == with_external(first, outside(symbol="MBB"))
 
 
 def test_order_other_symbols_and_the_file_path_do_not_matter() -> None:

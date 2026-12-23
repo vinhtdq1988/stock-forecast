@@ -42,3 +42,12 @@ def test_the_commands_of_this_phase_are_in_the_tree() -> None:
     names = {name for name, _ in walk(typer.main.get_command(app), ("sa",))}
 
     assert {"sa explain", "sa scorecard", "sa report", "sa run loop"} <= names
+
+
+def test_reconcile_and_its_options_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    assert "sa reconcile" in items
+    options = {name for name in items if name.startswith("sa reconcile ")}
+    assert {"sa reconcile --sources", "sa reconcile --fetch", "sa reconcile --from"} <= options
+    assert all(ENGLISH_MARK in (items[name] or "") for name in items if "reconcile" in name)

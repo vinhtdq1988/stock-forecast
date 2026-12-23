@@ -164,7 +164,7 @@ def test_status_then_migrate_then_status(temp_config: Path, workdir: Path) -> No
     code, migrated = sa_json("db", "migrate", "--config", config)
     assert code == 0
     assert migrated["items"][0]["previous_version"] == 0
-    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 8
+    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 9
 
     _, after = sa_json("db", "status", "--config", config)
     assert after["items"][0]["pending"] == 0
