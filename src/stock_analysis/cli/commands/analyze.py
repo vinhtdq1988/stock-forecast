@@ -10,6 +10,7 @@ from typing import Annotated, Any
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -59,8 +60,14 @@ def fill_result(result: CommandResult, report: AnalyzeResult, *, problems: bool 
     for item in report.symbols:
         by_id = {signal.signal_id or "": signal for signal in item.signals}
         for forecast in item.forecasts:
-            result.items.append(forecast_item(forecast, by_id))
-            result.lines += forecast_lines(forecast, by_id)
+            explanation = item.explanations.get(forecast.forecast_id or "")
+            result.items.append(forecast_item(forecast, by_id, explanation))
+            result.lines += forecast_lines(
+                forecast,
+                by_id,
+                None if explanation is None else explanation[report.language],
+                report.language,
+            )
         if item.error is not None and problems:
             result.errors.append(
                 ErrorItem(f"{item.symbol}: {item.error}", symbol=item.symbol, step="analyze")
@@ -98,18 +105,33 @@ def analyze(
     date_: Annotated[
         datetime | None,
         typer.Option(
-            "--date", formats=["%Y-%m-%d"], help="Ngày phân tích, mặc định phiên gần nhất."
+            "--date",
+            formats=["%Y-%m-%d"],
+            help=bilingual(
+                "Ngày phân tích, mặc định phiên gần nhất.",
+                "Analysis date, defaults to the latest session.",
+            ),
         ),
     ] = None,
     horizons: Annotated[
         str | None,
-        typer.Option("--horizons", help="Các khung cách nhau bằng dấu phẩy, ví dụ h5,h20."),
+        typer.Option(
+            "--horizons",
+            help=bilingual(
+                "Các khung cách nhau bằng dấu phẩy, ví dụ h5,h20.",
+                "Comma-separated horizons, for example h5,h20.",
+            ),
+        ),
     ] = None,
     analyzers: Annotated[
         str | None,
         typer.Option(
             "--analyzers",
-            help="Chỉ dùng các phương pháp này; mô hình khác nên không thay dự báo chính.",
+            help=bilingual(
+                "Chỉ dùng các phương pháp này; mô hình khác nên không thay dự báo chính.",
+                "Use only these analyzers; the model differs, so the main forecast is not "
+                "replaced.",
+            ),
         ),
     ] = None,
     config: ConfigOption = None,
@@ -136,4 +158,9 @@ def analyze(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(analyze)
+    app.command(
+        help=bilingual(
+            "Tạo và lưu tín hiệu, dự báo của một ngày.",
+            "Create and store the signals and forecasts of one day.",
+        )
+    )(analyze)

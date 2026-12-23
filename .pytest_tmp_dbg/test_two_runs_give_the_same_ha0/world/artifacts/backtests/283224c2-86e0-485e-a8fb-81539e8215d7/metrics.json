@@ -1,0 +1,680 @@
+{
+  "run_id": "283224c2-86e0-485e-a8fb-81539e8215d7",
+  "result_hash": "a1623e6ea065a1e975f7c6492a2581074221e79588efc051c2c32ed81b130321",
+  "data_hash": "a74da523ef17b7dd347b2fecb9a629c0f986dae2bc6a8d36858e4c5fca4c48e2",
+  "experiment_id": "exploration",
+  "n_variants": 1,
+  "n_variants_total": 1,
+  "windows": [
+    {
+      "id": "2020-01",
+      "start": "2020-01-01",
+      "end": "2020-01-31",
+      "actual_sessions": 17,
+      "status": "reusable"
+    },
+    {
+      "id": "2020-02",
+      "start": "2020-02-01",
+      "end": "2020-02-29",
+      "actual_sessions": 20,
+      "status": "reusable"
+    }
+  ],
+  "horizons": {
+    "h5": {
+      "n": 64,
+      "n_effective": 42,
+      "sessions": 32,
+      "coverage": 0.984375,
+      "balanced_accuracy": {
+        "value": 0.42857142857142855,
+        "ci": [
+          0.3333333333333333,
+          0.5
+        ]
+      },
+      "accuracy": {
+        "value": 0.390625,
+        "ci": [
+          0.25,
+          0.5160156250000001
+        ]
+      },
+      "brier": {
+        "value": 0.8600907634888626,
+        "ci": [
+          0.6883466372124394,
+          1.0537156256388727
+        ]
+      },
+      "log_loss": 1.416005692282155,
+      "ece": 0.3633153395162948,
+      "directional": {
+        "hit_rate": 0.3968253968253968,
+        "base_rate": 0.3142361111111111,
+        "diff": 0.0825892857142857,
+        "ci": [
+          0.001940917968750002,
+          0.17187499999999994
+        ]
+      },
+      "baselines": {
+        "random": {
+          "balanced_accuracy": 0.3316776135741653,
+          "diff": 0.09689381499726324,
+          "ci": [
+            -0.0214275198285348,
+            0.16072104767213466
+          ],
+          "windows_better": 1,
+          "verdict": "inconclusive"
+        },
+        "majority": {
+          "balanced_accuracy": 0.15818281335522713,
+          "diff": 0.2703886152162014,
+          "ci": [
+            0.11983739837398374,
+            0.37443473524675575
+          ],
+          "windows_better": 2,
+          "verdict": "better"
+        },
+        "persistence": {
+          "balanced_accuracy": 0.4315818281335522,
+          "diff": -0.003010399562123678,
+          "ci": [
+            -0.10136172942237011,
+            0.10826388888888885
+          ],
+          "windows_better": 1,
+          "verdict": "inconclusive"
+        },
+        "buy_hold": {
+          "balanced_accuracy": 0.3333333333333333,
+          "diff": 0.09523809523809523,
+          "ci": [
+            0.0,
+            0.16666666666666669
+          ],
+          "windows_better": 1,
+          "verdict": "inconclusive"
+        },
+        "climatology": {
+          "balanced_accuracy": 0.15818281335522713,
+          "diff": 0.2703886152162014,
+          "ci": [
+            0.11983739837398374,
+            0.37443473524675575
+          ],
+          "windows_better": 2,
+          "verdict": "better",
+          "brier": 0.6920514337908745
+        }
+      },
+      "verdict": "inconclusive",
+      "per_class": {
+        "UP": {
+          "precision": 0.5,
+          "recall": 0.2857142857142857,
+          "f1": 0.36363636363636365,
+          "support": 14.0
+        },
+        "SIDEWAYS": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 29.0
+        },
+        "DOWN": {
+          "precision": 0.38181818181818183,
+          "recall": 1.0,
+          "f1": 0.5526315789473685,
+          "support": 21.0
+        }
+      },
+      "confusion": [
+        [
+          4.0,
+          1.0,
+          9.0
+        ],
+        [
+          4.0,
+          0.0,
+          25.0
+        ],
+        [
+          0.0,
+          0.0,
+          21.0
+        ]
+      ],
+      "calibration": [
+        {
+          "low": 0.3,
+          "high": 0.4,
+          "n": 1,
+          "confidence": 0.3333333333333333,
+          "accuracy": 0.0
+        },
+        {
+          "low": 0.4,
+          "high": 0.5,
+          "n": 7,
+          "confidence": 0.4710998184832188,
+          "accuracy": 0.5714285714285714
+        },
+        {
+          "low": 0.5,
+          "high": 0.6,
+          "n": 7,
+          "confidence": 0.5584433465368934,
+          "accuracy": 0.7142857142857143
+        },
+        {
+          "low": 0.6,
+          "high": 0.7,
+          "n": 10,
+          "confidence": 0.6515218300102316,
+          "accuracy": 0.1
+        },
+        {
+          "low": 0.7,
+          "high": 0.8,
+          "n": 25,
+          "confidence": 0.7480102481421754,
+          "accuracy": 0.36
+        },
+        {
+          "low": 0.8,
+          "high": 0.9,
+          "n": 14,
+          "confidence": 0.85072686051383,
+          "accuracy": 0.42857142857142855
+        }
+      ],
+      "by_window": {
+        "2020-01": {
+          "n": 34,
+          "accuracy": 0.23529411764705882,
+          "balanced_accuracy": 0.3333333333333333,
+          "coverage": 1.0,
+          "hit_rate": 0.23529411764705882,
+          "base_rate": 0.23183391003460208,
+          "brier": 1.0750113496680838,
+          "baselines": {
+            "random": 0.35643939393939394,
+            "majority": 0.21969696969696972,
+            "persistence": 0.23484848484848486,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.21969696969696972
+          },
+          "actual_sessions": 17
+        },
+        "2020-02": {
+          "n": 30,
+          "accuracy": 0.5666666666666667,
+          "balanced_accuracy": 0.4666666666666666,
+          "coverage": 0.9666666666666667,
+          "hit_rate": 0.5862068965517241,
+          "base_rate": 0.4091954022988506,
+          "brier": 0.6165140991524123,
+          "baselines": {
+            "random": 0.31518315018315013,
+            "majority": 0.09523809523809523,
+            "persistence": 0.4926739926739927,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.09523809523809523
+          },
+          "actual_sessions": 20
+        }
+      },
+      "by_year": {
+        "2020": {
+          "n": 64,
+          "accuracy": 0.390625,
+          "balanced_accuracy": 0.42857142857142855,
+          "coverage": 0.984375,
+          "hit_rate": 0.3968253968253968,
+          "base_rate": 0.3142361111111111,
+          "brier": 0.8600907634888626,
+          "baselines": {
+            "random": 0.3316776135741653,
+            "majority": 0.15818281335522713,
+            "persistence": 0.4315818281335522,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.15818281335522713
+          }
+        }
+      },
+      "by_symbol": {
+        "AAA": {
+          "n": 32,
+          "accuracy": 0.1875,
+          "balanced_accuracy": 0.4444444444444444,
+          "coverage": 0.96875,
+          "hit_rate": 0.1935483870967742,
+          "base_rate": 0.13306451612903225,
+          "brier": 1.0451372379581363,
+          "baselines": {
+            "random": 0.3333333333333333,
+            "majority": 0.3333333333333333,
+            "persistence": 0.3055555555555556,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.3333333333333333
+          },
+          "accuracy_ci": [
+            0.0625,
+            0.3125
+          ],
+          "brier_ci": [
+            0.9127124464161381,
+            1.1630625071579896
+          ]
+        },
+        "BBB": {
+          "n": 32,
+          "accuracy": 0.59375,
+          "balanced_accuracy": 0.3333333333333333,
+          "coverage": 1.0,
+          "hit_rate": 0.59375,
+          "base_rate": 0.5771484375,
+          "brier": 0.6750442890195889,
+          "baselines": {
+            "random": 0.36909888357256776,
+            "majority": 0.3333333333333333,
+            "persistence": 0.2838915470494418,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.3333333333333333
+          },
+          "accuracy_ci": [
+            0.37421875000000016,
+            0.8125
+          ],
+          "brier_ci": [
+            0.3910496003053339,
+            0.963212956358089
+          ]
+        }
+      },
+      "by_certainty": {
+        "certain": {
+          "n": 50,
+          "accuracy": 0.44,
+          "balanced_accuracy": 0.40740740740740744,
+          "coverage": 1.0,
+          "hit_rate": 0.44,
+          "base_rate": 0.3824,
+          "brier": 0.8188757954706791,
+          "baselines": {
+            "random": 0.339563492063492,
+            "majority": 0.19206349206349205,
+            "persistence": 0.36772486772486773,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.19206349206349205
+          }
+        },
+        "uncertain": {
+          "n": 14,
+          "accuracy": 0.21428571428571427,
+          "balanced_accuracy": 0.4666666666666666,
+          "coverage": 0.9285714285714286,
+          "hit_rate": 0.23076923076923078,
+          "base_rate": 0.15934065934065933,
+          "brier": 1.0072870778395175,
+          "baselines": {
+            "random": 0.3041666666666667,
+            "majority": 0.041666666666666664,
+            "persistence": 0.7000000000000001,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.041666666666666664
+          }
+        }
+      },
+      "label_distribution": {
+        "AAA": {
+          "2020": {
+            "UP": 12,
+            "SIDEWAYS": 18,
+            "DOWN": 2
+          }
+        },
+        "BBB": {
+          "2020": {
+            "UP": 2,
+            "SIDEWAYS": 11,
+            "DOWN": 19
+          }
+        }
+      }
+    },
+    "h20": {
+      "n": 34,
+      "n_effective": null,
+      "sessions": 17,
+      "coverage": 1.0,
+      "balanced_accuracy": {
+        "value": 0.2962962962962963,
+        "ci": [
+          0.2962962962962963,
+          0.2962962962962963
+        ]
+      },
+      "accuracy": {
+        "value": 0.47058823529411764,
+        "ci": [
+          0.47058823529411764,
+          0.47058823529411764
+        ]
+      },
+      "brier": {
+        "value": 0.7945358438125615,
+        "ci": [
+          0.7945358438125616,
+          0.7945358438125616
+        ]
+      },
+      "log_loss": 1.3455135155478697,
+      "ece": 0.3409028238342791,
+      "directional": {
+        "hit_rate": 0.47058823529411764,
+        "base_rate": 0.5121107266435986,
+        "diff": -0.04152249134948094,
+        "ci": [
+          -0.04152249134948094,
+          -0.04152249134948094
+        ]
+      },
+      "baselines": {
+        "random": {
+          "balanced_accuracy": 0.24976851851851853,
+          "diff": 0.04652777777777775,
+          "ci": [
+            0.04652777777777775,
+            0.04652777777777775
+          ],
+          "windows_better": 1,
+          "verdict": "not_better"
+        },
+        "majority": {
+          "balanced_accuracy": 0.018518518518518517,
+          "diff": 0.2777777777777778,
+          "ci": [
+            0.2777777777777778,
+            0.2777777777777778
+          ],
+          "windows_better": 1,
+          "verdict": "not_better"
+        },
+        "persistence": {
+          "balanced_accuracy": 0.4166666666666667,
+          "diff": -0.1203703703703704,
+          "ci": [
+            -0.1203703703703704,
+            -0.1203703703703704
+          ],
+          "windows_better": 0,
+          "verdict": "not_better"
+        },
+        "buy_hold": {
+          "balanced_accuracy": 0.3333333333333333,
+          "diff": -0.037037037037037035,
+          "ci": [
+            -0.037037037037037035,
+            -0.037037037037037035
+          ],
+          "windows_better": 0,
+          "verdict": "not_better"
+        },
+        "climatology": {
+          "balanced_accuracy": 0.018518518518518517,
+          "diff": 0.2777777777777778,
+          "ci": [
+            0.2777777777777778,
+            0.2777777777777778
+          ],
+          "windows_better": 1,
+          "verdict": "not_better",
+          "brier": 0.8185513023844374
+        }
+      },
+      "verdict": "not_better",
+      "per_class": {
+        "UP": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 8.0
+        },
+        "SIDEWAYS": {
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 8.0
+        },
+        "DOWN": {
+          "precision": 0.5,
+          "recall": 0.8888888888888888,
+          "f1": 0.64,
+          "support": 18.0
+        }
+      },
+      "confusion": [
+        [
+          0.0,
+          0.0,
+          8.0
+        ],
+        [
+          0.0,
+          0.0,
+          8.0
+        ],
+        [
+          2.0,
+          0.0,
+          16.0
+        ]
+      ],
+      "calibration": [
+        {
+          "low": 0.4,
+          "high": 0.5,
+          "n": 1,
+          "confidence": 0.47518768339917483,
+          "accuracy": 0.0
+        },
+        {
+          "low": 0.5,
+          "high": 0.6,
+          "n": 3,
+          "confidence": 0.5217544017199475,
+          "accuracy": 0.6666666666666666
+        },
+        {
+          "low": 0.6,
+          "high": 0.7,
+          "n": 4,
+          "confidence": 0.6814433882660069,
+          "accuracy": 0.75
+        },
+        {
+          "low": 0.7,
+          "high": 0.8,
+          "n": 10,
+          "confidence": 0.7583790363698399,
+          "accuracy": 0.4
+        },
+        {
+          "low": 0.8,
+          "high": 0.9,
+          "n": 12,
+          "confidence": 0.8503089252036805,
+          "accuracy": 0.5833333333333334
+        },
+        {
+          "low": 0.9,
+          "high": 1.0,
+          "n": 4,
+          "confidence": 0.904761904761905,
+          "accuracy": 0.0
+        }
+      ],
+      "by_window": {
+        "2020-01": {
+          "n": 34,
+          "accuracy": 0.47058823529411764,
+          "balanced_accuracy": 0.2962962962962963,
+          "coverage": 1.0,
+          "hit_rate": 0.47058823529411764,
+          "base_rate": 0.5121107266435986,
+          "brier": 0.7945358438125615,
+          "baselines": {
+            "random": 0.24976851851851853,
+            "majority": 0.018518518518518517,
+            "persistence": 0.4166666666666667,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.018518518518518517
+          },
+          "actual_sessions": 17
+        }
+      },
+      "by_year": {
+        "2020": {
+          "n": 34,
+          "accuracy": 0.47058823529411764,
+          "balanced_accuracy": 0.2962962962962963,
+          "coverage": 1.0,
+          "hit_rate": 0.47058823529411764,
+          "base_rate": 0.5121107266435986,
+          "brier": 0.7945358438125615,
+          "baselines": {
+            "random": 0.24976851851851853,
+            "majority": 0.018518518518518517,
+            "persistence": 0.4166666666666667,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.018518518518518517
+          }
+        }
+      },
+      "by_symbol": {
+        "AAA": {
+          "n": 17,
+          "accuracy": 0.058823529411764705,
+          "balanced_accuracy": 0.3333333333333333,
+          "coverage": 1.0,
+          "hit_rate": 0.058823529411764705,
+          "base_rate": 0.058823529411764705,
+          "brier": 1.4151520822104795,
+          "baselines": {
+            "random": 0.4479166666666667,
+            "majority": 0.3333333333333333,
+            "persistence": 0.4166666666666667,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.3333333333333333
+          },
+          "accuracy_ci": [
+            0.058823529411764705,
+            0.058823529411764705
+          ],
+          "brier_ci": [
+            1.4151520822104795,
+            1.4151520822104795
+          ]
+        },
+        "BBB": {
+          "n": 17,
+          "accuracy": 0.8823529411764706,
+          "balanced_accuracy": 0.8823529411764706,
+          "coverage": 1.0,
+          "hit_rate": 0.8823529411764706,
+          "base_rate": 0.8823529411764706,
+          "brier": 0.17391960541464332,
+          "baselines": {
+            "random": 0.27058823529411763,
+            "majority": 0.0,
+            "persistence": 1.0,
+            "buy_hold": 0.0,
+            "climatology": 0.0
+          },
+          "accuracy_ci": [
+            0.8823529411764706,
+            0.8823529411764706
+          ],
+          "brier_ci": [
+            0.17391960541464335,
+            0.17391960541464335
+          ]
+        }
+      },
+      "by_certainty": {
+        "certain": {
+          "n": 24,
+          "accuracy": 0.5833333333333334,
+          "balanced_accuracy": 0.3333333333333333,
+          "coverage": 1.0,
+          "hit_rate": 0.5833333333333334,
+          "base_rate": 0.5833333333333334,
+          "brier": 0.6426859453796053,
+          "baselines": {
+            "random": 0.3050595238095238,
+            "majority": 0.023809523809523808,
+            "persistence": 0.4166666666666667,
+            "buy_hold": 0.3333333333333333,
+            "climatology": 0.023809523809523808
+          }
+        },
+        "uncertain": {
+          "n": 10,
+          "accuracy": 0.2,
+          "balanced_accuracy": 0.25,
+          "coverage": 1.0,
+          "hit_rate": 0.2,
+          "base_rate": 0.44,
+          "brier": 1.1589756000516565,
+          "baselines": {
+            "random": 0.22499999999999998,
+            "majority": 0.0,
+            "persistence": 0.5,
+            "buy_hold": 0.5,
+            "climatology": 0.0
+          }
+        }
+      },
+      "label_distribution": {
+        "AAA": {
+          "2020": {
+            "UP": 8,
+            "SIDEWAYS": 8,
+            "DOWN": 1
+          }
+        },
+        "BBB": {
+          "2020": {
+            "UP": 0,
+            "SIDEWAYS": 0,
+            "DOWN": 17
+          }
+        }
+      }
+    }
+  },
+  "next_step": "collect_live_forecasts",
+  "next_step_reason": null,
+  "warnings": [
+    "2 mã được chọn từ VN30 hiện tại, nên quá khứ có thể trông đẹp hơn thực tế.",
+    "1 trong 2 mã là ngân hàng, 2 trong 2 mã thuộc ngành tài chính; không suy rộng cho toàn VN30.",
+    "Dữ liệu chỉ từ CafeF, chưa đối chiếu với nguồn độc lập.",
+    "Số sự kiện doanh nghiệp chưa xác minh: 0 sự kiện. Giá dùng hệ số của CafeF, khối lượng không được điều chỉnh ở các ngày đó.",
+    "Số cửa sổ khóa: đã mở 0, còn lại 2.",
+    "Số biến thể đã thử trên các cửa sổ dùng lại — của thí nghiệm này: 1; của toàn dự án: 1.",
+    "Ngưỡng và `seed` so với bản đã đăng ký: Không có khóa nào khác.",
+    "Đủ mọi mã trong cấu hình, không mã nào bị bỏ qua hoặc lỗi.",
+    "Điểm tin cậy chưa được hiệu chỉnh, chưa phải xác suất; Brier chỉ để tham khảo."
+  ],
+  "disclaimer": {
+    "vi": "Kết quả của hệ thống là thông tin tham khảo dựa trên thống kê quá khứ, không phải khuyến nghị đầu tư và không đảm bảo lợi nhuận.",
+    "en": "The results of this system are reference information based on past statistics. This is not investment advice and it does not guarantee any profit."
+  }
+}

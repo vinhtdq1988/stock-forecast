@@ -294,7 +294,10 @@ def test_the_real_monitor_runs_as_a_post_step_and_writes_its_row(
     result = daily(created, post_steps=app_context(created).post_steps())
 
     assert result.status == "ok"
-    assert [(step.name, step.status) for step in result.post_steps] == [("monitor", "ok")]
+    assert [(step.name, step.status) for step in result.post_steps] == [
+        ("monitor", "ok"),
+        ("report", "ok"),
+    ]
     [row] = created.repository.list_runs(run_id=result.run_id, step="monitor")
     assert (row.status, row.symbol, row.target_session) == ("ok", "*", SESSION)
     # Dòng của `run_daily` và của `run_monitor` chung một khóa nên chỉ có một dòng.

@@ -24,6 +24,7 @@ from stock_analysis.pipeline.auto_decision import (
     session_deadline,
     target_session,
 )
+from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from tests.helpers.analysis_world import app_context, check_and_adjust
 from tests.helpers.clock import VIETNAM
 from tests.helpers.pipeline_world import ROOT, SYMBOLS, create_world
@@ -392,6 +393,50 @@ def test_the_status_of_auto_follows_the_forecasts_only(auto: Setup) -> None:
 
     assert result.daily is not None
     assert result.status == result.daily.status == "ok"
+
+
+def test_the_post_steps_reach_run_daily_so_monitor_and_report_run_on_the_server(
+    auto: Setup,
+) -> None:
+    auto.source.publish(FRIDAY)
+    calls: list[StepContext] = []
+
+    def step(name: str) -> PostStep:
+        def run(context: StepContext) -> StepOutcome:
+            calls.append(context)
+            return StepOutcome(f"{name} xong")
+
+        return PostStep(name, run)
+
+    result = auto.run(at(FRIDAY, 22), post_steps=[step("report"), step("monitor")])
+
+    assert result.daily is not None
+    # Thứ tự chuẩn: monitor rồi report, bất kể thứ tự truyền vào.
+    assert [(s.name, s.status) for s in result.daily.post_steps] == [
+        ("monitor", "ok"),
+        ("report", "ok"),
+    ]
+    assert [context.session for context in calls] == [FRIDAY, FRIDAY]
+    assert {context.trigger for context in calls} == {"auto"}
+    rows = {
+        row.step: row
+        for step_name in ("monitor", "report")
+        for row in auto.world.repository.list_runs(step=step_name)
+    }
+    assert {name: (row.status, row.trigger) for name, row in rows.items()} == {
+        "monitor": ("ok", "auto"),
+        "report": ("ok", "auto"),
+    }
+
+
+def test_without_post_steps_nothing_extra_runs(auto: Setup) -> None:
+    auto.source.publish(FRIDAY)
+
+    result = auto.run(at(FRIDAY, 22))
+
+    assert result.daily is not None
+    assert result.daily.post_steps == []
+    assert list(auto.world.repository.list_runs(step="report")) == []
 
 
 def test_a_second_run_at_the_same_time_is_refused(auto: Setup) -> None:

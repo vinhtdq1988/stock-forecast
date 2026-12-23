@@ -1,0 +1,17 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('approvals.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('approvals.title') }}</h1>
+<p class="muted">{{ t('approvals.read_only') }}</p>
+{% if view.items %}
+<ul>
+{% for item in view.items %}
+<li>{{ item.get('id', '—') }}{% if item.get('summary') %}: {{ item['summary'] }}{% endif %}</li>
+{% endfor %}
+</ul>
+<p>{{ t('approvals.how_to') }}</p>
+{% else %}
+<p>{{ t('approvals.empty') }}</p>
+<p>{{ t('approvals.how_to') }}</p>
+{% endif %}
+{% endblock %}

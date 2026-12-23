@@ -363,7 +363,8 @@ def test_health_is_clean_after_a_complete_session(
     assert summary["kind"] == "summary"
     assert summary["latest_data"] == "2024-06-28"
     assert summary["raw_bytes"] > 0
-    assert summary["last_run"]["step"] in {"daily", "analyze"}
+    # `run auto` chạy cả bước phụ `monitor` và `report` sau khi lưu dự báo.
+    assert summary["last_run"]["step"] in {"daily", "analyze", "monitor", "report"}
     assert [(i["session"], i["status"]) for i in payload["items"][1:]] == [
         ("2024-06-28", "complete")
     ]

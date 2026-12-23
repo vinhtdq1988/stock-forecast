@@ -6,6 +6,7 @@ import typer
 
 from stock_analysis.cli.commands.ingest import fill_result
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -19,7 +20,14 @@ from stock_analysis.pipeline.reprocess import reprocess as run_reprocess
 
 def reprocess(
     source: Annotated[
-        str | None, typer.Option("--source", help="Nguồn cần dựng lại; mặc định nguồn chính.")
+        str | None,
+        typer.Option(
+            "--source",
+            help=bilingual(
+                "Nguồn cần dựng lại; mặc định nguồn chính.",
+                "Data source to rebuild; defaults to the primary source.",
+            ),
+        ),
     ] = None,
     symbols: SymbolsOption = "all",
     config: ConfigOption = None,
@@ -44,4 +52,9 @@ def reprocess(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(reprocess)
+    app.command(
+        help=bilingual(
+            "Đọc lại mọi file trong kho thô và nạp lại, không gọi mạng.",
+            "Re-read every file in the raw store and load it again; makes no network calls.",
+        )
+    )(reprocess)

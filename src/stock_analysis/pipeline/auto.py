@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -20,6 +21,7 @@ from stock_analysis.pipeline.session_state import (
     daily_message,
     is_missed_record,
 )
+from stock_analysis.pipeline.steps import PostStep
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +78,12 @@ def run_auto(
     clock: Clock,
     lock: RunLock,
     reports_dir: Path,
+    post_steps: Sequence[PostStep] = (),
 ) -> AutoResult:
-    """Giữ khóa, quyết định theo lịch và dữ liệu đã lưu, rồi chạy các bước khi cần."""
+    """Giữ khóa, quyết định theo lịch và dữ liệu đã lưu, rồi chạy các bước khi cần.
+
+    `post_steps` (`monitor`, `report`) được truyền xuống `run_daily`: thiếu chúng thì trên máy
+    chủ, nơi chỉ có `run_auto`, các bước phụ không bao giờ chạy."""
     config = setup.config
     version = setup.version.model_spec_version
     with lock.hold():
@@ -109,6 +115,7 @@ def run_auto(
             session=decision.session,
             symbols=list(decision.symbols),
             trigger="auto",
+            post_steps=post_steps,
         )
         result.daily = daily
         result.status = "ok" if daily.status == "waiting" else daily.status

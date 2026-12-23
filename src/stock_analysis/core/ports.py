@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import pandas as pd
 from pydantic import BaseModel
@@ -28,9 +28,11 @@ from stock_analysis.core.models import (
     Experiment,
     FetchResult,
     Forecast,
+    ForecastExplanation,
     ForecastOutcome,
     HoldoutUsage,
     Instrument,
+    Language,
     Origin,
     OutcomeBatch,
     QualityIssue,
@@ -38,6 +40,8 @@ from stock_analysis.core.models import (
     RawFileSet,
     RunRecord,
     RunStatus,
+    ScorecardSnapshot,
+    ScoredForecast,
     Signal,
     SignalOutcome,
 )
@@ -265,13 +269,29 @@ class ForecastRepository(Protocol):
     """Tín hiệu và dự báo. Chỉ thêm: không có hàm sửa hoặc xóa."""
 
     def save_forecasts(
-        self, run_id: str, signals: Sequence[Signal], forecasts: Sequence[Forecast]
+        self,
+        run_id: str,
+        signals: Sequence[Signal],
+        forecasts: Sequence[Forecast],
+        explanations: Sequence[ForecastExplanation] = (),
     ) -> None:
         """Lưu một lần chạy trong một transaction; lỗi thì không lưu gì.
 
         Mọi tín hiệu và dự báo phải có `signal_id`, `forecast_id` và đủ nguồn gốc.
-        `Forecast.signals_ref` nối dự báo với các tín hiệu đã dùng.
+        `Forecast.signals_ref` nối dự báo với các tín hiệu đã dùng. `explanations` được ghi cùng
+        transaction: giải thích lỗi thì dự báo cũng không được lưu.
         """
+        ...
+
+    def save_explanations(self, explanations: Sequence[ForecastExplanation]) -> None:
+        """Bù giải thích cho dự báo đã có, trong một transaction.
+
+        Chỉ thêm: `(forecast_id, lang)` đã có thì cơ sở dữ liệu từ chối, bản cũ giữ nguyên.
+        """
+        ...
+
+    def load_explanations(self, forecast_ids: Sequence[str]) -> list[ForecastExplanation]:
+        """Giải thích của các dự báo được hỏi (cả hai ngôn ngữ), theo thứ tự đã lưu."""
         ...
 
     def load_signals(
@@ -344,6 +364,34 @@ class OutcomeRepository(Protocol):
 
     def forecasts_without_outcome(self, *, symbol: str | None = None) -> list[Forecast]:
         """Dự báo chưa có dòng kết quả nào (kể cả `unevaluable`), tạo sớm nhất trước."""
+        ...
+
+    def scoring_rows(self, *, model_spec_version: str | None = None) -> list[ScoredForecast]:
+        """Các dòng thống kê chính cho scorecard, trong một truy vấn nối (không N+1).
+
+        Chỉ kết quả `ok` hiện hành của dự báo thật đầu tiên mỗi khóa; loại `suspect`,
+        `unevaluable` và bản đã bị chấm lại. `model_spec_version` lọc theo mô hình.
+        """
+        ...
+
+
+SnapshotWrite = Literal["inserted", "unchanged", "replaced"]
+
+
+class ScorecardRepository(Protocol):
+    """Bảng điểm chụp mỗi ngày. Duy nhất theo `(data_day, model_spec_version)`."""
+
+    def save_snapshot(self, snapshot: ScorecardSnapshot) -> SnapshotWrite:
+        """Ghi. Cùng `outcomes_digest` với dòng đã có thì không ghi (`unchanged`); khác thì thay
+        dòng của ngày đó (`replaced`)."""
+        ...
+
+    def latest_snapshot(self, model_spec_version: str | None = None) -> ScorecardSnapshot | None:
+        """Snapshot của ngày dữ liệu mới nhất (của `model_spec_version` nếu có)."""
+        ...
+
+    def list_snapshots(self, *, model_spec_version: str | None = None) -> list[ScorecardSnapshot]:
+        """Theo ngày dữ liệu tăng dần."""
         ...
 
 
@@ -518,6 +566,31 @@ class ArtifactStore(Protocol):
 
 class BacktestRepository(AnalysisRepository, ExperimentRepository, Protocol):
     """Những gì một lần backtest cần."""
+
+
+class Exporter(Protocol):
+    """Kênh xuất báo cáo hằng ngày (FR-014): Markdown, HTML, hoặc kênh thêm sau như thư, tin nhắn.
+
+    Đăng ký bằng `register_exporter`; bước `report` gọi mọi exporter đang có, nên thêm kênh mới
+    không phải sửa lõi. `id` và `version` do lớp khai báo. `report` là `DailyReportData` đã dựng
+    sẵn (không đọc cơ sở dữ liệu), `figures` là biểu đồ đã vẽ theo mã.
+    """
+
+    def export(
+        self, report: Any, *, lang: Language, directory: Path, figures: Mapping[str, Any]
+    ) -> Sequence[Path]:
+        """Ghi hoặc gửi báo cáo ngôn ngữ `lang`. Trả về các file đã ghi trong `directory`."""
+        ...
+
+
+class ReportRepository(DailyRepository, ScorecardRepository, Protocol):
+    """Những gì báo cáo hằng ngày cần: dự báo, giải thích, giá, nhật ký, cảnh báo và scorecard."""
+
+
+class ScorecardRunRepository(
+    OutcomeRepository, ScorecardRepository, ExperimentRepository, Protocol
+):
+    """Những gì `run_scorecard` cần: dòng thống kê chính, snapshot và các lần backtest."""
 
 
 class RunLock(Protocol):

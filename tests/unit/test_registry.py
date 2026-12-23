@@ -13,6 +13,7 @@ from stock_analysis.registry import (
     register_aggregator,
     register_analyzer,
     register_datasource,
+    register_exporter,
     register_indicator,
 )
 
@@ -77,6 +78,23 @@ def test_same_id_in_another_kind_is_allowed(registry: Registry) -> None:
     register_aggregator("demo", registry=registry)(Plain)
 
     assert registry.ids("aggregator") == ["demo"]
+
+
+def test_an_exporter_is_registered_and_created_like_any_other_plugin(registry: Registry) -> None:
+    register_exporter("demo", registry=registry)(Plain)
+
+    assert registry.ids("exporter") == ["demo"]
+    assert [(e.kind, e.id) for e in registry.entries("exporter")] == [("exporter", "demo")]
+    assert registry.create("exporter", "demo", {"size": 4}).size == 4
+    # Cùng `id` ở loại khác vẫn là hai plugin khác nhau.
+    assert registry.ids("analyzer") == ["demo"]
+
+
+def test_an_exporter_id_can_only_be_registered_once(registry: Registry) -> None:
+    register_exporter("demo", registry=registry)(Plain)
+
+    with pytest.raises(ConfigError, match="exporter"):
+        register_exporter("demo", registry=registry)(Plain)
 
 
 def test_unknown_id_lists_the_valid_ones(registry: Registry) -> None:

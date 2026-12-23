@@ -1,0 +1,38 @@
+aggregator:
+  p_min: 0.45
+analysis:
+  history_start: 2019-01-01
+backtest:
+  bootstrap:
+    block_multiple: 4
+    confidence: 0.95
+    samples: 200
+  min_train_sessions: 100
+  random_baseline_draws: 20
+  refit_every: 10
+  test_windows:
+    first: 2020-01-01
+    last: 2020-04-30
+    length_months: 1
+    locked_from: 2020-03-01
+  workers: 1
+corporate_actions:
+  file: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/corporate_actions.yaml
+logging:
+  dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/logs
+quality:
+  min_history_sessions: 100
+storage:
+  artifacts_dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/artifacts
+  db_path: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/db.sqlite
+  raw_dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/raw
+universe:
+  symbols:
+  - exchange: HOSE
+    is_vn30: true
+    sector: bank
+    symbol: AAA
+  - exchange: HOSE
+    is_vn30: true
+    sector: securities
+    symbol: BBB

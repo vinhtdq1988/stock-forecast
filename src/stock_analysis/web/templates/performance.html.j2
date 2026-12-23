@@ -1,0 +1,28 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ view.title }}{% endblock %}
+{% block content %}
+<h1>{{ view.title }}</h1>
+{% if view.empty %}
+<p>{{ view.empty }}</p>
+{% endif %}
+{% for spec in view.specs %}
+<h2>{{ t('performance.model_spec') }} <code>{{ spec.model_spec_version }}</code> <span class="muted">({{ t('performance.data_day') }} {{ spec.data_day|day }})</span></h2>
+{% if spec.band_note %}
+<p class="muted">{{ spec.band_note }}</p>
+{% endif %}
+{% if spec.rows %}
+<p class="muted">{{ t('performance.interval_note') }}</p>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('performance.horizon') }}</th><th>{{ t('performance.window') }}</th><th>n</th><th>{{ t('performance.status') }}</th>{% for metric in spec.rows[-1].metrics %}<th>{{ metric.label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in spec.rows %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.window_label }}</td><td>{{ row.n }}</td><td>{{ row.status_text }}</td>{% for metric in row.metrics %}<td>{{ metric.value }}{% if metric.interval %} <span class="muted">({{ metric.interval }})</span>{% endif %}{% if metric.note %} <span class="{{ 'quality-' ~ metric.quality if metric.quality in ('good', 'bad') else 'muted' }}">{{ metric.note }}</span>{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% for found in spec.baselines %}
+<p class="muted">{{ found.horizon }} · {{ found.metric }}: {% for name, diff in found.items %}{{ name }} {{ diff }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+{% endfor %}
+{% endfor %}
+{% endblock %}

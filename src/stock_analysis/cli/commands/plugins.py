@@ -5,12 +5,16 @@ from typing import Annotated, get_args
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.registry import Kind, PluginEntry, default_registry
 
-commands = typer.Typer(help="Xem các plugin đã đăng ký.", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual("Xem các plugin đã đăng ký.", "View the registered plugins."),
+    no_args_is_help=True,
+)
 
 
 def _enabled(entry: PluginEntry, config: AppConfig) -> bool:
@@ -24,11 +28,23 @@ def _enabled(entry: PluginEntry, config: AppConfig) -> bool:
     return True
 
 
-@commands.command("list")
+@commands.command(
+    "list",
+    help=bilingual(
+        "Liệt kê plugin có sẵn, plugin trong `plugins/` và plugin cài qua entry point.",
+        "List built-in plugins, plugins in `plugins/` and plugins installed via entry points.",
+    ),
+)
 def list_plugins(
     kind: Annotated[
         str | None,
-        typer.Option("--kind", help="Chỉ một loại: datasource, indicator, analyzer, aggregator."),
+        typer.Option(
+            "--kind",
+            help=bilingual(
+                "Chỉ một loại: datasource, indicator, analyzer, aggregator, exporter.",
+                "Only one kind: datasource, indicator, analyzer, aggregator, exporter.",
+            ),
+        ),
     ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,

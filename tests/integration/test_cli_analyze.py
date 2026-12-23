@@ -79,6 +79,38 @@ def test_the_screen_says_confidence_points_and_carries_the_disclaimer(ingested: 
     assert "run_id:" in result.stdout
 
 
+def test_json_has_the_explanation_in_both_languages(ingested: Path) -> None:
+    check(ingested)
+
+    _, payload = sa_json(ingested, "analyze", *DATE)
+
+    for item in payload["items"]:
+        assert set(item["explanation"]) == {"vi", "en"}
+        assert item["symbol"] in item["explanation"]["vi"]
+        assert "điểm tin cậy" in item["explanation"]["vi"]
+        assert "confidence score" in item["explanation"]["en"]
+        assert "xác suất" not in item["explanation"]["vi"]
+
+
+def test_the_screen_prints_the_explanation_in_the_delivery_language(
+    ingested: Path, tmp_path: Path
+) -> None:
+    check(ingested)
+
+    vietnamese = sa(ingested, "analyze", *DATE).stdout
+    english_config = tmp_path / "english.yaml"
+    english_config.write_text(
+        f"{ingested.read_text(encoding='utf-8')}\ndelivery: {{language: en}}\n", encoding="utf-8"
+    )
+    english = sa(english_config, "analyze", *DATE).stdout
+
+    assert "giải thích:" in vietnamese
+    assert "điểm tin cậy" in vietnamese
+    assert "explanation:" in english
+    assert "confidence score" in english
+    assert "xác suất" not in english.split("explanation:")[1].split("\n")[0]
+
+
 def test_a_skipped_symbol_makes_the_result_partial(ingested: Path) -> None:
     check(ingested, "MBB", "SSI", "STB", "VCB")
 

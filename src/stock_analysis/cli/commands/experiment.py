@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from stock_analysis.cli.composition import AppContext, open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.core.models import Experiment
 from stock_analysis.pipeline.experiments import (
@@ -15,18 +16,34 @@ from stock_analysis.pipeline.experiments import (
     require_experiment,
 )
 
-experiment_app = typer.Typer(help="Sổ thí nghiệm của backtest.", no_args_is_help=True)
+experiment_app = typer.Typer(
+    help=bilingual("Sổ thí nghiệm của backtest.", "Experiment log of the backtest."),
+    no_args_is_help=True,
+)
 
-IdArgument = Annotated[str, typer.Argument(help="Mã thí nghiệm.")]
-HypothesisOption = Annotated[str | None, typer.Option("--hypothesis", help="Giả thuyết.")]
-CriteriaOption = Annotated[str | None, typer.Option("--criteria", help="Tiêu chí thành công.")]
+IdArgument = Annotated[str, typer.Argument(help=bilingual("Mã thí nghiệm.", "Experiment id."))]
+HypothesisOption = Annotated[
+    str | None, typer.Option("--hypothesis", help=bilingual("Giả thuyết.", "Hypothesis."))
+]
+CriteriaOption = Annotated[
+    str | None,
+    typer.Option("--criteria", help=bilingual("Tiêu chí thành công.", "Success criteria.")),
+]
 SpecDiffOption = Annotated[
-    str | None, typer.Option("--spec-diff", help="Khác gì so với mô hình trước.")
+    str | None,
+    typer.Option(
+        "--spec-diff",
+        help=bilingual("Khác gì so với mô hình trước.", "How it differs from the previous model."),
+    ),
 ]
 RegionOption = Annotated[
     str | None,
     typer.Option(
-        "--data-region", help="Các window_id cách nhau bằng dấu phẩy, ví dụ 2017H1,2017H2."
+        "--data-region",
+        help=bilingual(
+            "Các window_id cách nhau bằng dấu phẩy, ví dụ 2017H1,2017H2.",
+            "Comma-separated window_id values, for example 2017H1,2017H2.",
+        ),
     ),
 ]
 
@@ -78,11 +95,24 @@ def _detail(experiment: Experiment) -> list[str]:
     return lines
 
 
-@experiment_app.command("new")
+@experiment_app.command(
+    "new",
+    help=bilingual(
+        "Đăng ký thí nghiệm và chụp lại các ngưỡng đang dùng.",
+        "Register an experiment and snapshot the thresholds in use.",
+    ),
+)
 def new(
-    experiment_id: Annotated[str, typer.Option("--id", help="Mã thí nghiệm mới.")],
-    hypothesis: Annotated[str, typer.Option("--hypothesis", help="Giả thuyết.")],
-    criteria: Annotated[str, typer.Option("--criteria", help="Tiêu chí thành công.")],
+    experiment_id: Annotated[
+        str, typer.Option("--id", help=bilingual("Mã thí nghiệm mới.", "New experiment id."))
+    ],
+    hypothesis: Annotated[
+        str, typer.Option("--hypothesis", help=bilingual("Giả thuyết.", "Hypothesis."))
+    ],
+    criteria: Annotated[
+        str,
+        typer.Option("--criteria", help=bilingual("Tiêu chí thành công.", "Success criteria.")),
+    ],
     spec_diff: SpecDiffOption = None,
     data_region: RegionOption = None,
     config: ConfigOption = None,
@@ -109,7 +139,7 @@ def new(
     _run(config, as_json, action)
 
 
-@experiment_app.command("list")
+@experiment_app.command("list", help=bilingual("Liệt kê thí nghiệm.", "List experiments."))
 def list_(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Liệt kê thí nghiệm."""
 
@@ -121,7 +151,13 @@ def list_(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     _run(config, as_json, action)
 
 
-@experiment_app.command("show")
+@experiment_app.command(
+    "show",
+    help=bilingual(
+        "Xem một thí nghiệm, gồm ngưỡng đã đăng ký.",
+        "Show one experiment, including its registered thresholds.",
+    ),
+)
 def show(
     experiment_id: IdArgument, config: ConfigOption = None, as_json: JsonOption = False
 ) -> None:
@@ -135,7 +171,13 @@ def show(
     _run(config, as_json, action)
 
 
-@experiment_app.command("edit")
+@experiment_app.command(
+    "edit",
+    help=bilingual(
+        "Sửa một thí nghiệm chưa có kết quả.",
+        "Edit an experiment that has no results yet.",
+    ),
+)
 def edit(
     experiment_id: IdArgument,
     hypothesis: HypothesisOption = None,
@@ -164,11 +206,20 @@ def edit(
     _run(config, as_json, action)
 
 
-@experiment_app.command("close")
+@experiment_app.command(
+    "close",
+    help=bilingual("Đóng thí nghiệm kèm quyết định.", "Close an experiment with a decision."),
+)
 def close(
     experiment_id: IdArgument,
     decision: Annotated[
-        str | None, typer.Option("--decision", help="accepted, rejected hoặc inconclusive.")
+        str | None,
+        typer.Option(
+            "--decision",
+            help=bilingual(
+                "accepted, rejected hoặc inconclusive.", "accepted, rejected or inconclusive."
+            ),
+        ),
     ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,

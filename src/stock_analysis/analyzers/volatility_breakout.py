@@ -6,8 +6,8 @@ một tín hiệu.
 """
 
 import math
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
 
 import numpy as np
 
@@ -63,6 +63,8 @@ class VolatilityBreakoutAnalyzer:
     id = "volatility_breakout"
     version = "1"
     Params = VolatilityBreakoutParams
+    # Mã lý do và hướng nó nghiêng về; mỗi mã có mẫu câu ở cả hai file `locales/*.yaml` (FR-012).
+    REASON_CODES: ClassVar[Mapping[str, Direction]] = {"BREAKOUT_UP": 1, "BREAKOUT_DOWN": -1}
 
     def __init__(self, params: VolatilityBreakoutParams) -> None:
         self.params = params

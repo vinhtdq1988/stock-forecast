@@ -7,12 +7,19 @@ from pathlib import Path
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.ports import JobSpec
 from stock_analysis.pipeline.install_marker import record_first_install
 
-commands = typer.Typer(help="Lịch chạy tự động (Windows Task Scheduler).", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual(
+        "Lịch chạy tự động (Windows Task Scheduler).",
+        "Automatic run schedule (Windows Task Scheduler).",
+    ),
+    no_args_is_help=True,
+)
 
 
 def _sa_program() -> Path:
@@ -25,7 +32,12 @@ def _sa_program() -> Path:
     raise ConfigError("Không tìm thấy chương trình `sa`; hãy chạy lệnh này bằng `uv run sa`")
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Tạo hoặc thay tác vụ. Chạy từ thư mục gốc của dự án.",
+        "Create or replace the task. Run from the project root.",
+    )
+)
 def install(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Tạo hoặc thay tác vụ. Chạy từ thư mục gốc của dự án."""
 
@@ -59,7 +71,7 @@ def install(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_command("schedule_install", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(help=bilingual("Gỡ tác vụ.", "Remove the task."))
 def remove(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Gỡ tác vụ."""
 
@@ -72,7 +84,7 @@ def remove(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_command("schedule_remove", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(help=bilingual("Xem tác vụ đã cài.", "Show the installed task."))
 def status(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Xem tác vụ đã cài."""
 

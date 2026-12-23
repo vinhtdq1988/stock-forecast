@@ -5,13 +5,17 @@ import logging
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 
-commands = typer.Typer(help="Cấu trúc bảng của cơ sở dữ liệu.", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual("Cấu trúc bảng của cơ sở dữ liệu.", "Database table structure."),
+    no_args_is_help=True,
+)
 logger = logging.getLogger(__name__)
 
 
-@commands.command()
+@commands.command(help=bilingual("Tạo hoặc nâng cấp các bảng.", "Create or upgrade the tables."))
 def migrate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Tạo hoặc nâng cấp các bảng."""
 
@@ -33,7 +37,12 @@ def migrate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_command("db_migrate", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Xem phiên bản cấu trúc bảng; không tạo cơ sở dữ liệu.",
+        "Show the table structure version; does not create the database.",
+    )
+)
 def status(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Xem phiên bản cấu trúc bảng; không tạo cơ sở dữ liệu."""
 

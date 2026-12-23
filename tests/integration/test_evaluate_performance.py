@@ -10,12 +10,17 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
+from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.core import run_context
 from stock_analysis.core.models import ForecastOutcome
 from stock_analysis.pipeline.monitor import run_monitor
+from stock_analysis.pipeline.scorecard import run_scorecard
+from tests.helpers.analysis_world import app_context
 from tests.helpers.backtest_world import BacktestWorld, calendar
+from tests.helpers.bars import rising
 from tests.helpers.evaluation_world import (
     HORIZONS,
     LAST_DATA_DAY,
@@ -25,11 +30,18 @@ from tests.helpers.evaluation_world import (
     copy_world,
     evaluate,
 )
+from tests.helpers.pipeline_world import SYMBOLS as SCORED_SYMBOLS
+from tests.helpers.pipeline_world import create_world
+from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
+from tests.integration.test_scorecard_usecase import add_backtest, add_experiment
 
 LIMIT_SECONDS = 300.0  # SC-008
 # Bước `monitor` chỉ đọc tình trạng và ghi vài dòng cảnh báo, nên phải rất nhẹ so với giới hạn.
 MONITOR_LIMIT_SECONDS = 30.0
 REAL_SYMBOLS, ACCUMULATED_SESSIONS = 5, 250
+# Bước `report` cộng scorecard cho 5 mã nhiều năm phải dưới 1 phút (SC-008, F8.02).
+REPORT_LIMIT_SECONDS = 60.0
+SCORED_SESSIONS, SPEC = 500, "specPERF0001"
 # Các phiên thêm vào để có nhiều dự báo đáo hạn cùng lúc; cả h5 và h20 đều đã đáo hạn.
 EXTRA_FIRST, EXTRA_LAST = date(2020, 3, 2), date(2020, 3, 27)
 
@@ -119,6 +131,63 @@ def test_the_monitor_step_added_after_scoring_keeps_the_daily_run_within_the_lim
     )
     assert monitor_seconds < MONITOR_LIMIT_SECONDS, detail
     assert scored_in + monitor_seconds < LIMIT_SECONDS, detail
+
+
+class RealisticWorld:
+    """Năm mã × hai khung × 500 phiên đã chấm điểm, kèm một lần backtest để có dải kỳ vọng."""
+
+    def __init__(self, directory: Path) -> None:
+        self.world = create_world(directory)
+        frames = [
+            stable_forecasts(SCORED_SESSIONS, seed=position, symbol=symbol).assign(horizon=horizon)
+            for position, symbol in enumerate(SCORED_SYMBOLS)
+            for horizon in HORIZONS
+        ]
+        self.session = frames[0]["as_of_date"].iloc[-1]
+        store_scored(self.world.repository, {SPEC: scored_rows(pd.concat(frames), spec=SPEC)})
+        add_experiment(self.world)
+        add_backtest(self.world, SPEC)
+
+
+@pytest.fixture
+def realistic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RealisticWorld]:
+    found = RealisticWorld(tmp_path / "realistic")
+    bars = rising(1500).reset_index()
+    monkeypatch.setattr(found.world.repository, "load_bars", lambda symbol: bars)
+    yield found
+    found.world.repository.close()
+
+
+def test_scorecard_and_report_added_to_the_daily_run_stay_within_their_limits(
+    realistic: RealisticWorld, tmp_path: Path
+) -> None:
+    world = realistic.world
+    context = app_context(world)
+    run_context.start_run()
+
+    started = time.perf_counter()
+    scorecard = run_scorecard(
+        repository=world.repository,
+        artifacts=FileArtifactStore(world.directory / "artifacts"),
+        config=world.config,
+        clock=world.clock,
+        code_version="perf",
+    )
+    scorecard_seconds = time.perf_counter() - started
+    started = time.perf_counter()
+    report = context.report(session=realistic.session, reports_dir=tmp_path / "reports")
+    report_seconds = time.perf_counter() - started
+
+    detail = (
+        f"scorecard {scorecard_seconds:.1f}s, báo cáo {report_seconds:.1f}s "
+        f"({len(report.files)} file)"
+    )
+    assert scorecard.written == {SPEC: "inserted"}, detail
+    assert report.errors == {}, detail
+    assert len(report.files) >= 2 * (2 + 2 * REAL_SYMBOLS), detail
+    assert scorecard_seconds + report_seconds < REPORT_LIMIT_SECONDS, detail
+    # Cả pipeline: chấm điểm và monitor đo ở hai test trên đều rất xa giới hạn này.
+    assert scorecard_seconds + report_seconds < LIMIT_SECONDS, detail
 
 
 def test_the_daily_run_after_the_first_one_scores_nothing_twice_and_is_fast(

@@ -1,0 +1,21 @@
+<section class="banner {{ 'ok' if banner.healthy else 'warn' }}" aria-label="{{ t('banner.title') }}">
+{% if banner.latest_data is none %}
+<p>{{ t('banner.no_data') }}</p>
+{% elif banner.stale %}
+<p>{{ t('banner.stale', latest=banner.latest_data|day, behind=banner.sessions_behind, expected=banner.expected_session|day) }}</p>
+{% else %}
+<p>{{ t('banner.fresh', latest=banner.latest_data|day) }}</p>
+{% endif %}
+{% if banner.missed %}
+<p>{{ t('banner.missed', days=banner.missed|map('day')|join(', ')) }}</p>
+{% endif %}
+{% for alert in banner.alerts %}
+<p><strong>{{ alert.kind }}</strong> ({{ alert.subject }}): {{ alert.message }}</p>
+{% endfor %}
+{% if banner.pending_approvals %}
+<p>{{ t('banner.pending', count=banner.pending_approvals) }}</p>
+{% endif %}
+{% if banner.healthy and banner.latest_data is not none %}
+<p class="muted">{{ t('banner.healthy') }}</p>
+{% endif %}
+</section>

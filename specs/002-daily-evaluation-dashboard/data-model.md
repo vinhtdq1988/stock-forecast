@@ -140,3 +140,66 @@ Từ đợt này, mỗi bước phụ (`evaluate`, `monitor`, `learn`, `report`)
 | `backup.keep_daily`, `keep_weekly`, `keep_monthly` | `7`, `4`, `6` | Chính sách giữ bản (mỗi giá trị ≥ 1) |
 
 Địa chỉ kho và mật khẩu kho **không** nằm trong cấu hình (schema từ chối khóa như vậy); chúng chỉ nằm ở biến môi trường `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`.
+
+---
+
+# Đợt US3: giải thích, bảng điểm và dashboard
+
+## Bảng `forecast_explanations`
+
+Giải thích bằng câu văn của một dự báo, lưu **bất biến** cùng dự báo (FR-012). Sửa mẫu câu về sau không đổi bản đã lưu.
+
+| Cột | Ý nghĩa |
+|---|---|
+| `forecast_id`, `lang` | Khóa chính. `lang` là `vi` hoặc `en`; mỗi dự báo có một dòng cho mỗi ngôn ngữ |
+| `text` | Câu giải thích, không rỗng |
+| `template_version` | Phiên bản mẫu câu đã dùng |
+| `backfilled` | `1` khi dự báo có từ trước và được bù muộn |
+| `created_at` | Chỉ để truy vết, không dùng để tính |
+
+Trigger chặn sửa, xóa và ghi đè (kể cả `INSERT OR REPLACE`), cùng kiểu với bảng `forecasts`.
+
+## Bảng `scorecard_snapshots`
+
+Bảng điểm chụp mỗi ngày cho từng `model_spec_version`. Khác `forecasts`, đây là **dữ liệu dẫn xuất**: tính lại được từ dự báo và kết quả vốn bất biến.
+
+| Cột | Ý nghĩa |
+|---|---|
+| `data_day`, `model_spec_version` | Duy nhất theo cặp: mỗi ngày mỗi model spec một dòng |
+| `backtest_run_id` | Backtest dùng để dựng dải kỳ vọng; trống khi chưa có |
+| `outcomes_digest` | Dấu vân tay của các kết quả đầu vào. Cùng digest thì không ghi lại; khác digest thì thay dòng của ngày đó |
+| `payload` | JSON, khung ở [contracts/dashboard.md](./contracts/dashboard.md) |
+| `run_id`, `code_version`, `created_at` | Truy vết |
+
+## Quy tắc của bảng điểm
+
+| Quy tắc | Giá trị |
+|---|---|
+| Cửa sổ | Lũy kế (`all`) và các cửa sổ `monitoring.scorecard_windows` (mặc định 60, 120, 250 phiên có kết quả) |
+| Đủ mẫu | Mẫu hiệu dụng ≥ `monitoring.min_effective_samples` (mặc định 30). Ngược lại `status = insufficient` |
+| Lý do chưa đủ | `window_not_full` (chưa đủ phiên cho cửa sổ) hoặc `low_effective_samples` |
+| Dải kỳ vọng | Hai phân vị `monitoring.scorecard_band` (mặc định 0,05–0,95) của backtest. Không có backtest hoặc backtest ngắn hơn cửa sổ thì không có dải |
+| Nhãn tốt/xấu | Chỉ ô đủ mẫu **và** có dải. Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy nhưng `quality = none` |
+
+## Cấu hình mới của đợt này
+
+Đều có mặc định trong schema nên file cấu hình cũ vẫn hợp lệ. `config_version` đổi, `model_spec_version` không đổi.
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `monitoring.scorecard_windows` | `[60, 120, 250]` | Các cửa sổ của bảng điểm |
+| `monitoring.scorecard_band` | `[0.05, 0.95]` | Hai phân vị của dải kỳ vọng |
+| `monitoring.min_effective_samples` | `30` | Dưới mức này ghi “chưa đủ mẫu” |
+| `explanation.max_same_direction` | `3` | Số lý do cùng hướng với nhãn |
+| `explanation.max_opposing` | `2` | Số lý do ngược hướng |
+| `delivery.dashboard.session_hours` | `12` | Hạn của phiên đăng nhập |
+| `delivery.dashboard.cookie_secure` | `true` | Cờ `Secure` của cookie phiên |
+| `delivery.dashboard.login_max_attempts` | `5` | Số lần đăng nhập sai tối đa trong một cửa sổ |
+| `delivery.dashboard.login_window_minutes` | `10` | Độ dài cửa sổ đếm lần sai |
+| `delivery.dashboard.page_size` | `50` | Số dòng mỗi trang của API |
+
+Mật khẩu, bản băm, khóa ký phiên và khóa API **không** nằm trong cấu hình (schema từ chối khóa như vậy). Chúng chỉ nằm ở biến môi trường của máy chủ.
+
+## Kho mở chỉ đọc
+
+`SqliteRepository(path, read_only=True)` mở file với `PRAGMA query_only = ON`. Kho chỉ đọc không chạy migration, không tạo file mới và báo lỗi rõ khi cơ sở dữ liệu thiếu hoặc sai phiên bản. Dashboard luôn mở kho theo cách này.

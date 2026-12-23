@@ -11,6 +11,8 @@ from stock_analysis.adapters.storage.sqlite.experiments import SqliteExperiments
 from stock_analysis.adapters.storage.sqlite.outcomes import SqliteOutcomes
 from stock_analysis.adapters.storage.sqlite.quality import SqliteQuality
 from stock_analysis.adapters.storage.sqlite.runs import SqliteRuns
+from stock_analysis.adapters.storage.sqlite.scorecards import SqliteScorecards
+from stock_analysis.core.errors import ConfigError
 
 
 class SqliteRepository(
@@ -21,12 +23,24 @@ class SqliteRepository(
     SqliteOutcomes,
     SqliteExperiments,
     SqliteAlerts,
+    SqliteScorecards,
 ):
     """Kho dữ liệu trên một file SQLite."""
 
     def migrate(self) -> int:
-        """Tạo hoặc nâng cấp bảng, trả về phiên bản cấu trúc."""
+        """Tạo hoặc nâng cấp bảng, trả về phiên bản cấu trúc. Kho chỉ đọc không bao giờ migrate."""
+        if self.read_only:
+            raise ConfigError("Kho mở chỉ đọc nên không chạy migration; chạy `sa db migrate`.")
         return migrator.migrate(self.connection)
+
+    def _check_opened(self, connection: sqlite3.Connection) -> None:
+        """Kho chỉ đọc chỉ dùng được khi cơ sở dữ liệu đúng phiên bản cấu trúc mà mã này cần."""
+        found, needed = migrator.current_version(connection), migrator.latest_version()
+        if found != needed:
+            raise ConfigError(
+                f"Cơ sở dữ liệu ở phiên bản {found}, mã này cần phiên bản {needed}. "
+                "Chạy `sa db migrate` bằng ứng dụng chính rồi mở lại dashboard."
+            )
 
     def schema_version(self) -> int:
         """Phiên bản cấu trúc hiện tại. Chưa có file thì là 0 và không tạo file."""

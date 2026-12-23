@@ -46,13 +46,15 @@ from stock_analysis.config.version import (
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, ConfigIssue
+from stock_analysis.core.explain import ExplainTemplates
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
-from stock_analysis.core.models import ConfigVersion
+from stock_analysis.core.models import ConfigVersion, Direction
 from stock_analysis.core.ports import (
     BackupStore,
     Clock,
     DiskProbe,
+    Exporter,
     JobScheduler,
     MarketDataSource,
     RunLock,
@@ -64,8 +66,11 @@ from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
 from stock_analysis.pipeline.backup import BackupResult, run_backup
 from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
+from stock_analysis.pipeline.report import ReportResult, run_report
+from stock_analysis.pipeline.scorecard import ScorecardResult, run_scorecard
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.plugin_discovery import discover_plugins
+from stock_analysis.reporting.locales import explain_templates, load_locales, reason_codes_of
 
 # Module trong các gói này tự đăng ký plugin khi được import.
 BUILTIN_PLUGIN_PACKAGES = (
@@ -73,6 +78,7 @@ BUILTIN_PLUGIN_PACKAGES = (
     "stock_analysis.indicators",
     "stock_analysis.analyzers",
     "stock_analysis.aggregators",
+    "stock_analysis.reporting.exporters",
 )
 # Plugin thêm ngoài, tính từ thư mục gốc của dự án.
 PLUGINS_DIR = Path("plugins")
@@ -334,13 +340,70 @@ class AppContext:
         }
         return run_backup(**{**arguments, **changes})
 
+    def scorecard(self, **changes: Any) -> ScorecardResult:
+        """Tính và lưu bảng điểm của dự báo thật ngay với cấu hình và đồng hồ của lệnh."""
+        arguments: dict[str, Any] = {
+            "repository": self.repository,
+            "artifacts": self.artifact_store(),
+            "config": self.config,
+            "clock": self.clock,
+            "code_version": read_code_version(self.base_dir).commit,
+        }
+        return run_scorecard(**{**arguments, **changes})
+
+    def exporters(self) -> list[tuple[str, Exporter]]:
+        """Mọi kênh xuất báo cáo đã đăng ký (có sẵn và từ `plugins/`), theo thứ tự `id`."""
+        load_plugins(self.plugins_dir)
+        plugins = registry.default_registry
+        return [(name, plugins.create("exporter", name)) for name in plugins.ids("exporter")]
+
+    def report(self, **changes: Any) -> ReportResult:
+        """Dựng và ghi báo cáo hằng ngày ngay với cấu hình và đồng hồ của lệnh."""
+        exporters = self.exporters()  # nạp plugin trước: mẫu câu cần mã lý do của các phương pháp
+        arguments: dict[str, Any] = {
+            "repository": self.repository,
+            "config": self.config,
+            "clock": self.clock,
+            "locales": load_locales(),
+            "templates": self.explain_templates(),
+            "reports_dir": self.reports_dir,
+            "exporters": exporters,
+        }
+        return run_report(**{**arguments, **changes})
+
     def post_steps(self) -> list[PostStep]:
-        """Các bước phụ của pipeline hằng ngày: `monitor`. US3 và US6 thêm `report`, `learn`."""
+        """Các bước phụ của pipeline hằng ngày: `monitor` (kèm scorecard) rồi `report`.
+        US6 thêm `learn`."""
 
         def monitor(context: StepContext) -> StepOutcome:
-            return StepOutcome(self.monitor(trigger=context.trigger).summary)
+            # Scorecard chạy sau `run_monitor`, mỗi phần cô lập lỗi: lỗi của phần này không làm
+            # mất phần kia, rồi bước báo lỗi để dòng `pipeline_runs` ghi `failed`.
+            done: list[str] = []
+            problems: list[str] = []
+            parts: tuple[tuple[str, Callable[[], str]], ...] = (
+                ("monitor", lambda: self.monitor(trigger=context.trigger).summary),
+                ("scorecard", lambda: self.scorecard().summary),
+            )
+            for name, part in parts:
+                try:
+                    done.append(part())
+                except Exception as error:  # cô lập lỗi từng phần của bước phụ
+                    logger.exception(
+                        "phần %s của bước monitor lỗi", name, extra={"event": "monitor_part_failed"}
+                    )
+                    problems.append(f"{name}: {type(error).__name__}: {error}")
+            if problems:
+                raise RuntimeError("; ".join([*problems, *done]))
+            return StepOutcome("; ".join(done))
 
-        return [PostStep("monitor", monitor)]
+        def report(context: StepContext) -> StepOutcome:
+            result = self.report(session=context.session)
+            if result.errors:
+                # Báo cáo vẫn được ghi; dòng `pipeline_runs` báo `failed` để người vận hành thấy.
+                raise RuntimeError("; ".join([*result.errors.values(), result.summary]))
+            return StepOutcome(result.summary)
+
+        return [PostStep("monitor", monitor), PostStep("report", report)]
 
     def component_versions(self, config: AppConfig | None = None) -> list[str]:
         """`id@version` của chỉ báo, phương pháp đang bật, cách tổng hợp, hàm nhãn, cách điều
@@ -392,7 +455,16 @@ class AppContext:
             code_commit=code.commit,
             code_dirty=code.dirty,
             index_code=config.universe.indices[0],
+            templates=self.explain_templates(),
         )
+
+    def explain_templates(self) -> ExplainTemplates:
+        """Mẫu câu giải thích hai ngôn ngữ, kèm hướng của mọi mã lý do mà các phương pháp đã
+        đăng ký khai báo trong `REASON_CODES`."""
+        directions: dict[str, Direction] = {}
+        for entry in registry.default_registry.entries("analyzer"):
+            directions |= reason_codes_of(entry.factory)
+        return explain_templates(load_locales(), directions)
 
     def backtest_setup(self) -> BacktestSetup:
         """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày."""

@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -74,7 +75,13 @@ def adjust(
     symbols: SymbolsOption = "all",
     suggest: Annotated[
         bool,
-        typer.Option("--suggest", help="Chỉ liệt kê ngày sự kiện chưa xác minh, không ghi gì."),
+        typer.Option(
+            "--suggest",
+            help=bilingual(
+                "Chỉ liệt kê ngày sự kiện chưa xác minh, không ghi gì.",
+                "Only list unverified event dates; writes nothing.",
+            ),
+        ),
     ] = False,
     config: ConfigOption = None,
     as_json: JsonOption = False,
@@ -111,4 +118,9 @@ def adjust(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(adjust)
+    app.command(
+        help=bilingual(
+            "Điều chỉnh giá theo sự kiện doanh nghiệp và so với CafeF.",
+            "Adjust prices for corporate actions and compare them with CafeF.",
+        )
+    )(adjust)

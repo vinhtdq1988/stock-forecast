@@ -3,7 +3,12 @@
 import numpy as np
 import pytest
 
-from stock_analysis.backtest.bootstrap import block_weights, effective_sample_size, interval
+from stock_analysis.backtest.bootstrap import (
+    block_weights,
+    effective_sample_size,
+    interval,
+    window_weights,
+)
 
 
 def test_every_sample_draws_as_many_days_as_there_are() -> None:
@@ -58,3 +63,44 @@ def test_a_strongly_dependent_series_has_a_wider_interval_than_an_independent_on
     dependent = np.repeat(generator.integers(0, 2, 20), 40).astype(float)
 
     assert width(dependent, block=40) > 2 * width(independent, block=40)
+
+
+# --- cửa sổ: mỗi mẫu có đúng `window` ngày (scorecard, F11.01) -------------------------------
+
+
+def test_every_window_sample_draws_exactly_window_days() -> None:
+    weights = window_weights(300, 60, block=20, samples=40, seed=1)
+
+    assert weights.shape == (40, 300)
+    assert set(weights.sum(axis=1)) == {60.0}
+
+
+def test_a_block_as_long_as_the_window_gives_one_run_of_consecutive_days() -> None:
+    weights = window_weights(50, 10, block=10, samples=30, seed=2)
+
+    assert set(np.unique(weights)) == {0.0, 1.0}
+    for row in weights:
+        days = np.flatnonzero(row)
+        gaps = np.diff(np.concatenate([days, [days[0] + 50]]))  # xoay vòng ở cuối chuỗi
+        assert sorted(gaps)[:-1] == [1] * 9
+
+
+def test_the_same_seed_gives_the_same_samples_and_another_seed_differs() -> None:
+    first = window_weights(200, 60, block=20, samples=25, seed=7)
+
+    assert np.array_equal(first, window_weights(200, 60, block=20, samples=25, seed=7))
+    assert not np.array_equal(first, window_weights(200, 60, block=20, samples=25, seed=8))
+
+
+def test_a_window_longer_than_the_history_is_an_error_that_names_both() -> None:
+    with pytest.raises(ValueError, match=r"250.*100"):
+        window_weights(100, 250, block=20, samples=10, seed=1)
+
+
+def test_a_window_equal_to_the_history_is_allowed() -> None:
+    assert set(window_weights(40, 40, block=8, samples=5, seed=1).sum(axis=1)) == {40.0}
+
+
+def test_a_window_needs_at_least_one_day() -> None:
+    with pytest.raises(ValueError, match="window"):
+        window_weights(100, 0, block=20, samples=10, seed=1)

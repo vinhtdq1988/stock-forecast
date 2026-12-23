@@ -1,0 +1,27 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('overview.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('overview.title') }}</h1>
+{% if view.session is none %}
+<p>{{ t('overview.empty') }}</p>
+{% else %}
+<p class="muted">{{ t('overview.session') }}: {{ view.session|day }} · {{ t('overview.model_spec') }}: <code>{{ view.model_spec_version or '—' }}</code></p>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('overview.symbol') }}</th>{% for horizon in view.horizons %}<th>{{ horizon }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for symbol in view.symbols %}
+<tr><td><a href="/symbols/{{ symbol }}?lang={{ lang }}">{{ symbol }}</a></td>
+{% for horizon in view.horizons %}
+{% set cell = by_cell.get((symbol, horizon)) %}
+{% if cell is none %}
+<td class="muted">{% if absent.get(symbol) is not none and absent[symbol].reason %}{{ absent[symbol].reason }}{% else %}{{ t('overview.no_forecast') }}{% endif %}</td>
+{% else %}
+<td><span class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[cell.label] }}">{{ label(cell.label) }}</span>{% if cell.uncertain %} <span class="muted">({{ t('overview.uncertain') }})</span>{% endif %}<br><span class="muted">{{ term(calibrated=cell.calibrated) }} {{ cell.score|pct }} · {{ t('overview.agreement') }} {{ cell.agreement|pct }}</span></td>
+{% endif %}
+{% endfor %}
+</tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

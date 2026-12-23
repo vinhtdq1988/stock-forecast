@@ -9,6 +9,7 @@ from typing import Annotated
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -65,21 +66,42 @@ def fill_result(result: CommandResult, report: IngestReport, step: str) -> None:
 def ingest(
     file: Annotated[
         list[Path] | None,
-        typer.Option("--file", help="File zip của CafeF để nạp tay; lặp lại được."),
+        typer.Option(
+            "--file",
+            help=bilingual(
+                "File zip của CafeF để nạp tay; lặp lại được.",
+                "CafeF zip file to load by hand; can be repeated.",
+            ),
+        ),
     ] = None,
     mode: Annotated[
         Mode,
-        typer.Option(help="File CafeF chứa toàn bộ lịch sử nên hai chế độ so như nhau."),
+        typer.Option(
+            help=bilingual(
+                "File CafeF chứa toàn bộ lịch sử nên hai chế độ so như nhau.",
+                "A CafeF file holds the whole history, so both modes behave the same.",
+            )
+        ),
     ] = Mode.INCREMENTAL,
     date_from: Annotated[
-        datetime | None, typer.Option("--from", formats=["%Y-%m-%d"], help="Từ ngày.")
+        datetime | None,
+        typer.Option(
+            "--from", formats=["%Y-%m-%d"], help=bilingual("Từ ngày.", "Start date (YYYY-MM-DD).")
+        ),
     ] = None,
     date_to: Annotated[
-        datetime | None, typer.Option("--to", formats=["%Y-%m-%d"], help="Đến ngày.")
+        datetime | None,
+        typer.Option(
+            "--to", formats=["%Y-%m-%d"], help=bilingual("Đến ngày.", "End date (YYYY-MM-DD).")
+        ),
     ] = None,
     symbols: SymbolsOption = "all",
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Chỉ cho biết sẽ thay đổi gì.")
+        bool,
+        typer.Option(
+            "--dry-run",
+            help=bilingual("Chỉ cho biết sẽ thay đổi gì.", "Only show what would change."),
+        ),
     ] = False,
     config: ConfigOption = None,
     as_json: JsonOption = False,
@@ -107,4 +129,6 @@ def ingest(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(ingest)
+    app.command(help=bilingual("Nạp giá vào cơ sở dữ liệu.", "Load prices into the database."))(
+        ingest
+    )

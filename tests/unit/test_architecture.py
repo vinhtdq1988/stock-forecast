@@ -9,9 +9,16 @@ FORBIDDEN = (
     "stock_analysis.adapters",
     "stock_analysis.cli",
     "stock_analysis.ops",
+    "stock_analysis.web",
+    "stock_analysis.reporting",
     "sqlite3",
     "httpx",
 )
+# Chỉ hai file này được biết FastAPI; phần còn lại của `web/` là hàm thuần, test không cần nó.
+FASTAPI_USERS = ("stock_analysis.web.app", "stock_analysis.web.api")
+# Chỉ `web/auth.py` biết cách băm mật khẩu và ký phiên.
+HASHING_MODULES = ("hmac", "hashlib.scrypt", "hashlib.pbkdf2_hmac")
+HASHING_USER = "stock_analysis.web.auth"
 # `ops/` là công cụ của người vận hành: chỉ được dựa vào lỗi chung và bộ che bí mật.
 OPS_MAY_IMPORT = ("stock_analysis.core", "stock_analysis.logging_setup", "stock_analysis.ops")
 OPS_SSH_ADAPTER = "stock_analysis.ops.deploy.paramiko_remote"
@@ -130,6 +137,41 @@ def test_only_the_composition_root_of_deploy_knows_the_ssh_adapter() -> None:
     )
 
     assert users == [OPS_COMPOSITION_ROOT]
+
+
+def test_only_the_web_app_and_api_import_fastapi() -> None:
+    found = sorted(
+        module_of(path)
+        for path in PACKAGE.rglob("*.py")
+        if any(is_inside(m, "fastapi") or is_inside(m, "starlette") for m in imports_of(path))
+    )
+
+    assert set(found) <= set(FASTAPI_USERS)
+
+
+def test_only_the_auth_module_knows_how_to_hash_and_sign() -> None:
+    found = sorted(
+        module_of(path)
+        for path in PACKAGE.rglob("*.py")
+        if any(is_inside(m, name) for m in imports_of(path) for name in HASHING_MODULES)
+        or "scrypt" in path.read_text(encoding="utf-8")
+    )
+
+    assert found == [HASHING_USER]
+
+
+def test_the_web_package_never_reaches_into_adapters_or_the_cli() -> None:
+    """`web/` đọc qua port; việc nối với SQLite là của `cli/composition.py`."""
+    found = {
+        module_of(path): sorted(
+            m
+            for m in imports_of(path)
+            if is_inside(m, "stock_analysis.adapters") or is_inside(m, "stock_analysis.cli")
+        )
+        for path in (PACKAGE / "web").rglob("*.py")
+    }
+
+    assert {name: modules for name, modules in found.items() if modules} == {}
 
 
 def test_the_check_catches_every_form_of_forbidden_import() -> None:

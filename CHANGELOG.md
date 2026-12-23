@@ -4,6 +4,17 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Giải thích, bảng điểm và dashboard (Phase 2, US3)
+
+- **Giải thích song ngữ:** mỗi dự báo có câu giải thích tiếng Việt và tiếng Anh, lưu bất biến cùng dự báo (bảng `forecast_explanations`). Câu mở đầu chỉ lấy từ nhãn dự báo nên không nói ngược xu thế; điểm chưa hiệu chỉnh luôn gọi là “điểm tin cậy”. Bù cho dự báo cũ bằng `sa explain --backfill`.
+- **Bảng điểm:** `sa scorecard` và bảng `scorecard_snapshots`. Có cửa sổ lũy kế, 60, 120, 250 phiên, khoảng tin cậy, chênh lệch so với baseline và dải kỳ vọng từ backtest. Ô chưa đủ mẫu hiện số nhưng không có nhãn tốt hay xấu.
+- **Báo cáo hằng ngày:** bước phụ `report` viết `reports/daily/<ngày>/<vi|en>/report.{md,html}` kèm biểu đồ giá. `sa report --type daily --date --format --lang` xem lại. Có kênh xuất (exporter) cắm qua plugin.
+- **Trợ giúp tiếng Anh:** mọi lệnh, nhóm lệnh và tùy chọn của `sa` có cả tiếng Việt và tiếng Anh.
+- **Lớp web không phụ thuộc framework:** xác thực (`scrypt`, token phiên ký HMAC-SHA256, giới hạn đăng nhập sai), view, banner sức khỏe tính lúc xem, trang HTML không có `<script>`, kho mở chỉ đọc (`read_only=True`). Route HTTP, `sa serve` và `sa auth` **chưa có**: cần `uv add fastapi uvicorn` và `uv lock` do chủ dự án làm.
+- **Sửa lỗi:** `sa run auto` (Windows Task Scheduler) trước đây không chạy các bước phụ `monitor` và `report`; nay chạy.
+- **Cấu hình mới:** `monitoring.scorecard_windows`, `scorecard_band`, `min_effective_samples`; `explanation.max_same_direction`, `max_opposing`; `delivery.dashboard.*`. Schema cơ sở dữ liệu lên phiên bản 8. `config_version` đổi, `model_spec_version` không đổi.
+- Chi tiết: [data-model.md](specs/002-daily-evaluation-dashboard/data-model.md), [contracts/dashboard.md](specs/002-daily-evaluation-dashboard/contracts/dashboard.md), [quickstart.md](specs/002-daily-evaluation-dashboard/quickstart.md).
+
 ### Hệ thống tự chạy trên máy chủ (Phase 2, US2)
 
 - **Chạy trên Linux:** `sa run loop` chạy trong container Docker (`Dockerfile`, `docker-compose.yml`, user không phải root). Mỗi chu kỳ: `auto` → `monitor` → sao lưu nếu đến hạn; một phần lỗi không chặn phần sau. Container tự khởi động lại và có `HEALTHCHECK` theo file nhịp tim.

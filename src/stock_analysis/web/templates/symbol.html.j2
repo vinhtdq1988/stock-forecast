@@ -1,0 +1,56 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('symbol.title', symbol=view.symbol) }}{% endblock %}
+{% block content %}
+<p><a href="/?lang={{ lang }}">{{ t('symbol.back') }}</a></p>
+<h1>{{ t('symbol.title', symbol=view.symbol) }}</h1>
+<p class="muted">{{ t('overview.session') }}: {{ view.session|day }}</p>
+{% if not view.forecasts %}
+<p>{{ view.missing_reason if view.missing_reason else t('symbol.no_forecast') }}</p>
+{% endif %}
+{% for item in view.forecasts %}
+{% set row = item.row %}
+<h2>{{ row.horizon }}: <span class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[row.label] }}">{{ label(row.label) }}</span>{% if row.uncertain %} <span class="muted">({{ t('overview.uncertain') }})</span>{% endif %}</h2>
+<p>{{ term(calibrated=row.calibrated)|capitalize }} {{ row.score|pct }} · {{ t('overview.agreement') }} {{ row.agreement|pct }}</p>
+<p>
+{% if row.change == 'changed' %}{{ t('symbol.change_changed', previous=label(row.previous_label)) }}{% elif row.change == 'same' %}{{ t('symbol.change_same') }}{% else %}{{ t('symbol.change_new') }}{% endif %}
+</p>
+<p>{{ row.explanation.get(lang) or t('symbol.no_explanation') }}</p>
+<p class="muted">{{ t('symbol.ref_close') }}: {{ row.ref_close|price }}
+{% if row.supports %} · {{ t('symbol.supports') }}: {{ row.supports|map('price')|join(', ') }}{% endif %}
+{% if row.resistances %} · {{ t('symbol.resistances') }}: {{ row.resistances|map('price')|join(', ') }}{% endif %}</p>
+<h3>{{ t('symbol.opposing') }}</h3>
+{% if item.opposing %}
+<ul>
+{% for reason in item.opposing %}
+<li>{{ reason }}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="muted">{{ t('symbol.opposing_none') }}</p>
+{% endif %}
+{% if item.methods %}
+<h3>{{ t('symbol.methods') }}</h3>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('symbol.method') }}</th><th>{{ t('symbol.direction') }}</th><th>{{ t('symbol.weight') }}</th><th>{{ t('symbol.contribution') }}</th></tr></thead>
+<tbody>
+{% for share in item.methods %}
+<tr><td>{{ share.analyzer_id }}</td><td>{% if share.direction > 0 %}{{ t('symbol.dir_up') }}{% elif share.direction < 0 %}{{ t('symbol.dir_down') }}{% else %}{{ t('symbol.dir_side') }}{% endif %}</td><td>{{ '%.2f'|format(share.weight) }}</td><td>{{ '%+.3f'|format(share.contribution) }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% endfor %}
+
+<h2>{{ t('symbol.chart') }}</h2>
+{% if view.figure_url %}
+<img src="{{ view.figure_url }}" alt="{{ t('symbol.chart_alt', symbol=view.symbol) }}">
+{% else %}
+<p class="muted">{{ t('symbol.no_chart') }}</p>
+{% endif %}
+
+<h2>{{ t('symbol.data_status') }}</h2>
+<p class="muted">{{ t('symbol.last_bar') }}: {{ view.data.last_bar|day }} ·
+{{ t('symbol.quality_checked') }}: {{ t('symbol.answer_yes') if view.data.quality_checked else t('symbol.answer_no') }} ·
+{{ t('symbol.adjusted') }}: {{ t('symbol.answer_yes') if view.data.adjusted else t('symbol.answer_no') }}
+{% if view.data.stale %} · {{ t('symbol.stale') }}{% endif %}</p>
+{% endblock %}

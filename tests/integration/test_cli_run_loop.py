@@ -99,6 +99,45 @@ def test_once_on_an_empty_database_runs_a_cycle_and_marks_the_first_install(
     assert install_rows(workdir) == 1
 
 
+def post_step_rows(workdir: Path) -> dict[str, str]:
+    """Trạng thái dòng `pipeline_runs` của các bước phụ `monitor` và `report` do `run_auto` gọi."""
+    repository = SqliteRepository(workdir / "db" / "stock_analysis.sqlite")
+    try:
+        return {
+            step: row.status
+            for step in ("monitor", "report")
+            for row in repository.list_runs(step=step)
+            if row.trigger == "auto"
+        }
+    finally:
+        repository.close()
+
+
+def test_once_runs_monitor_and_report_as_post_steps_and_writes_the_daily_report(
+    temp_config: Path, source: ScriptedSource, workdir: Path
+) -> None:
+    source.publish(FRIDAY)
+
+    code, payload = sa_json(temp_config, "run", "loop", "--once")
+
+    assert (code, payload["status"]) == (0, "ok")
+    assert post_step_rows(workdir) == {"monitor": "ok", "report": "ok"}
+    folder = workdir / "artifacts" / "reports" / "daily" / FRIDAY.isoformat()
+    assert (folder / "vi" / "report.md").is_file()
+    assert (folder / "en" / "report.html").is_file()
+
+
+def test_run_auto_from_the_cli_runs_the_report_step_too(
+    temp_config: Path, source: ScriptedSource, workdir: Path
+) -> None:
+    source.publish(FRIDAY)
+
+    code, payload = sa_json(temp_config, "run", "auto")
+
+    assert (code, payload["status"]) == (0, "ok")
+    assert post_step_rows(workdir) == {"monitor": "ok", "report": "ok"}
+
+
 def test_a_second_cycle_does_not_mark_the_install_again(
     temp_config: Path, source: ScriptedSource, workdir: Path
 ) -> None:

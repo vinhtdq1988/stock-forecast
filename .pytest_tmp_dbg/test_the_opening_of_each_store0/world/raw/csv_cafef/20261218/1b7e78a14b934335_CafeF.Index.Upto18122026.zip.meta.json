@@ -1,0 +1,12 @@
+{
+  "file_id": "csv_cafef:index:1b7e78a14b934335",
+  "source": "csv_cafef",
+  "dataset": "index",
+  "file_date": "2026-12-18",
+  "sha256": "1b7e78a14b9343355d1d305668004b6271022d9ce204790c46b48cd33a53fd73",
+  "path": "D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/explanations0/raw/csv_cafef/20261218/1b7e78a14b934335_CafeF.Index.Upto18122026.zip",
+  "size_bytes": 22377,
+  "fetched_at": "2026-12-18T22:00:00+07:00",
+  "origin": "manual",
+  "last_modified": null
+}

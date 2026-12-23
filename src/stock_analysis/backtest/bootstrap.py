@@ -25,6 +25,28 @@ def block_weights(n_days: int, *, block: int, samples: int, seed: int) -> np.nda
     return weights
 
 
+def window_weights(n_days: int, window: int, block: int, samples: int, seed: int) -> np.ndarray:
+    """Như `block_weights`, nhưng mỗi mẫu chỉ có đúng `window` ngày lấy từ `n_days` ngày.
+
+    Dùng cho dải kỳ vọng của scorecard (F11.01): một cửa sổ 60 phiên của dự báo thật được so với
+    các cửa sổ 60 phiên rút từ backtest. `window` lớn hơn `n_days` thì báo `ValueError`.
+    """
+    if window < 1:
+        raise ValueError(f"window phải từ 1 trở lên, nhận {window}")
+    if window > n_days:
+        raise ValueError(f"Cửa sổ {window} ngày dài hơn số ngày hiện có ({n_days})")
+    weights = np.zeros((samples, n_days))
+    length = min(block, window)
+    blocks = math.ceil(window / length)
+    generator = np.random.default_rng(seed)
+    starts = generator.integers(0, n_days, size=(samples, blocks))
+    drawn = (starts[:, :, None] + np.arange(length)) % n_days
+    drawn = drawn.reshape(samples, -1)[:, :window]
+    for row, days in enumerate(drawn):
+        weights[row] = np.bincount(days, minlength=n_days)
+    return weights
+
+
 def interval(values: np.ndarray, confidence: float) -> list[float] | None:
     """Khoảng tin cậy theo phân vị; mẫu không tính được (`NaN`) bị bỏ."""
     known = values[~np.isnan(values)]

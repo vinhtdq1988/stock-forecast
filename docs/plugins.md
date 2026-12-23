@@ -1,6 +1,6 @@
-# Thêm phương pháp, chỉ báo hoặc nguồn dữ liệu
+# Thêm phương pháp, chỉ báo, nguồn dữ liệu hoặc kênh xuất báo cáo
 
-Plugin là một module Python bạn viết thêm để chương trình có thêm một phương pháp phân tích, một chỉ báo hoặc một nguồn giá. Bạn không phải sửa file nào trong `src/`.
+Plugin là một module Python bạn viết thêm để chương trình có thêm một phương pháp phân tích, một chỉ báo, một nguồn giá hoặc một kênh xuất báo cáo. Bạn không phải sửa file nào trong `src/`.
 
 Đặc tả đầy đủ của từng giao diện ở [contracts/plugins.md](../specs/001-trend-forecast-poc/contracts/plugins.md).
 
@@ -101,6 +101,14 @@ Một phương pháp phải tuân theo:
 - `min_sessions` không quá 250.
 
 Thêm một phương pháp làm đổi `model_spec_version`, nên chương trình coi đây là một mô hình mới. Dự báo thật của mô hình cũ vẫn được giữ riêng.
+
+### Mã lý do và giải thích hai ngôn ngữ
+
+Mỗi dự báo có giải thích bằng câu văn tiếng Việt và tiếng Anh (FR-012). Câu được ghép từ `Reason.code` của các tín hiệu, nên mã lý do phải khai báo rõ:
+
+- **Phương pháp có sẵn trong gói** khai báo `REASON_CODES`: bảng `mã → hướng` (`1` nghiêng về tăng, `-1` về giảm, `0` trung tính). Ví dụ `{"BREAKOUT_UP": 1, "BREAKOUT_DOWN": -1}`. Mỗi mã phải có mẫu câu ở **cả hai** file `src/stock_analysis/locales/vi.yaml` và `en.yaml`, mục `explain.reasons.<MÃ>`. Chỗ `{giá_trị}` trong mẫu lấy từ `Reason.values`. `tests/unit/test_locales.py` thất bại nếu thiếu mẫu ở một ngôn ngữ, hoặc nếu phương pháp phát ra mã chưa khai báo.
+- **Plugin trong `plugins/`** chưa có chỗ đặt mẫu câu riêng. Giải thích dùng nguyên `Reason.text` và ghi một cảnh báo vào log. Nếu có khai báo `REASON_CODES`, chương trình biết lý do cùng chiều hay ngược chiều với nhãn; không khai báo thì lấy hướng của cả tín hiệu.
+- Khai báo `REASON_CODES` hay thêm mẫu câu **không** làm đổi đầu ra của phương pháp, nên không cần tăng `version`.
 
 ## Chỉ báo
 
@@ -231,9 +239,37 @@ Một nguồn dữ liệu phải tuân theo:
 
 **Giới hạn hiện tại:** nguồn ngoài chưa có mục cấu hình riêng, nên `settings` luôn là `None`. Địa chỉ hay khóa truy cập phải đặt trong module hoặc đọc từ biến môi trường. Đừng ghi khóa bí mật vào file đưa lên git.
 
+## Kênh xuất báo cáo (exporter)
+
+Bước `report` dựng báo cáo hằng ngày một lần rồi đưa cho **mọi** exporter đã đăng ký. Muốn thêm một kênh (ví dụ gửi thư), bạn chỉ viết thêm một exporter; không sửa file nào trong `src/`.
+
+```python
+# plugins/one_line_summary.py
+from pathlib import Path
+
+from stock_analysis.registry import register_exporter
+
+
+@register_exporter("one_line_summary")
+class OneLineSummary:
+    version = "1"
+
+    def export(self, report, *, lang, directory, figures):
+        target = directory / "summary.txt"
+        labels = ", ".join(f"{row.symbol} {row.label}" for row in report.overview)
+        target.write_text(f"{report.session}: {labels}\n", encoding="utf-8")
+        return [target]
+```
+
+- `report` là `DailyReportData`: dữ liệu đã dựng sẵn, bạn không cần đọc cơ sở dữ liệu. Các trường chính: `session`, `overview` (tổng quan từng mã và khung), `symbols`, `scorecard`, `alerts`.
+- `directory` là thư mục `reports/daily/<ngày>/<ngôn ngữ>/`. Exporter ghi file của mình vào đó và trả về đường dẫn. Các exporter chạy độc lập, theo thứ tự `id`; đừng dựa vào file của exporter khác.
+- `figures` là biểu đồ đã vẽ theo mã (`svg`, `png`).
+- Exporter lỗi thì báo cáo của các kênh khác vẫn được ghi; bước `report` ghi lỗi vào `pipeline_runs`.
+- Báo cáo luôn kèm tuyên bố miễn trừ song ngữ. Exporter không được bỏ phần này khi gửi đi.
+
 ## Cài plugin như một gói riêng
 
-Thay vì đặt vào `plugins/`, gói Python của bạn có thể khai báo entry point trong `pyproject.toml` của nó. Nhóm là `stock_analysis.<loại>`, với loại là `analyzer`, `indicator`, `aggregator` hoặc `datasource`:
+Thay vì đặt vào `plugins/`, gói Python của bạn có thể khai báo entry point trong `pyproject.toml` của nó. Nhóm là `stock_analysis.<loại>`, với loại là `analyzer`, `indicator`, `aggregator`, `datasource` hoặc `exporter`:
 
 ```toml
 [project.entry-points."stock_analysis.analyzer"]

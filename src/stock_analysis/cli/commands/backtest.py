@@ -9,6 +9,7 @@ import typer
 from stock_analysis.backtest.windows import EvaluationWindow
 from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, ErrorItem, JsonOption
 from stock_analysis.core.models import EXPLORATION
 from stock_analysis.pipeline.backtest import BacktestOutcome, BacktestRequest, run_backtest
@@ -85,21 +86,48 @@ def fill_result(result: CommandResult, outcome: BacktestOutcome) -> None:
 
 def backtest(
     experiment: Annotated[
-        str, typer.Option("--experiment", help="Thí nghiệm ghi nhận lần chạy.")
+        str,
+        typer.Option(
+            "--experiment",
+            help=bilingual("Thí nghiệm ghi nhận lần chạy.", "Experiment that records this run."),
+        ),
     ] = EXPLORATION,
     from_: Annotated[
         datetime | None,
-        typer.Option("--from", formats=_DATE_FORMATS, help="Ngày đầu của một cửa sổ kiểm tra."),
+        typer.Option(
+            "--from",
+            formats=_DATE_FORMATS,
+            help=bilingual("Ngày đầu của một cửa sổ kiểm tra.", "First day of a test window."),
+        ),
     ] = None,
     to: Annotated[
         datetime | None,
-        typer.Option("--to", formats=_DATE_FORMATS, help="Ngày cuối của một cửa sổ kiểm tra."),
+        typer.Option(
+            "--to",
+            formats=_DATE_FORMATS,
+            help=bilingual("Ngày cuối của một cửa sổ kiểm tra.", "Last day of a test window."),
+        ),
     ] = None,
     open_holdout: Annotated[
         bool,
-        typer.Option("--open-holdout", help="Mở cửa sổ khóa sớm nhất; không đóng lại được."),
+        typer.Option(
+            "--open-holdout",
+            help=bilingual(
+                "Mở cửa sổ khóa sớm nhất; không đóng lại được.",
+                "Open the earliest locked window; it cannot be closed again.",
+            ),
+        ),
     ] = False,
-    yes: Annotated[bool, typer.Option("--yes", help="Không hỏi lại khi mở cửa sổ khóa.")] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            help=bilingual(
+                "Không hỏi lại khi mở cửa sổ khóa.",
+                "Do not ask again when opening a locked window.",
+            ),
+        ),
+    ] = False,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
@@ -130,4 +158,9 @@ def backtest(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(backtest)
+    app.command(
+        help=bilingual(
+            "Chạy kiểm định trên quá khứ và ghi báo cáo.",
+            "Run a backtest on past data and write a report.",
+        )
+    )(backtest)

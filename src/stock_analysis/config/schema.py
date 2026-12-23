@@ -425,11 +425,62 @@ class EvaluationConfig(FrozenModel):
 
 
 class MonitoringConfig(FrozenModel):
-    """Ngưỡng của bước `monitor` (FR-011). `disk_percent_max` là phần trăm đĩa chứa `data/` đã
-    dùng; `data_stale_sessions` là số phiên dữ liệu được phép cũ hơn phiên đích."""
+    """Ngưỡng của bước `monitor` (FR-011) và của scorecard (FR-019).
+
+    `disk_percent_max` là phần trăm đĩa chứa `data/` đã dùng; `data_stale_sessions` là số phiên
+    dữ liệu được phép cũ hơn phiên đích. `scorecard_windows` là số phiên có kết quả của từng cửa
+    sổ (ngoài cửa sổ lũy kế); `scorecard_band` là hai phân vị của dải kỳ vọng; dưới
+    `min_effective_samples` mẫu hiệu dụng thì ghi “chưa đủ mẫu”."""
 
     disk_percent_max: Annotated[float, Field(gt=0, le=100)] = 80
     data_stale_sessions: NonNegativeInt = 1
+    scorecard_windows: Annotated[tuple[PositiveInt, ...], Field(strict=False, min_length=1)] = (
+        60,
+        120,
+        250,
+    )
+    scorecard_band: Annotated[tuple[float, float], Field(strict=False)] = (0.05, 0.95)
+    min_effective_samples: PositiveInt = 30
+
+    @field_validator("scorecard_band")
+    @classmethod
+    def _band_is_an_increasing_pair_inside_zero_and_one(
+        cls, value: tuple[float, float]
+    ) -> tuple[float, float]:
+        low, high = value
+        if not 0 < low < high < 1:
+            raise ValueError("phải có dạng [thấp, cao] với 0 < thấp < cao < 1")
+        return value
+
+
+class ExplanationConfig(FrozenModel):
+    """Giải thích bằng câu văn (FR-012): tối đa bao nhiêu lý do cùng hướng với nhãn và bao nhiêu
+    lý do ngược hướng được nêu. Chỉ đổi cách viết, không đổi dự báo."""
+
+    max_same_direction: NonNegativeInt = 3
+    max_opposing: NonNegativeInt = 2
+
+
+class DashboardConfig(FrozenModel):
+    """Dashboard chỉ đọc (FR-015): hạn phiên, cờ `Secure` của cookie, giới hạn đăng nhập sai và
+    cỡ trang của API.
+
+    Mật khẩu, bản băm, khóa ký và khóa API **không** nằm ở đây: chúng chỉ nằm trong biến môi
+    trường của máy chủ (`DASHBOARD_PASSWORD_HASH`, `DASHBOARD_SESSION_SECRET`, `API_KEY_HASH`).
+    """
+
+    session_hours: PositiveInt = 12
+    cookie_secure: bool = True
+    login_max_attempts: PositiveInt = 5
+    login_window_minutes: PositiveInt = 10
+    page_size: PositiveInt = 50
+
+
+class DeliveryConfig(FrozenModel):
+    """Cách trao kết quả cho người dùng. `language` là ngôn ngữ mặc định của lệnh và dashboard."""
+
+    language: Literal["vi", "en"] = "vi"
+    dashboard: DashboardConfig = DashboardConfig()
 
 
 class BackupConfig(FrozenModel):
@@ -483,6 +534,8 @@ class AppConfig(FrozenModel):
     # Có mặc định để file cấu hình cũ (và hợp đồng phase 1) vẫn hợp lệ.
     evaluation: EvaluationConfig = EvaluationConfig()
     monitoring: MonitoringConfig = MonitoringConfig()
+    explanation: ExplanationConfig = ExplanationConfig()
+    delivery: DeliveryConfig = DeliveryConfig()
     backup: BackupConfig = BackupConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig

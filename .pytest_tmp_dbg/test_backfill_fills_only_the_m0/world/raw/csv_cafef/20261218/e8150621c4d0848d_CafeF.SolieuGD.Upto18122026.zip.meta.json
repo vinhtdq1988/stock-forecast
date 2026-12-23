@@ -1,0 +1,12 @@
+{
+  "file_id": "csv_cafef:adjusted:e8150621c4d0848d",
+  "source": "csv_cafef",
+  "dataset": "adjusted",
+  "file_date": "2026-12-18",
+  "sha256": "e8150621c4d0848d1bc0656de039fc2fd52ed55f7e420cab03770f85cbbf3bd9",
+  "path": "D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/explanations0/raw/csv_cafef/20261218/e8150621c4d0848d_CafeF.SolieuGD.Upto18122026.zip",
+  "size_bytes": 47295,
+  "fetched_at": "2026-12-18T22:00:00+07:00",
+  "origin": "manual",
+  "last_modified": null
+}

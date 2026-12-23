@@ -1,0 +1,19 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('error.title', status=status) }}{% endblock %}
+{% block content %}
+<h1>{{ t('error.title', status=status) }}</h1>
+{% if status == 401 %}
+<p>{{ t('error.unauthorized') }}</p>
+{% elif status == 403 %}
+<p>{{ t('error.forbidden') }}</p>
+{% elif status == 404 %}
+<p>{{ t('error.not_found') }}</p>
+{% elif status == 429 %}
+<p>{{ t('error.too_many') }}</p>
+{% elif status == 500 %}
+<p>{{ t('error.server') }}</p>
+{% else %}
+<p>{{ t('error.other') }}</p>
+{% endif %}
+<p><a href="/?lang={{ lang }}">{{ t('error.home') }}</a></p>
+{% endblock %}

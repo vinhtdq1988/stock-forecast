@@ -6,7 +6,8 @@ ghép vào sau. Hai khung dùng cùng một tín hiệu.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import ClassVar
 
 from stock_analysis.analyzers.divergence import find_divergence
 from stock_analysis.config.schema import MomentumParams
@@ -125,6 +126,15 @@ class MomentumAnalyzer:
     # Bản 2: lý do nêu đúng chỉ báo đã vượt ngưỡng thay vì luôn nêu RSI (FR-019).
     version = "2"
     Params = MomentumParams
+    # Mã lý do và hướng nó nghiêng về; mỗi mã có mẫu câu ở cả hai file `locales/*.yaml` (FR-012).
+    REASON_CODES: ClassVar[Mapping[str, Direction]] = {
+        "MOMENTUM_OVERSOLD": 1,
+        "MOMENTUM_OVERBOUGHT": -1,
+        "MOMENTUM_CONTINUE_UP": 1,
+        "MOMENTUM_CONTINUE_DOWN": -1,
+        "DIVERGENCE_UP": 1,
+        "DIVERGENCE_DOWN": -1,
+    }
 
     def __init__(self, params: MomentumParams) -> None:
         self.params = params

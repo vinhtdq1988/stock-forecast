@@ -1,0 +1,49 @@
+# {{ c.t('title') }} — {{ data.session }}
+
+{{ c.t('model_spec') }}: `{{ data.model_spec_version or '—' }}` · {{ c.t('generated_at') }}: {{ data.generated_at.strftime('%Y-%m-%d %H:%M') }}
+
+## {{ c.t('overview') }}
+
+{% if data.overview %}
+| {{ c.t('col.symbol') }} | {{ c.t('col.horizon') }} | {{ c.t('col.label') }} | {{ term|capitalize }} | {{ c.t('col.agreement') }} | {{ c.t('col.change') }} |
+| --- | --- | --- | --- | --- | --- |
+{% for row in data.overview %}
+| {{ row.symbol }} | {{ row.horizon }} | {{ c.label(row.label) }}{% if row.uncertain %} ({{ c.t('uncertain') }}){% endif %} | {{ row.score|pct }} | {{ row.agreement|pct }} | {{ c.change(row) }} |
+{% endfor %}
+{% else %}
+{{ c.t('no_forecasts') }}
+{% endif %}
+
+## {{ c.t('symbols') }}
+
+{% for section in data.symbols %}
+### {{ section.symbol }}
+
+{% for row in section.forecasts %}
+- **{{ row.horizon }}**: {{ c.label(row.label) }}, {{ term }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}
+{% endfor %}
+
+{{ c.t('data_status') }}: {{ c.t('last_bar') }} {{ section.data.last_bar or '—' }}; {{ c.t('quality_checked') }}: {{ c.t('answer_yes') if section.data.quality_checked else c.t('answer_no') }}; {{ c.t('adjusted') }}: {{ c.t('answer_yes') if section.data.adjusted else c.t('answer_no') }}{% if section.data.stale %}; {{ c.t('stale') }}{% endif %}.
+
+{% endfor %}
+## {{ c.t('missing') }}
+
+{% if data.missing %}
+{% for item in data.missing %}
+- **{{ item.symbol }}**: {{ c.reason(item.reason) }} ({{ c.t('last_bar') }} {{ item.data.last_bar or '—' }})
+{% endfor %}
+{% else %}
+{{ c.t('missing_none') }}
+{% endif %}
+
+{{ scorecard_text }}
+## {{ c.t('alerts') }}
+
+{% if data.alerts %}
+{% for alert in data.alerts %}
+- **{{ alert.kind }}** ({{ alert.subject }}): {{ alert.message }}{% if alert.occurrences > 1 %} ×{{ alert.occurrences }}{% endif %}
+
+{% endfor %}
+{% else %}
+{{ c.t('alerts_none') }}
+{% endif %}

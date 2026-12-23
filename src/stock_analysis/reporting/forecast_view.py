@@ -7,7 +7,7 @@ nên không đâu ở đây gọi chúng là xác suất.
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from stock_analysis.core.models import Forecast, Signal
+from stock_analysis.core.models import Forecast, Language, Signal
 
 LABEL_TEXT = {"UP": "TĂNG", "SIDEWAYS": "ĐI NGANG", "DOWN": "GIẢM"}
 DIRECTION_TEXT = {1: "tăng", 0: "đi ngang", -1: "giảm"}
@@ -29,9 +29,14 @@ def _reasons(forecast: Forecast, signals: Mapping[str, Signal]) -> list[dict[str
     return found
 
 
-def forecast_item(forecast: Forecast, signals: Mapping[str, Signal]) -> dict[str, Any]:
-    """Một dự báo cho `--json`. `signals` tra theo `signal_id`."""
-    return {
+def forecast_item(
+    forecast: Forecast,
+    signals: Mapping[str, Signal],
+    explanation: Mapping[Language, str] | None = None,
+) -> dict[str, Any]:
+    """Một dự báo cho `--json`. `signals` tra theo `signal_id`; `explanation` là giải thích theo
+    ngôn ngữ (`vi`, `en`), có khi đã lưu cùng dự báo."""
+    item: dict[str, Any] = {
         "symbol": forecast.symbol,
         "date": forecast.as_of_date.isoformat(),
         "horizon": forecast.horizon,
@@ -56,14 +61,23 @@ def forecast_item(forecast: Forecast, signals: Mapping[str, Signal]) -> dict[str
         "model_spec_version": forecast.model_spec_version,
         "config_version": forecast.config_version,
     }
+    if explanation is not None:
+        item["explanation"] = dict(explanation)
+    return item
 
 
 def _prices(values: Iterable[float]) -> str:
     return ", ".join(f"{value:,.0f}" for value in values) or "không có"
 
 
-def forecast_lines(forecast: Forecast, signals: Mapping[str, Signal]) -> list[str]:
-    """Các dòng cho màn hình, mỗi dự báo một khối."""
+def forecast_lines(
+    forecast: Forecast,
+    signals: Mapping[str, Signal],
+    explanation: str | None = None,
+    language: str = "vi",
+) -> list[str]:
+    """Các dòng cho màn hình, mỗi dự báo một khối. `explanation` là câu giải thích đã lưu của
+    ngôn ngữ `language`; có thì in thêm một dòng."""
     label = LABEL_TEXT[forecast.label] + (" (không chắc chắn)" if forecast.uncertain else "")
     sessions = forecast.label_rule.horizon_sessions
     lines = [
@@ -82,4 +96,7 @@ def forecast_lines(forecast: Forecast, signals: Mapping[str, Signal]) -> list[st
         ),
     ]
     lines += [f"  lý do [{r['analyzer_id']}]: {r['text']}" for r in _reasons(forecast, signals)]
+    if explanation is not None:
+        prefix = "giải thích" if language == "vi" else "explanation"
+        lines.append(f"  {prefix}: {explanation}")
     return lines

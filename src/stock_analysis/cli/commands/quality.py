@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -42,10 +43,16 @@ def fill_result(result: CommandResult, report: QualityResult) -> None:
 def quality(
     symbols: SymbolsOption = "all",
     date_from: Annotated[
-        datetime | None, typer.Option("--from", formats=["%Y-%m-%d"], help="Từ ngày.")
+        datetime | None,
+        typer.Option(
+            "--from", formats=["%Y-%m-%d"], help=bilingual("Từ ngày.", "Start date (YYYY-MM-DD).")
+        ),
     ] = None,
     date_to: Annotated[
-        datetime | None, typer.Option("--to", formats=["%Y-%m-%d"], help="Đến ngày.")
+        datetime | None,
+        typer.Option(
+            "--to", formats=["%Y-%m-%d"], help=bilingual("Đến ngày.", "End date (YYYY-MM-DD).")
+        ),
     ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
@@ -72,4 +79,9 @@ def quality(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(quality)
+    app.command(
+        help=bilingual(
+            "Kiểm tra chất lượng dữ liệu và ghi báo cáo.",
+            "Check data quality and write a report.",
+        )
+    )(quality)

@@ -6,14 +6,23 @@ import typer
 import yaml
 
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.config.version import snapshot
 
-commands = typer.Typer(help="Kiểm tra và xem cấu hình.", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual("Kiểm tra và xem cấu hình.", "Validate and view the configuration."),
+    no_args_is_help=True,
+)
 logger = logging.getLogger(__name__)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Kiểm tra cấu hình; lỗi nêu đường dẫn khóa và lý do.",
+        "Validate the configuration; errors name the key path and the reason.",
+    )
+)
 def validate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Kiểm tra cấu hình; lỗi nêu đường dẫn khóa và lý do."""
 
@@ -27,7 +36,12 @@ def validate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_command("config_validate", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "In cấu hình đã hợp nhất và hai mã phiên bản; bí mật bị bỏ.",
+        "Print the merged configuration and its two version ids; secrets are left out.",
+    )
+)
 def show(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """In cấu hình đã hợp nhất và hai mã phiên bản; bí mật bị bỏ."""
 

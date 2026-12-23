@@ -6,7 +6,7 @@ Khi không có hướng và ADX thấp, tín hiệu mang nhận định “đi n
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 from stock_analysis.analyzers.levels import split_levels
 from stock_analysis.analyzers.swings import swing_highs, swing_lows
@@ -66,6 +66,13 @@ class TrendAnalyzer:
     id = "trend"
     version = "1"
     Params = TrendParams
+    # Mọi mã `Reason.code` của phương pháp và hướng nó nghiêng về. Mỗi mã có mẫu câu ở cả hai file
+    # `locales/*.yaml` (FR-012). Khai báo này không đổi đầu ra nên không đổi `version`.
+    REASON_CODES: ClassVar[Mapping[str, Direction]] = {
+        **{f"TREND_{name.upper()}_UP": 1 for name in COMPONENTS},
+        **{f"TREND_{name.upper()}_DOWN": -1 for name in COMPONENTS},
+        "TREND_FLAT": 0,
+    }
 
     def __init__(self, params: TrendParams) -> None:
         self.params = params

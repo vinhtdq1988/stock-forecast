@@ -437,6 +437,25 @@ class Forecast(Model):
         return self
 
 
+Language = Literal["vi", "en"]
+LANGUAGES: tuple[Language, ...] = ("vi", "en")
+
+
+class ForecastExplanation(Model):
+    """Giải thích bằng câu văn của một dự báo, một ngôn ngữ (`forecast_explanations`).
+
+    Lưu bất biến cùng dự báo (FR-012): sửa mẫu câu sau đó không đổi bản đã lưu. `backfilled` là
+    đúng khi bản này được sinh muộn cho dự báo đã có từ trước, bằng mẫu câu mang
+    `template_version`.
+    """
+
+    forecast_id: str = Field(min_length=1)
+    lang: Language
+    text: str = Field(min_length=1)
+    template_version: str = Field(min_length=1)
+    backfilled: bool = False
+
+
 class Experiment(Model):
     """Một thí nghiệm trong sổ (`experiments`).
 
@@ -560,6 +579,48 @@ class OutcomeBatch(Model):
     outcome: ForecastOutcome
     signals: tuple[SignalOutcome, ...] = ()
     baselines: tuple[BaselineOutcome, ...] = ()
+
+
+class ScoredForecast(Model):
+    """Một dòng thống kê chính của scorecard: dự báo thật cùng kết quả `ok` hiện hành, kết quả
+    từng baseline và từng phương pháp. `forecast.signals_ref` để trống (scorecard không cần)."""
+
+    forecast: Forecast
+    outcome: ForecastOutcome
+    baselines: tuple[BaselineOutcome, ...] = ()
+    signals: tuple[SignalOutcome, ...] = ()
+
+    @model_validator(mode="after")
+    def _outcome_belongs_to_the_forecast(self) -> Self:
+        if self.outcome.forecast_id != self.forecast.forecast_id:
+            raise ValueError("kết quả không thuộc dự báo này (forecast_id khác nhau)")
+        return self
+
+
+class ScorecardSnapshot(Model):
+    """Bảng điểm của một ngày dữ liệu cho một `model_spec_version` (`scorecard_snapshots`).
+
+    Là dữ liệu dẫn xuất, tính lại được: cùng `outcomes_digest` thì không ghi, khác thì thay dòng
+    của ngày đó. `payload` có khóa `cells` (danh sách ô), khung ở `contracts/dashboard.md`.
+    `snapshot_id` do kho dữ liệu cấp.
+    """
+
+    snapshot_id: int | None = None
+    data_day: date
+    model_spec_version: str = Field(min_length=1)
+    backtest_run_id: str | None = None
+    outcomes_digest: str = Field(min_length=1)
+    payload: dict[str, Any]
+    run_id: str = Field(min_length=1)
+    code_version: str = Field(min_length=1)
+    created_at: AwareDatetime
+
+    @field_validator("payload")
+    @classmethod
+    def _payload_has_cells(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(value.get("cells"), list):
+            raise ValueError("payload phải có khóa cells là một danh sách")
+        return value
 
 
 class HoldoutUsage(Model):

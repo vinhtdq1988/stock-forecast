@@ -1,0 +1,193 @@
+universe:
+  symbols:
+  - symbol: AAA
+    exchange: HOSE
+    sector: bank
+    name: ''
+    is_vn30: true
+    suspended_from: null
+  - symbol: BBB
+    exchange: HOSE
+    sector: securities
+    name: ''
+    is_vn30: true
+    suspended_from: null
+  indices:
+  - VNINDEX
+market_rules:
+  timezone: Asia/Ho_Chi_Minh
+  open_time: 09:00
+  data_cutoff_time: '15:15'
+  exchanges:
+    HOSE:
+      price_band: 0.07
+      lot_size: 100
+  calendar_file: config/holidays_vn.yaml
+data_source:
+  primary: csv_cafef
+  fallback: []
+  csv_cafef:
+    auto_download: true
+    base_url: https://cafef1.mediacdn.vn/data/ami_data
+    timeout_seconds: 120.0
+    max_attempts: 3
+    on_bad_row: error
+    format:
+      encoding: utf-8-sig
+      delimiter: ','
+      decimal: .
+      date_format: '%Y%m%d'
+      price_multiplier: 1000.0
+      columns:
+        symbol: <Ticker>
+        date: <DTYYYYMMDD>
+        open: <Open>
+        high: <High>
+        low: <Low>
+        close: <Close>
+        volume: <Volume>
+storage:
+  backend: sqlite
+  db_path: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/db.sqlite
+  raw_dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/raw
+  artifacts_dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/artifacts
+corporate_actions:
+  file: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/corporate_actions.yaml
+  infer_missing: true
+  inferred_min_change: 0.002
+  match_window_sessions: 5
+quality:
+  price_jump_tolerance: 0.005
+  max_zero_volume_streak: 5
+  min_history_sessions: 100
+  source_mismatch_threshold: 0.005
+analysis:
+  history_start: 2019-01-01
+indicators: {}
+analyzers:
+- id: trend
+  enabled: true
+  weight: 1.0
+  params:
+    fast: 20
+    slow: 50
+    slope_sessions: 5
+    adx_trend: 25.0
+    adx_flat: 20.0
+    dead_zone: 0.2
+    swing_window: 5
+    component_weights:
+      h5:
+        ma: 1.0
+        macd: 2.0
+        dmi: 1.0
+        ichimoku: 1.0
+        dow: 1.0
+      h20:
+        ma: 2.0
+        macd: 1.0
+        dmi: 1.0
+        ichimoku: 1.0
+        dow: 2.0
+- id: momentum
+  enabled: true
+  weight: 1.0
+  params:
+    rsi_low: 30.0
+    rsi_high: 70.0
+    stoch_low: 20.0
+    stoch_high: 80.0
+    cci_limit: 100.0
+    adx_trend: 25.0
+    swing_window: 5
+    divergence_window: 60
+    min_strength: 0.5
+    overextension_penalty: 0.5
+    divergence_confidence: 0.5
+- id: volatility_breakout
+  enabled: true
+  weight: 1.0
+  params:
+    squeeze_percentile: 0.2
+    squeeze_window: 120
+    squeeze_lookback: 5
+    breakout_atr_mult: 0.25
+    swing_window: 5
+    min_strength: 0.5
+    base_confidence: 0.5
+    squeeze_confidence: 0.75
+aggregator:
+  id: weighted_vote
+  params: {}
+  min_signals: 2
+  p_min: 0.4
+  agreement_min: 0.4
+  key_level_merge_pct: 0.01
+  max_key_levels: 3
+labels:
+  horizons:
+    h5: 5
+    h20: 20
+  method: atr
+  k: 0.5
+  fixed_pct:
+    h5: 0.03
+    h20: 0.06
+backtest:
+  test_windows:
+    first: 2020-01-01
+    last: 2020-04-30
+    length_months: 1
+    locked_from: 2020-03-01
+  window: expanding
+  min_train_sessions: 100
+  refit_every: 10
+  embargo: auto
+  random_baseline_draws: 20
+  bootstrap:
+    samples: 200
+    block_multiple: 4
+    confidence: 0.95
+  workers: 1
+  seed: 20261219
+evaluation:
+  revision_tolerance: 0.005
+monitoring:
+  disk_percent_max: 80.0
+  data_stale_sessions: 1
+  scorecard_windows:
+  - 60
+  - 120
+  - 250
+  scorecard_band:
+  - 0.05
+  - 0.95
+  min_effective_samples: 30
+explanation:
+  max_same_direction: 3
+  max_opposing: 2
+delivery:
+  language: vi
+  dashboard:
+    session_hours: 12
+    cookie_secure: true
+    login_max_attempts: 5
+    login_window_minutes: 10
+    page_size: 50
+backup:
+  enabled: false
+  every_hours: 24
+  max_age_hours: 36
+  keep_daily: 7
+  keep_weekly: 4
+  keep_monthly: 6
+schedule:
+  active_from: null
+  first_run_time: '21:45'
+  retry_minutes: 30
+  wake_to_run: false
+logging:
+  level: INFO
+  dir: D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/test_two_runs_give_the_same_ha0/world/logs
+  max_bytes: 10000000
+  backup_count: 10

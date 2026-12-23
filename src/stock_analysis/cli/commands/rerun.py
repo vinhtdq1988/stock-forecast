@@ -7,6 +7,7 @@ import typer
 
 from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -39,15 +40,32 @@ def _item(day: RerunDay) -> dict[str, Any]:
 def rerun(
     from_: Annotated[
         datetime,
-        typer.Option("--from", formats=["%Y-%m-%d"], help="Ngày đầu của khoảng chạy lại."),
+        typer.Option(
+            "--from",
+            formats=["%Y-%m-%d"],
+            help=bilingual("Ngày đầu của khoảng chạy lại.", "First day of the range to rerun."),
+        ),
     ],
     to: Annotated[
         datetime,
-        typer.Option("--to", formats=["%Y-%m-%d"], help="Ngày cuối, không sau phiên gần nhất."),
+        typer.Option(
+            "--to",
+            formats=["%Y-%m-%d"],
+            help=bilingual(
+                "Ngày cuối, không sau phiên gần nhất.",
+                "Last day, not after the latest session.",
+            ),
+        ),
     ],
     steps: Annotated[
         str,
-        typer.Option("--steps", help=f"Các bước cần chạy, cách nhau bằng dấu phẩy: {STEP_ORDER}."),
+        typer.Option(
+            "--steps",
+            help=bilingual(
+                f"Các bước cần chạy, cách nhau bằng dấu phẩy: {STEP_ORDER}.",
+                f"Comma-separated steps to run: {STEP_ORDER}.",
+            ),
+        ),
     ] = ",".join(STEP_ORDER),
     symbols: SymbolsOption = "all",
     config: ConfigOption = None,
@@ -92,4 +110,10 @@ def rerun(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(rerun)
+    app.command(
+        help=bilingual(
+            "Chạy lại các phiên trong khoảng ngày (chạy bù). Dự báo bù không phải dự báo thật.",
+            "Rerun the sessions in a date range (backfill). Backfilled forecasts are not "
+            "live forecasts.",
+        )
+    )(rerun)

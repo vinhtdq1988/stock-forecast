@@ -44,12 +44,63 @@ def test_empty_database_gets_every_table(connection: sqlite3.Connection) -> None
 def test_the_schema_has_the_outcome_tables_and_views(connection: sqlite3.Connection) -> None:
     version = migrator.migrate(connection)
 
-    assert version == migrator.latest_version() == 7
+    assert version == migrator.latest_version() == 8
     assert {"forecast_outcomes", "signal_outcomes", "baseline_outcomes"} <= tables(connection)
     views = {
         row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'view'")
     }
     assert {"current_outcomes", "scoring_outcomes"} <= views
+
+
+def test_the_schema_has_append_only_forecast_explanations(connection: sqlite3.Connection) -> None:
+    migrator.migrate(connection)
+
+    assert "forecast_explanations" in tables(connection)
+    columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(forecast_explanations)")
+    }
+    assert columns == {
+        "forecast_id",
+        "lang",
+        "text",
+        "template_version",
+        "backfilled",
+        "created_at",
+    }
+    primary_key = [
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(forecast_explanations)")
+        if row["pk"]
+    ]
+    assert sorted(primary_key) == ["forecast_id", "lang"]
+    triggers = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND tbl_name = 'forecast_explanations'"
+        )
+    }
+    assert triggers == {
+        "forecast_explanations_no_update",
+        "forecast_explanations_no_delete",
+        "forecast_explanations_no_replace",
+    }
+
+
+def test_the_schema_has_scorecard_snapshots_unique_per_day_and_model_spec(
+    connection: sqlite3.Connection,
+) -> None:
+    migrator.migrate(connection)
+
+    assert "scorecard_snapshots" in tables(connection)
+    [index] = [
+        row
+        for row in connection.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index'")
+        if row["sql"] and "ON scorecard_snapshots" in row["sql"]
+    ]
+    assert "UNIQUE" in index["sql"]
+    assert "data_day" in index["sql"]
+    assert "model_spec_version" in index["sql"]
 
 
 def test_the_schema_has_the_alerts_table_with_a_conditional_unique_index(

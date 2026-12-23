@@ -1,0 +1,424 @@
+"""View-model của dashboard (FR-015…FR-019): dựng từ các port, **chỉ đọc**, không biết FastAPI.
+
+Mỗi view là dữ liệu thuần; template và API chỉ việc hiện ra. View không tính lại số nào: dự báo,
+giải thích và scorecard đều là thứ đã được lưu (hoặc `build_daily_report` đã dựng từ thứ đã lưu).
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+from stock_analysis.config.schema import AppConfig
+from stock_analysis.core.models import Forecast, Language, ScorecardSnapshot, Signal
+from stock_analysis.core.ports import ExperimentRepository, ReportRepository
+from stock_analysis.pipeline.report import DAILY_DIR, FIGURES_DIR
+from stock_analysis.reporting.daily_report import (
+    DailyReportData,
+    DataStatus,
+    ForecastRow,
+    MissingSymbol,
+    build_daily_report,
+)
+from stock_analysis.reporting.disclaimer import add_to_json
+from stock_analysis.reporting.locales import Locales
+from stock_analysis.reporting.scorecard_report import ScorecardView, scorecard_view
+from stock_analysis.web.banner import Banner
+
+# Hướng của nhãn dự báo, để tìm lý do ngược chiều.
+_LABEL_DIRECTION = {"UP": 1, "SIDEWAYS": 0, "DOWN": -1}
+
+
+class NotFoundError(LookupError):
+    """Mã hoặc ngày không có trong danh sách cấu hình, hoặc chưa có dữ liệu để hiện."""
+
+
+def configured_symbols(config: AppConfig) -> tuple[str, ...]:
+    return tuple(item.symbol for item in config.universe.symbols)
+
+
+def figure_path(reports_dir: Path, day: date, lang: Language, symbol: str) -> Path:
+    """Đường dẫn file hình mà bước `report` đã vẽ sẵn cho `symbol` ở phiên `day`."""
+    return reports_dir / DAILY_DIR / day.isoformat() / lang / FIGURES_DIR / f"{symbol}.svg"
+
+
+def latest_session(repository: ReportRepository) -> date | None:
+    """Phiên gần nhất có dự báo thật."""
+    days = [item.as_of_date for item in repository.scoring_forecasts()]
+    return max(days, default=None)
+
+
+# --- tổng quan --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class OverviewView:
+    """Ô của 5 mã × 2 khung ở phiên `session` (`None` khi chưa có dự báo nào)."""
+
+    session: date | None
+    model_spec_version: str | None
+    horizons: tuple[str, ...]
+    symbols: tuple[str, ...]
+    cells: tuple[ForecastRow, ...]
+    missing: tuple[MissingSymbol, ...]
+    # Đúng khi mọi ô là xác suất đã hiệu chỉnh; chưa hiệu chỉnh thì phải gọi là “điểm tin cậy”.
+    calibrated: bool
+
+
+def _report(
+    repository: ReportRepository, config: AppConfig, day: date, now: datetime
+) -> DailyReportData:
+    return build_daily_report(repository=repository, config=config, session=day, generated_at=now)
+
+
+def overview_view(
+    *,
+    repository: ReportRepository,
+    config: AppConfig,
+    now: datetime,
+    session: date | None = None,
+) -> OverviewView:
+    day = session or latest_session(repository)
+    horizons = tuple(config.labels.horizons)
+    symbols = configured_symbols(config)
+    if day is None:
+        return OverviewView(None, None, horizons, symbols, (), (), False)
+    data = _report(repository, config, day, now)
+    return OverviewView(
+        session=day,
+        model_spec_version=data.model_spec_version,
+        horizons=data.horizons,
+        symbols=symbols,
+        cells=data.overview,
+        missing=data.missing,
+        calibrated=bool(data.overview) and all(row.calibrated for row in data.overview),
+    )
+
+
+# --- chi tiết một mã --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MethodShare:
+    """Phần đóng góp của một phương pháp vào điểm của nhãn được chọn."""
+
+    analyzer_id: str
+    direction: int
+    weight: float
+    contribution: float
+
+
+@dataclass(frozen=True)
+class ForecastView:
+    """Một khung của một mã: dự báo, giải thích, lý do ngược chiều và đóng góp từng phương pháp."""
+
+    row: ForecastRow
+    opposing: tuple[str, ...]
+    methods: tuple[MethodShare, ...]
+
+
+@dataclass(frozen=True)
+class SymbolView:
+    """`figure_url` là `None` khi bước `report` chưa vẽ hình (trang vẫn hiện, ghi “chưa có biểu
+    đồ”)."""
+
+    symbol: str
+    session: date
+    forecasts: tuple[ForecastView, ...]
+    data: DataStatus
+    missing_reason: str | None
+    figure_url: str | None
+
+
+def _opposing(forecast: Forecast, signals: Sequence[Signal], limit: int) -> tuple[str, ...]:
+    """Lý do của các phương pháp đi ngược nhãn, mạnh nhất trước."""
+    direction = _LABEL_DIRECTION[forecast.label]
+    against = [
+        signal
+        for signal in signals
+        if signal.rationale
+        and signal.direction != 0
+        and (direction == 0 or signal.direction == -direction)
+    ]
+    against.sort(key=lambda signal: signal.strength * signal.confidence, reverse=True)
+    return tuple(signal.rationale[0].text for signal in against[:limit])
+
+
+def symbol_view(
+    *,
+    repository: ReportRepository,
+    config: AppConfig,
+    now: datetime,
+    symbol: str,
+    session: date | None = None,
+    lang: Language,
+    reports_dir: Path | None = None,
+) -> SymbolView:
+    """Chi tiết của `symbol`. Mã ngoài danh sách cấu hình hoặc chưa có dự báo nào thì báo
+    `NotFoundError`."""
+    if symbol not in configured_symbols(config):
+        raise NotFoundError(f"Mã {symbol} không có trong danh sách theo dõi")
+    day = session or latest_session(repository)
+    if day is None:
+        raise NotFoundError("Chưa có dự báo nào")
+    data = _report(repository, config, day, now)
+    section = next((item for item in data.symbols if item.symbol == symbol), None)
+    absent = next((item for item in data.missing if item.symbol == symbol), None)
+    status = (
+        section.data
+        if section is not None
+        else absent.data
+        if absent is not None
+        else DataStatus(None, False, False, True)
+    )
+    stored = {
+        item.forecast_id: item
+        for item in repository.scoring_forecasts(symbol=symbol, as_of=day)
+        if item.forecast_id and item.model_spec_version == data.model_spec_version
+    }
+    views = []
+    for row in () if section is None else section.forecasts:
+        forecast = stored.get(row.forecast_id)
+        signals = repository.load_signals(signal_ids=list(forecast.signals_ref)) if forecast else []
+        contributions = () if forecast is None else forecast.contributions
+        views.append(
+            ForecastView(
+                row=row,
+                opposing=()
+                if forecast is None
+                else _opposing(forecast, signals, config.explanation.max_opposing),
+                methods=tuple(
+                    MethodShare(
+                        item.analyzer_id,
+                        int(item.direction),
+                        item.weight,
+                        item.effective_contribution,
+                    )
+                    for item in sorted(
+                        contributions, key=lambda item: item.effective_contribution, reverse=True
+                    )
+                ),
+            )
+        )
+    drawn = reports_dir is not None and figure_path(reports_dir, day, lang, symbol).is_file()
+    return SymbolView(
+        symbol=symbol,
+        session=day,
+        forecasts=tuple(views),
+        data=status,
+        missing_reason=None if absent is None else absent.reason,
+        figure_url=f"/figures/{day.isoformat()}/{symbol}.svg" if drawn else None,
+    )
+
+
+# --- hiệu quả thực tế -------------------------------------------------------------------------
+
+
+def latest_snapshots(snapshots: Sequence[ScorecardSnapshot]) -> list[ScorecardSnapshot]:
+    """Snapshot mới nhất của mỗi model spec; `snapshots` theo ngày tăng dần."""
+    latest = {snapshot.model_spec_version: snapshot for snapshot in snapshots}
+    return sorted(latest.values(), key=lambda snapshot: snapshot.model_spec_version)
+
+
+def performance_view(
+    *, repository: ReportRepository, locales: Locales, lang: Language
+) -> ScorecardView:
+    """Scorecard từ snapshot mới nhất. Chưa có snapshot thì `empty` là “chưa có dự báo đáo hạn”;
+    ô chưa đủ mẫu mang cờ riêng và không có nhãn tốt hay xấu."""
+    return scorecard_view(latest_snapshots(repository.list_snapshots()), locales, lang)
+
+
+# --- chờ duyệt --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ApprovalView:
+    """Mục chờ duyệt. Rỗng cho đến khi có học tự động (US6)."""
+
+    items: tuple[Mapping[str, Any], ...] = ()
+
+    @property
+    def pending(self) -> int:
+        return len(self.items)
+
+
+def approvals_view() -> ApprovalView:
+    return ApprovalView()
+
+
+# --- payload của API --------------------------------------------------------------------------
+
+
+def _wrap(lang: Language, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Mọi phản hồi API có `lang` và tuyên bố miễn trừ song ngữ."""
+    return add_to_json({"lang": lang, **body})
+
+
+def health_payload(banner: Banner, lang: Language) -> dict[str, Any]:
+    return _wrap(
+        lang,
+        {
+            "healthy": banner.healthy,
+            "latest_data": banner.latest_data,
+            "expected_session": banner.expected_session,
+            "sessions_behind": banner.sessions_behind,
+            "stale": banner.stale,
+            "missed_sessions": list(banner.missed),
+            "open_alerts": len(banner.alerts),
+            "pending_approvals": banner.pending_approvals,
+        },
+    )
+
+
+def symbols_payload(
+    *, repository: ReportRepository, config: AppConfig, lang: Language, session: date | None
+) -> dict[str, Any]:
+    day = session or latest_session(repository)
+    items = []
+    for entry in config.universe.symbols:
+        bars = repository.load_bars(entry.symbol)
+        items.append(
+            {
+                "symbol": entry.symbol,
+                "last_bar": None if bars.empty else bars["date"].max().date(),
+                "suspended": entry.suspended_from is not None,
+            }
+        )
+    return _wrap(lang, {"session": day, "items": items})
+
+
+def _forecast_item(forecast: Forecast) -> dict[str, Any]:
+    return {
+        "forecast_id": forecast.forecast_id,
+        "symbol": forecast.symbol,
+        "as_of_date": forecast.as_of_date,
+        "horizon": forecast.horizon,
+        "label": forecast.label,
+        "p_up": forecast.p_up,
+        "p_side": forecast.p_side,
+        "p_down": forecast.p_down,
+        "calibrated": forecast.calibrated,
+        "uncertain": forecast.uncertain,
+        "agreement": forecast.agreement,
+        "model_spec_version": forecast.model_spec_version,
+    }
+
+
+def forecasts_payload(
+    *,
+    repository: ReportRepository,
+    config: AppConfig,
+    lang: Language,
+    symbol: str | None = None,
+    session: date | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """Dự báo thật, mới nhất trước, chia trang theo `delivery.dashboard.page_size`."""
+    if symbol is not None and symbol not in configured_symbols(config):
+        raise NotFoundError(f"Mã {symbol} không có trong danh sách theo dõi")
+    found = sorted(
+        repository.scoring_forecasts(symbol=symbol, as_of=session),
+        key=lambda item: (item.as_of_date, item.symbol, item.horizon),
+        reverse=True,
+    )
+    size = config.delivery.dashboard.page_size
+    start = (max(page, 1) - 1) * size
+    return _wrap(
+        lang,
+        {
+            "page": max(page, 1),
+            "page_size": size,
+            "total": len(found),
+            "items": [_forecast_item(item) for item in found[start : start + size]],
+        },
+    )
+
+
+def forecast_payload(
+    *, repository: ReportRepository, forecast_id: str, lang: Language
+) -> dict[str, Any]:
+    found = repository.load_forecasts(forecast_id=forecast_id)
+    if not found:
+        raise NotFoundError(f"Không có dự báo {forecast_id}")
+    explanations = {item.lang: item.text for item in repository.load_explanations([forecast_id])}
+    return _wrap(lang, {**_forecast_item(found[0]), "explanation": explanations})
+
+
+def scorecard_payload(*, repository: ReportRepository, lang: Language) -> dict[str, Any]:
+    return _wrap(
+        lang,
+        {
+            "items": [
+                {
+                    "model_spec_version": snapshot.model_spec_version,
+                    "data_day": snapshot.data_day,
+                    "backtest_run_id": snapshot.backtest_run_id,
+                    "payload": snapshot.payload,
+                }
+                for snapshot in latest_snapshots(repository.list_snapshots())
+            ]
+        },
+    )
+
+
+def monitor_payload(banner: Banner, lang: Language) -> dict[str, Any]:
+    """`safe_mode` là `null` cho đến khi có chế độ an toàn (US6)."""
+    return _wrap(
+        lang,
+        {
+            "safe_mode": None,
+            "alerts": [asdict(alert) for alert in banner.alerts],
+            "missed_sessions": list(banner.missed),
+        },
+    )
+
+
+def approvals_payload(lang: Language) -> dict[str, Any]:
+    return _wrap(lang, {"items": list(approvals_view().items)})
+
+
+def experiments_payload(*, repository: ExperimentRepository, lang: Language) -> dict[str, Any]:
+    return _wrap(
+        lang,
+        {"items": [item.model_dump(mode="json") for item in repository.list_experiments()]},
+    )
+
+
+def backtests_payload(*, repository: ExperimentRepository, lang: Language) -> dict[str, Any]:
+    return _wrap(
+        lang,
+        {"items": [item.model_dump(mode="json") for item in repository.list_backtest_runs()]},
+    )
+
+
+def backtest_payload(
+    *, repository: ExperimentRepository, run_id: str, lang: Language
+) -> dict[str, Any]:
+    found = repository.get_backtest_run(run_id)
+    if found is None:
+        raise NotFoundError(f"Không có lần backtest {run_id}")
+    return _wrap(lang, found.model_dump(mode="json"))
+
+
+def data_status_payload(
+    *,
+    repository: ReportRepository,
+    config: AppConfig,
+    lang: Language,
+    now: datetime,
+    session: date | None,
+) -> dict[str, Any]:
+    day = session or latest_session(repository)
+    if day is None:
+        return _wrap(lang, {"session": None, "items": []})
+    data = _report(repository, config, day, now)
+    sections = [(item.symbol, item.data) for item in data.symbols]
+    sections += [(item.symbol, item.data) for item in data.missing]
+    return _wrap(
+        lang,
+        {
+            "session": day,
+            "items": [{"symbol": name, **asdict(status)} for name, status in sorted(sections)],
+        },
+    )

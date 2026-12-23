@@ -1,0 +1,16 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('login.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('login.title') }}</h1>
+{% if error == 'failed' %}
+<p role="alert">{{ t('login.failed') }}</p>
+{% elif error == 'limited' %}
+<p role="alert">{{ t('login.limited') }}</p>
+{% endif %}
+<form class="login" method="post" action="/login?lang={{ lang }}">
+<input type="hidden" name="next" value="{{ next }}">
+<label>{{ t('login.user') }}<br><input type="text" name="user" autocomplete="username" required></label>
+<label>{{ t('login.password') }}<br><input type="password" name="password" autocomplete="current-password" required></label>
+<button type="submit">{{ t('login.submit') }}</button>
+</form>
+{% endblock %}

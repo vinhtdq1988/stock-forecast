@@ -413,3 +413,204 @@ def test_evaluation_does_not_change_the_model_spec() -> None:
 
     assert model_spec_version(first, components) == model_spec_version(second, components)
     assert config_version(first, files) != config_version(second, files)
+
+
+# --- monitoring: scorecard (US3, FR-019) -------------------------------------------------------
+
+
+def test_scorecard_settings_have_the_defaults_of_the_plan() -> None:
+    monitoring = parse_config(contract_defaults()).monitoring
+
+    assert monitoring.scorecard_windows == (60, 120, 250)
+    assert monitoring.scorecard_band == (0.05, 0.95)
+    assert monitoring.min_effective_samples == 30
+    assert (monitoring.disk_percent_max, monitoring.data_stale_sessions) == (80, 1)
+
+
+def test_scorecard_settings_can_be_set() -> None:
+    data = contract_defaults()
+    data["monitoring"] = {
+        "scorecard_windows": [20, 40],
+        "scorecard_band": [0.1, 0.9],
+        "min_effective_samples": 10,
+    }
+
+    monitoring = parse_config(data).monitoring
+
+    assert monitoring.scorecard_windows == (20, 40)
+    assert monitoring.scorecard_band == (0.1, 0.9)
+    assert monitoring.min_effective_samples == 10
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("scorecard_windows", [60, 0]),
+        ("scorecard_windows", [-5]),
+        ("scorecard_windows", []),
+        ("scorecard_band", [0.95, 0.05]),
+        ("scorecard_band", [0.5, 0.5]),
+        ("scorecard_band", [0.0, 0.9]),
+        ("scorecard_band", [0.1, 1.0]),
+        ("scorecard_band", [0.1]),
+        ("min_effective_samples", 0),
+        ("min_effective_samples", -3),
+    ],
+)
+def test_bad_scorecard_settings_are_rejected_with_their_path(key: str, value: Any) -> None:
+    data = contract_defaults()
+    data["monitoring"] = {key: value}
+
+    # Lỗi của một phần tử có đường dẫn dài hơn, ví dụ `monitoring.scorecard_windows.1`.
+    assert any(path.startswith(f"monitoring.{key}") for path in issue_paths(data))
+
+
+def test_scorecard_settings_do_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["monitoring"] = {"scorecard_windows": [30], "min_effective_samples": 5}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)
+
+
+# --- explanation, delivery (US3, FR-012) ------------------------------------------------------
+
+
+def test_explanation_defaults_to_three_same_direction_and_two_opposing_reasons() -> None:
+    config = parse_config(contract_defaults())
+
+    assert config.explanation.max_same_direction == 3
+    assert config.explanation.max_opposing == 2
+
+
+def test_delivery_language_defaults_to_vietnamese() -> None:
+    assert parse_config(contract_defaults()).delivery.language == "vi"
+
+
+def test_a_config_without_explanation_and_delivery_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("explanation", None)
+    data.pop("delivery", None)
+
+    config = parse_config(data)
+
+    assert (config.explanation.max_same_direction, config.explanation.max_opposing) == (3, 2)
+    assert config.delivery.language == "vi"
+
+
+def test_delivery_language_accepts_only_vi_or_en() -> None:
+    data = contract_defaults()
+    data["delivery"] = {"language": "en"}
+    assert parse_config(data).delivery.language == "en"
+
+    data["delivery"] = {"language": "fr"}
+    assert "delivery.language" in issue_paths(data)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("max_same_direction", -1), ("max_opposing", -1), ("max_opposing", 1.5)]
+)
+def test_explanation_rejects_negative_counts(key: str, value: float) -> None:
+    data = contract_defaults()
+    data["explanation"] = {"max_same_direction": 3, "max_opposing": 2, key: value}
+
+    assert f"explanation.{key}" in issue_paths(data)
+
+
+def test_explanation_and_delivery_reject_unknown_keys() -> None:
+    data = contract_defaults()
+    data["explanation"] = {"max_same_direction": 3, "max_opposing": 2, "surprise": 1}
+    data["delivery"] = {"language": "vi", "surprise": 1}
+
+    paths = issue_paths(data)
+
+    assert "explanation.surprise" in paths
+    assert "delivery.surprise" in paths
+
+
+def test_explanation_and_delivery_do_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["explanation"] = {"max_same_direction": 1, "max_opposing": 0}
+    changed["delivery"] = {"language": "en"}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)
+
+
+# --- delivery.dashboard (US3, FR-015) ---------------------------------------------------------
+
+DASHBOARD_DEFAULTS = {
+    "session_hours": 12,
+    "cookie_secure": True,
+    "login_max_attempts": 5,
+    "login_window_minutes": 10,
+    "page_size": 50,
+}
+
+
+def test_the_dashboard_defaults() -> None:
+    dashboard = parse_config(contract_defaults()).delivery.dashboard
+
+    assert dashboard.model_dump() == DASHBOARD_DEFAULTS
+
+
+def test_a_config_without_a_dashboard_section_uses_the_defaults() -> None:
+    data = contract_defaults()
+    data["delivery"] = {"language": "vi"}
+
+    assert parse_config(data).delivery.dashboard.model_dump() == DASHBOARD_DEFAULTS
+
+
+@pytest.mark.parametrize(
+    "key", ["session_hours", "login_max_attempts", "login_window_minutes", "page_size"]
+)
+@pytest.mark.parametrize("value", [0, -1, 1.5])
+def test_the_dashboard_rejects_values_that_are_not_positive_integers(
+    key: str, value: float
+) -> None:
+    data = contract_defaults()
+    data["delivery"] = {"language": "vi", "dashboard": {**DASHBOARD_DEFAULTS, key: value}}
+
+    assert f"delivery.dashboard.{key}" in issue_paths(data)
+
+
+def test_the_dashboard_rejects_unknown_keys() -> None:
+    data = contract_defaults()
+    data["delivery"] = {"language": "vi", "dashboard": {**DASHBOARD_DEFAULTS, "surprise": 1}}
+
+    assert "delivery.dashboard.surprise" in issue_paths(data)
+
+
+@pytest.mark.parametrize("key", ["password", "password_hash", "session_secret", "api_key_hash"])
+def test_no_dashboard_key_can_hold_a_password_a_hash_or_a_signing_key(key: str) -> None:
+    # Bí mật chỉ nằm trong biến môi trường của máy chủ, không nằm trong cấu hình.
+    data = contract_defaults()
+    data["delivery"] = {"language": "vi", "dashboard": {**DASHBOARD_DEFAULTS, key: "x"}}
+
+    assert f"delivery.dashboard.{key}" in issue_paths(data)
+
+
+def test_the_default_dashboard_has_no_secret_looking_key() -> None:
+    keys = set(parse_config(contract_defaults()).delivery.dashboard.model_dump())
+
+    assert not [key for key in keys if any(word in key for word in ("password", "hash", "secret"))]
+
+
+def test_the_dashboard_does_not_change_the_model_spec() -> None:
+    components = ("trend@1", "adjustment@1")
+    files: dict[str, str | None] = {"calendar": "", "corporate_actions": ""}
+    changed = contract_defaults()
+    changed["delivery"] = {"language": "vi", "dashboard": {**DASHBOARD_DEFAULTS, "page_size": 10}}
+
+    first, second = parse_config(contract_defaults()), parse_config(changed)
+
+    assert model_spec_version(first, components) == model_spec_version(second, components)
+    assert config_version(first, files) != config_version(second, files)

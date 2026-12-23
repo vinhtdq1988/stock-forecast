@@ -1,0 +1,12 @@
+{
+  "file_id": "csv_cafef:raw:1db8aecd81ed3501",
+  "source": "csv_cafef",
+  "dataset": "raw",
+  "file_date": "2026-12-18",
+  "sha256": "1db8aecd81ed3501cddc760f2303ad5ffabddcdc36b12f65205c734f63e8226d",
+  "path": "D:/my_owner_workspace/stock-analysis/.pytest_tmp_dbg/explanations0/raw/csv_cafef/20261218/1db8aecd81ed3501_CafeF.SolieuGD.Raw.Upto18122026.zip",
+  "size_bytes": 36372,
+  "fetched_at": "2026-12-18T22:00:00+07:00",
+  "origin": "manual",
+  "last_modified": null
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ t('app_title') }}{% endblock %}</title>
+<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; margin: 0 auto; max-width: 64rem; padding: 1rem; line-height: 1.5; }
+h1 { font-size: 1.4rem; } h2 { font-size: 1.15rem; margin-top: 2rem; } h3 { font-size: 1rem; }
+nav { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; border-bottom: 1px solid #e0e0e0; padding-bottom: 0.5rem; }
+nav a, nav button { color: #1a56b0; text-decoration: none; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+nav .current { font-weight: 600; color: #191919; }
+nav .spacer { flex: 1; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+.scroll { overflow-x: auto; }
+.muted { color: #666; }
+.up { color: #1c8a4b; } .down { color: #c23a3a; } .side { color: #666; }
+.quality-good { color: #1c8a4b; font-weight: 600; } .quality-bad { color: #c23a3a; font-weight: 600; }
+.banner { border: 1px solid #e0e0e0; border-radius: 4px; padding: 0.5rem 0.75rem; margin: 1rem 0; }
+.banner.ok { border-color: #1c8a4b; } .banner.warn { border-color: #c23a3a; background: #fdf3f3; }
+.banner p { margin: 0.2rem 0; }
+form.login { display: grid; gap: 0.75rem; max-width: 22rem; }
+form.login input { font: inherit; padding: 0.4rem; }
+form.login button { font: inherit; padding: 0.5rem; }
+svg, img { max-width: 100%; height: auto; }
+.disclaimer { border-top: 1px solid #e0e0e0; margin-top: 2rem; color: #666; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<nav>
+{% if banner is not none %}
+{% for name in pages %}
+{% if name == 'overview' %}
+<a href="/?lang={{ lang }}"{% if page in ('overview', 'symbol') %} class="current"{% endif %}>{{ t('nav.overview') }}</a>
+{% elif name == 'performance' %}
+<a href="/performance?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.performance') }}</a>
+{% else %}
+<a href="/approvals?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.approvals') }}{% if banner.pending_approvals %} ({{ banner.pending_approvals }}){% endif %}</a>
+{% endif %}
+{% endfor %}
+{% endif %}
+<span class="spacer"></span>
+<a href="{{ path }}?lang={{ other_lang }}" hreflang="{{ other_lang }}">{% if other_lang == 'en' %}{{ t('lang.en') }}{% else %}{{ t('lang.vi') }}{% endif %}</a>
+{% if banner is not none %}
+<form method="post" action="/logout"><button type="submit">{{ t('nav.logout') }}</button></form>
+{% endif %}
+</nav>
+{% if banner is not none %}
+{% include 'banner.html.j2' %}
+{% endif %}
+{% block content %}{% endblock %}
+</body>
+</html>

@@ -7,6 +7,7 @@ import typer
 
 from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -106,14 +107,21 @@ def evaluate(
         typer.Option(
             "--date",
             formats=["%Y-%m-%d"],
-            help="Ngày dữ liệu để xét đáo hạn, mặc định ngày có giá mới nhất.",
+            help=bilingual(
+                "Ngày dữ liệu để xét đáo hạn, mặc định ngày có giá mới nhất.",
+                "Data day used to decide maturity, defaults to the latest day with prices.",
+            ),
         ),
     ] = None,
     rescore: Annotated[
         bool,
         typer.Option(
             "--rescore",
-            help="Chấm lại cả dự báo đã có kết quả; chỉ ghi dòng thay thế khi kết quả khác.",
+            help=bilingual(
+                "Chấm lại cả dự báo đã có kết quả; chỉ ghi dòng thay thế khi kết quả khác.",
+                "Score again forecasts that already have results; writes a replacement row "
+                "only when the result differs.",
+            ),
         ),
     ] = False,
     config: ConfigOption = None,
@@ -143,4 +151,9 @@ def evaluate(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(evaluate)
+    app.command(
+        help=bilingual(
+            "Chấm các dự báo đã đáo hạn và lưu kết quả.",
+            "Score the matured forecasts and store the results.",
+        )
+    )(evaluate)

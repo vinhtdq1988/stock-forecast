@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ c.t('title') }} — {{ data.session }}</title>
+<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; margin: 0 auto; max-width: 60rem; padding: 1rem; line-height: 1.5; }
+h1 { font-size: 1.4rem; } h2 { font-size: 1.15rem; margin-top: 2rem; } h3 { font-size: 1rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { border-bottom: 1px solid #e0e0e0; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+.scroll { overflow-x: auto; }
+.muted { color: #666; }
+.up { color: #1c8a4b; } .down { color: #c23a3a; } .side { color: #666; }
+.quality-good { color: #1c8a4b; font-weight: 600; } .quality-bad { color: #c23a3a; font-weight: 600; }
+svg { max-width: 100%; height: auto; }
+.disclaimer { border-top: 1px solid #e0e0e0; margin-top: 2rem; color: #666; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<h1>{{ c.t('title') }} — {{ data.session }}</h1>
+<p class="muted">{{ c.t('model_spec') }}: <code>{{ data.model_spec_version or '—' }}</code> · {{ c.t('generated_at') }}: {{ data.generated_at.strftime('%Y-%m-%d %H:%M') }}</p>
+
+<h2>{{ c.t('overview') }}</h2>
+{% if data.overview %}
+<div class="scroll"><table>
+<thead><tr><th>{{ c.t('col.symbol') }}</th><th>{{ c.t('col.horizon') }}</th><th>{{ c.t('col.label') }}</th><th>{{ term|capitalize }}</th><th>{{ c.t('col.agreement') }}</th><th>{{ c.t('col.change') }}</th></tr></thead>
+<tbody>
+{% for row in data.overview %}
+<tr><td>{{ row.symbol }}</td><td>{{ row.horizon }}</td><td class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[row.label] }}">{{ c.label(row.label) }}{% if row.uncertain %} <span class="muted">({{ c.t('uncertain') }})</span>{% endif %}</td><td>{{ row.score|pct }}</td><td>{{ row.agreement|pct }}</td><td>{{ c.change(row) }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% else %}
+<p>{{ c.t('no_forecasts') }}</p>
+{% endif %}
+
+<h2>{{ c.t('symbols') }}</h2>
+{% for section in data.symbols %}
+<h3>{{ section.symbol }}</h3>
+<ul>
+{% for row in section.forecasts %}
+<li><strong>{{ row.horizon }}</strong>: {{ c.label(row.label) }}, {{ term }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}</li>
+{% endfor %}
+</ul>
+{% if charts.get(section.symbol) %}
+{{ charts[section.symbol]|safe }}
+{% else %}
+<p class="muted">{{ c.t('no_chart') }}</p>
+{% endif %}
+<p class="muted">{{ c.t('data_status') }}: {{ c.t('last_bar') }} {{ section.data.last_bar or '—' }}; {{ c.t('quality_checked') }}: {{ c.t('answer_yes') if section.data.quality_checked else c.t('answer_no') }}; {{ c.t('adjusted') }}: {{ c.t('answer_yes') if section.data.adjusted else c.t('answer_no') }}{% if section.data.stale %}; {{ c.t('stale') }}{% endif %}.</p>
+{% endfor %}
+
+<h2>{{ c.t('missing') }}</h2>
+{% if data.missing %}
+<ul>
+{% for item in data.missing %}
+<li><strong>{{ item.symbol }}</strong>: {{ c.reason(item.reason) }} <span class="muted">({{ c.t('last_bar') }} {{ item.data.last_bar or '—' }})</span></li>
+{% endfor %}
+</ul>
+{% else %}
+<p>{{ c.t('missing_none') }}</p>
+{% endif %}
+
+<h2>{{ scorecard.title }}</h2>
+{% if scorecard.empty %}
+<p>{{ scorecard.empty }}</p>
+{% endif %}
+{% for spec in scorecard.specs %}
+<h3>{{ c.t('scorecard_spec') }} <code>{{ spec.model_spec_version }}</code> ({{ c.t('scorecard_day') }} {{ spec.data_day }})</h3>
+{% if spec.band_note %}
+<p class="muted">{{ spec.band_note }}</p>
+{% endif %}
+{% if spec.rows %}
+<div class="scroll"><table>
+<thead><tr><th>{{ c.t('col.horizon') }}</th><th>{{ c.t('col.window') }}</th><th>n</th><th>{{ c.t('col.status') }}</th>{% for metric in spec.rows[-1].metrics %}<th>{{ metric.label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in spec.rows %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.window_label }}</td><td>{{ row.n }}</td><td>{{ row.status_text }}</td>{% for metric in row.metrics %}<td>{{ metric.value }}{% if metric.interval %} <span class="muted">({{ metric.interval }})</span>{% endif %}{% if metric.note %} <span class="{{ 'quality-' ~ metric.quality if metric.quality in ('good', 'bad') else 'muted' }}">{{ metric.note }}</span>{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% for found in spec.baselines %}
+<p class="muted">{{ found.horizon }} · {{ found.metric }}: {% for name, diff in found.items %}{{ name }} {{ diff }}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+{% endfor %}
+{% endfor %}
+
+<h2>{{ c.t('alerts') }}</h2>
+{% if data.alerts %}
+<ul>
+{% for alert in data.alerts %}
+<li><strong>{{ alert.kind }}</strong> ({{ alert.subject }}): {{ alert.message }}{% if alert.occurrences > 1 %} ×{{ alert.occurrences }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}
+<p>{{ c.t('alerts_none') }}</p>
+{% endif %}
+</body>
+</html>

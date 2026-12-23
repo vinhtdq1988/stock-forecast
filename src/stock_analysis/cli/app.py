@@ -8,10 +8,14 @@ import sys
 import typer
 
 from stock_analysis.cli import commands
+from stock_analysis.cli.help_text import bilingual
 
 app = typer.Typer(
     name="sa",
-    help="Dự báo xu thế cổ phiếu Việt Nam từ dữ liệu cuối ngày.",
+    help=bilingual(
+        "Dự báo xu thế cổ phiếu Việt Nam từ dữ liệu cuối ngày.",
+        "Forecast Vietnamese stock trends from end-of-day data.",
+    ),
     no_args_is_help=True,
     add_completion=False,
     pretty_exceptions_enable=False,

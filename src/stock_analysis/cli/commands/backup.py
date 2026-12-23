@@ -7,13 +7,27 @@ import typer
 
 from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption
 from stock_analysis.pipeline.backup import run_restore
 
-commands = typer.Typer(help="Sao lưu, khôi phục và kiểm tra kho sao lưu.", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual(
+        "Sao lưu, khôi phục và kiểm tra kho sao lưu.",
+        "Back up, restore and verify the backup repository.",
+    ),
+    no_args_is_help=True,
+)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Sao lưu ngay: cơ sở dữ liệu, cấu hình, dữ liệu thô và kết quả. Chạy được cả khi tắt "
+        "sao lưu tự động (`backup.enabled: false`).",
+        "Back up now: database, configuration, raw data and results. Works even when "
+        "automatic backup is off (`backup.enabled: false`).",
+    )
+)
 def run(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Sao lưu ngay: cơ sở dữ liệu, cấu hình, dữ liệu thô và kết quả. Chạy được cả khi tắt
     sao lưu tự động (`backup.enabled: false`)."""
@@ -28,7 +42,13 @@ def run(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_with_disclaimer("backup_run", as_json=as_json, action=action)
 
 
-@commands.command("list")
+@commands.command(
+    "list",
+    help=bilingual(
+        "Các snapshot trong kho, cũ nhất trước.",
+        "Snapshots in the repository, oldest first.",
+    ),
+)
 def list_(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Các snapshot trong kho, cũ nhất trước."""
 
@@ -46,14 +66,33 @@ def list_(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_with_disclaimer("backup_list", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Khôi phục một snapshot vào thư mục mới và đối chiếu từng file với `manifest.json`. "
+        "Lệnh không bao giờ ghi đè dữ liệu đang dùng.",
+        "Restore a snapshot into a new directory and check every file against "
+        "`manifest.json`. It never overwrites data in use.",
+    )
+)
 def restore(
     to: Annotated[
         Path,
-        typer.Option("--to", help="Thư mục đích; phải chưa có hoặc rỗng."),
+        typer.Option(
+            "--to",
+            help=bilingual(
+                "Thư mục đích; phải chưa có hoặc rỗng.",
+                "Target directory; must not exist or must be empty.",
+            ),
+        ),
     ],
     snapshot: Annotated[
-        str | None, typer.Option("--snapshot", help="Mã snapshot (mặc định: mới nhất).")
+        str | None,
+        typer.Option(
+            "--snapshot",
+            help=bilingual(
+                "Mã snapshot (mặc định: mới nhất).", "Snapshot id (default: the latest)."
+            ),
+        ),
     ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
@@ -77,7 +116,12 @@ def restore(
     run_with_disclaimer("backup_restore", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Kiểm tra toàn vẹn của kho (`restic check`).",
+        "Check the integrity of the repository (`restic check`).",
+    )
+)
 def verify(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Kiểm tra toàn vẹn của kho (`restic check`)."""
 

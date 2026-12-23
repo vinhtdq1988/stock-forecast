@@ -12,6 +12,7 @@ from stock_analysis.adapters.scheduler.loop import HEARTBEAT_FILE, install_stop_
 from stock_analysis.cli.commands.analyze import fill_result, run_with_disclaimer
 from stock_analysis.cli.commands.evaluate import evaluation_line, evaluation_summary
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -29,7 +30,11 @@ from stock_analysis.pipeline.ingest import latest_session
 from stock_analysis.pipeline.install_marker import record_first_install
 
 commands = typer.Typer(
-    help="Chạy đủ các bước: nạp, kiểm tra, điều chỉnh, phân tích.", no_args_is_help=True
+    help=bilingual(
+        "Chạy đủ các bước: nạp, kiểm tra, điều chỉnh, phân tích.",
+        "Run all the steps: ingest, check, adjust, analyze.",
+    ),
+    no_args_is_help=True,
 )
 
 
@@ -70,11 +75,19 @@ def fill_daily(
         result.errors.append(ErrorItem(outcome.message, date=day, step="daily"))
 
 
-@commands.command()
+@commands.command(
+    help=bilingual("Chạy đủ các bước cho một phiên.", "Run all the steps for one session.")
+)
 def daily(
     date_: Annotated[
         datetime | None,
-        typer.Option("--date", formats=["%Y-%m-%d"], help="Phiên cần chạy, mặc định gần nhất."),
+        typer.Option(
+            "--date",
+            formats=["%Y-%m-%d"],
+            help=bilingual(
+                "Phiên cần chạy, mặc định gần nhất.", "Session to run, defaults to the latest."
+            ),
+        ),
     ] = None,
     symbols: SymbolsOption = "all",
     config: ConfigOption = None,
@@ -114,7 +127,12 @@ def daily(
     run_with_disclaimer("run_daily", as_json=as_json, action=action, extras=extras)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Tự xét có việc cần làm không rồi chạy. Dành cho bộ lập lịch.",
+        "Decide by itself whether there is work to do, then run it. Meant for the scheduler.",
+    )
+)
 def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Tự xét có việc cần làm không rồi chạy. Dành cho bộ lập lịch."""
     extras: dict[str, Any] = {}
@@ -131,6 +149,7 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
                 clock=context.clock,
                 lock=context.run_lock(),
                 reports_dir=context.reports_dir,
+                post_steps=context.post_steps(),
             )
             result.items.append(
                 {
@@ -180,6 +199,7 @@ def run_loop_cycle(config: Path | None) -> CycleResult:
                 clock=context.clock,
                 lock=context.run_lock(),
                 reports_dir=context.reports_dir,
+                post_steps=context.post_steps(),
             )
 
         result = run_cycle(
@@ -217,10 +237,24 @@ def _cycle_item(cycle: CycleResult) -> dict[str, Any]:
     }
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Vòng lặp cho máy chủ: mỗi chu kỳ chạy `auto`, `monitor`, rồi sao lưu nếu đến hạn. "
+        "Dừng gọn bằng SIGTERM (sau chu kỳ đang chạy). Một chu kỳ lỗi chỉ được ghi log.",
+        "Loop for servers: each cycle runs `auto`, `monitor`, then a backup when due. "
+        "Stops cleanly on SIGTERM (after the running cycle). A failed cycle is only logged.",
+    )
+)
 def loop(
     once: Annotated[
-        bool, typer.Option("--once", help="Chạy đúng một chu kỳ rồi thoát, không chờ.")
+        bool,
+        typer.Option(
+            "--once",
+            help=bilingual(
+                "Chạy đúng một chu kỳ rồi thoát, không chờ.",
+                "Run exactly one cycle, then exit without waiting.",
+            ),
+        ),
     ] = False,
     config: ConfigOption = None,
     as_json: JsonOption = False,

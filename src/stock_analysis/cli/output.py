@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 import typer
 
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.core import run_context
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
 
@@ -22,12 +23,31 @@ EXIT_USAGE = 2
 EXIT_FAILED = 3
 
 SymbolsOption = Annotated[
-    str, typer.Option("--symbols", help="Danh sách mã cách nhau bằng dấu phẩy, hoặc all.")
+    str,
+    typer.Option(
+        "--symbols",
+        help=bilingual(
+            "Danh sách mã cách nhau bằng dấu phẩy, hoặc all.",
+            "Comma-separated symbols, or all.",
+        ),
+    ),
 ]
 ConfigOption = Annotated[
-    Path | None, typer.Option("--config", help="File cấu hình ghi đè config/default.yaml.")
+    Path | None,
+    typer.Option(
+        "--config",
+        help=bilingual(
+            "File cấu hình ghi đè config/default.yaml.",
+            "Config file that overrides config/default.yaml.",
+        ),
+    ),
 ]
-JsonOption = Annotated[bool, typer.Option("--json", help="In kết quả cho máy đọc.")]
+JsonOption = Annotated[
+    bool,
+    typer.Option(
+        "--json", help=bilingual("In kết quả cho máy đọc.", "Print machine-readable output.")
+    ),
+]
 
 logger = logging.getLogger(__name__)
 

@@ -1,0 +1,136 @@
+# Hợp đồng: dashboard chỉ đọc và API (FR-015…FR-019)
+
+Dashboard cho người dùng xem dự báo, giải thích và hiệu quả thực tế. Nó **chỉ đọc**: duyệt, khôi phục và promotion làm bằng dòng lệnh.
+
+## Trạng thái
+
+| Phần | Trạng thái | Nơi |
+|---|---|---|
+| Xác thực: băm mật khẩu, token phiên, giới hạn đăng nhập sai | Xong, có test | `web/auth.py` |
+| Chọn ngôn ngữ và `t()` | Xong, có test | `web/i18n.py` |
+| View, banner sức khỏe, payload của API | Xong, có test | `web/views.py`, `web/banner.py` |
+| Trang HTML (template) | Xong, có test | `web/render.py`, `web/templates/` |
+| Kho mở chỉ đọc | Xong, có test | `adapters/storage/sqlite/connection.py` |
+| Route HTTP, `sa serve`, `sa auth`, service `web` và `proxy` | **Chưa làm** | Chờ chủ dự án chạy `uv add fastapi uvicorn` và `uv lock` |
+
+Các mục dưới đây mô tả hợp đồng đích. Phần “chưa làm” sẽ được cài theo đúng hợp đồng này.
+
+## Route
+
+| Route | Xác thực | Nội dung |
+|---|---|---|
+| `GET /healthz` | Không | Chỉ “còn sống”, không có dữ liệu |
+| `GET /login`, `POST /login`, `POST /logout` | — | Đây là hai route `POST` duy nhất |
+| `GET /` | Phiên | Tổng quan 5 mã × 2 khung |
+| `GET /symbols/{mã}` | Phiên | Giải thích, lý do ngược chiều, vùng giá, đóng góp từng phương pháp, biểu đồ |
+| `GET /performance` | Phiên | Bảng điểm, baseline, dải kỳ vọng |
+| `GET /approvals` | Phiên | Rỗng cho đến khi có học tự động |
+| `GET /figures/{ngày}/{mã}.svg` | Phiên | Hình đã vẽ sẵn; kiểm ngày và mã theo danh sách cấu hình |
+| `GET /api/...` | Phiên hoặc khóa API | JSON, xem dưới |
+
+Mọi route khác ngoài `/healthz` và `/login` yêu cầu đăng nhập; `/docs` và `/openapi.json` bị tắt. Trang chưa đăng nhập vẫn có chân trang miễn trừ.
+
+## API
+
+Tiền tố `/api`. Mọi phản hồi có `lang` và `disclaimer` (cả hai ngôn ngữ). Ngôn ngữ chọn theo thứ tự: tham số `lang`, cookie, `delivery.language`; giá trị lạ bị bỏ qua.
+
+| Endpoint | Nội dung chính |
+|---|---|
+| `GET /api/health` | `healthy`, `latest_data`, `expected_session`, `sessions_behind`, `stale`, `missed_sessions`, `open_alerts`, `pending_approvals` |
+| `GET /api/symbols` | Mỗi mã: `symbol`, `last_bar`, `suspended` |
+| `GET /api/forecasts`, `/api/forecasts/latest` | Dự báo thật, mới nhất trước, chia trang. Có `page`, `page_size`, `total`, `items` |
+| `GET /api/forecasts/{id}` | Một dự báo kèm `explanation` (`vi`, `en`) |
+| `GET /api/scorecard` | Snapshot mới nhất của từng model spec |
+| `GET /api/monitor` | `safe_mode` (là `null` cho đến khi có chế độ an toàn, **không** trả `false` giả), `alerts`, `missed_sessions` |
+| `GET /api/approvals` | `items`, rỗng cho đến khi có học tự động |
+| `GET /api/experiments` | Sổ thí nghiệm |
+| `GET /api/backtests`, `/api/backtests/{run_id}` | Các lần backtest |
+| `GET /api/data-status` | Tình trạng dữ liệu từng mã: `last_bar`, `quality_checked`, `adjusted`, `stale` |
+
+Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chuỗi ISO khi trả JSON. Mã hoặc id không có thì trả 404.
+
+## Phiên và cookie
+
+| Mục | Quy định |
+|---|---|
+| Cookie phiên | `HttpOnly`, `SameSite=Strict`, `Secure` (theo `delivery.dashboard.cookie_secure`, mặc định bật) |
+| Token | `<thân base64url>.<chữ ký HMAC-SHA256>`; thân chỉ có tên người dùng và hạn |
+| Hạn | `delivery.dashboard.session_hours` (mặc định 12) |
+| Đăng nhập sai | Quá `login_max_attempts` (5) lần trong `login_window_minutes` (10) thì bị chặn; đăng nhập đúng không bị tính. Thông báo không nói sai tên hay sai mật khẩu |
+| Mật khẩu | Băm `scrypt`, định dạng `scrypt$n$r$p$muối$băm`, so sánh hằng thời gian |
+| Khóa API | Gửi trong tiêu đề của yêu cầu; máy chủ chỉ giữ bản băm |
+
+## Tiêu đề bảo mật
+
+| Tiêu đề | Giá trị |
+|---|---|
+| `Content-Security-Policy` | `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Cache-Control` | `no-store` cho trang và API |
+
+Trang HTML không có thẻ `<script>`. Mọi giá trị chèn vào trang được thoát ký tự. Biểu đồ nhúng bằng thẻ ảnh, nên trình duyệt coi SVG là ảnh và không chạy mã trong đó.
+
+## Biến môi trường
+
+Chỉ nằm trong `.env` mode 600 trên máy chủ. Không bao giờ vào mã, cấu hình, log hay tài liệu.
+
+| Biến | Ghi chú |
+|---|---|
+| `DASHBOARD_USER`, `DASHBOARD_PASSWORD_HASH` | Bản băm `scrypt` do `sa auth hash-password` in ra |
+| `DASHBOARD_SESSION_SECRET` | Khóa ký phiên; deploy tạo một lần và giữ khi cài lại |
+| `API_KEY_HASH` | Bản băm của khóa API do `sa auth new-api-key` tạo |
+| `DASHBOARD_DOMAIN`, `DASHBOARD_PORT` | Tùy chọn, cho service `proxy` |
+
+Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến. Không có chế độ chạy không xác thực.
+
+## Trang
+
+| Trang | Quy tắc hiển thị |
+|---|---|
+| Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ |
+| Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất |
+| Chi tiết mã | Thiếu hình thì ghi “chưa có biểu đồ”, trang vẫn hiện |
+| Hiệu quả thực tế | Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy, **không có lớp CSS tốt hay xấu** |
+| Chờ duyệt | Trạng thái rỗng kèm nhắc duyệt bằng dòng lệnh |
+
+## Khung `payload` của snapshot bảng điểm
+
+```json
+{
+  "band_reason": null,
+  "cells": [
+    {
+      "kind": "all",
+      "scope": "all",
+      "horizon": "h5",
+      "window": "all",
+      "n": 120,
+      "n_effective": 96,
+      "status": "ok",
+      "reason": null,
+      "band_reason": null,
+      "metrics": {
+        "balanced_accuracy": {
+          "value": 0.41,
+          "ci": [0.35, 0.47],
+          "band": [0.33, 0.45],
+          "position": "within",
+          "quality": "neutral",
+          "baseline_diff": {"random": {"diff": 0.08, "ci": [0.02, 0.14]}}
+        }
+      }
+    }
+  ]
+}
+```
+
+| Trường | Ý nghĩa |
+|---|---|
+| `kind` | `all`, `symbol` hoặc `analyzer` |
+| `scope` | `all`, mã hoặc tên phương pháp |
+| `window` | `all` hoặc số phiên (`"60"`, `"120"`, `"250"`) |
+| `status` | `ok` hoặc `insufficient` |
+| `reason` | Khi `insufficient`: `window_not_full` hoặc `low_effective_samples` |
+| `band_reason` | Vì sao không có dải: `no_backtest` hoặc `backtest_too_short` |
+| `quality` | `good`, `bad`, `neutral` hoặc `none`; ô `insufficient` luôn là `none` |

@@ -8,6 +8,7 @@ import typer
 
 from stock_analysis.cli.commands.alerts import alert_line
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import (
     CommandResult,
     ConfigOption,
@@ -87,7 +88,11 @@ def fill_health(result: CommandResult, report: HealthReport, alerts: Sequence[Al
 def health(
     since: Annotated[
         datetime | None,
-        typer.Option("--since", formats=["%Y-%m-%d"], help="Xét các phiên từ ngày này."),
+        typer.Option(
+            "--since",
+            formats=["%Y-%m-%d"],
+            help=bilingual("Xét các phiên từ ngày này.", "Check sessions from this date on."),
+        ),
     ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
@@ -111,4 +116,9 @@ def health(
 
 
 def register(app: typer.Typer) -> None:
-    app.command()(health)
+    app.command(
+        help=bilingual(
+            "Xem tình trạng chạy tự động và các phiên bị lỡ.",
+            "Show the state of the automatic runs and any missed sessions.",
+        )
+    )(health)

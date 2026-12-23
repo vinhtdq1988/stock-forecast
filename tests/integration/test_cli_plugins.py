@@ -54,7 +54,9 @@ def test_plugins_list_shows_every_plugin_with_its_columns(temp_config: Path) -> 
         "indicator",
         "analyzer",
         "aggregator",
+        "exporter",
     }
+    assert {item["id"] for item in found if item["kind"] == "exporter"} == {"markdown", "html"}
     for item in found:
         assert set(item) == {"kind", "id", "version", "source", "enabled"}
         assert item["source"] == "builtin"
@@ -70,6 +72,15 @@ def test_plugins_list_filters_by_kind(temp_config: Path) -> None:
     found = items(temp_config, "plugins", "list", "--kind", "aggregator")
 
     assert [(item["kind"], item["id"]) for item in found] == [("aggregator", "weighted_vote")]
+
+
+def test_plugins_list_shows_the_exporters(temp_config: Path) -> None:
+    found = items(temp_config, "plugins", "list", "--kind", "exporter")
+
+    assert [(item["id"], item["source"], item["enabled"]) for item in found] == [
+        ("html", "builtin", True),
+        ("markdown", "builtin", True),
+    ]
 
 
 def test_an_unknown_kind_is_a_usage_error(temp_config: Path) -> None:

@@ -18,13 +18,17 @@ from stock_analysis.config.schema import AppConfig
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
+from stock_analysis.core.explain import ExplainTemplates, explain
 from stock_analysis.core.fingerprint import data_fingerprint
 from stock_analysis.core.forecasting import DayResult, ForecastModel, forecast_days
 from stock_analysis.core.live import is_live_eligible
 from stock_analysis.core.models import (
+    LANGUAGES,
     ConfigVersion,
     Forecast,
+    ForecastExplanation,
     Instrument,
+    Language,
     RunRecord,
     RunStatus,
     Signal,
@@ -53,6 +57,8 @@ class AnalysisSetup:
     code_commit: str
     code_dirty: bool
     index_code: str
+    # Mẫu câu để sinh giải thích hai ngôn ngữ cùng lúc lưu dự báo (FR-012).
+    templates: ExplainTemplates
 
 
 @dataclass
@@ -66,6 +72,8 @@ class SymbolAnalysis:
     analyzer_errors: dict[str, str] = field(default_factory=dict)
     signals: list[Signal] = field(default_factory=list)
     forecasts: list[Forecast] = field(default_factory=list)
+    # Giải thích đã lưu, theo `forecast_id` rồi theo ngôn ngữ.
+    explanations: dict[str, dict[Language, str]] = field(default_factory=dict)
     error: str | None = None
 
 
@@ -77,6 +85,8 @@ class AnalyzeResult:
     as_of: date
     symbols: list[SymbolAnalysis]
     warnings: list[str] = field(default_factory=list)
+    # Ngôn ngữ để in giải thích ra màn hình (`delivery.language`).
+    language: Language = "vi"
 
     @property
     def status(self) -> StepStatus:
@@ -184,10 +194,43 @@ class _Analysis:
             history_start=config.analysis.history_start,
             as_of=self.as_of,
         )
-        item.signals, item.forecasts = self._with_provenance(day, input_hash)
-        repository.save_forecasts(self.run_id, item.signals, item.forecasts)
+        signals, forecasts = self._with_provenance(day, input_hash)
+        stored = self._explanations(signals, forecasts)
+        # Giải thích đi cùng transaction với dự báo: lỗi thì không lưu cái nào, và mã không có dự
+        # báo nào được báo là đã phân tích.
+        repository.save_forecasts(
+            self.run_id,
+            signals,
+            forecasts,
+            [entry for entries in stored.values() for entry in entries],
+        )
+        item.signals, item.forecasts = signals, forecasts
+        item.explanations = {
+            forecast_id: {entry.lang: entry.text for entry in entries}
+            for forecast_id, entries in stored.items()
+        }
         if item.analyzer_errors:
             item.status = "failed"
+
+    def _explanations(
+        self, signals: Sequence[Signal], forecasts: Sequence[Forecast]
+    ) -> dict[str, list[ForecastExplanation]]:
+        """Giải thích của từng dự báo ở cả hai ngôn ngữ, sinh một lần và lưu nguyên văn."""
+        setup = self.setup
+        return {
+            forecast.forecast_id or "": [
+                ForecastExplanation(
+                    forecast_id=forecast.forecast_id or "",
+                    lang=lang,
+                    text=explain(
+                        forecast, signals, setup.templates, setup.config.explanation, lang
+                    ),
+                    template_version=setup.templates.version,
+                )
+                for lang in LANGUAGES
+            ]
+            for forecast in forecasts
+        }
 
     def _with_provenance(
         self, day: DayResult, input_hash: str
@@ -328,5 +371,9 @@ def run_analyze(
             )
         )
     return AnalyzeResult(
-        run_id=run_id, as_of=target, symbols=items, warnings=_traceability_warnings(setup, items)
+        run_id=run_id,
+        as_of=target,
+        symbols=items,
+        warnings=_traceability_warnings(setup, items),
+        language=config.delivery.language,
     )

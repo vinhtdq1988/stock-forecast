@@ -111,7 +111,9 @@ schedule:
   wake_to_run: false
 
 evaluation: {revision_tolerance: 0.005}   # dung sai khi chấm lại sau điều chỉnh giá (chấm điểm hằng ngày)
-monitoring: {disk_percent_max: 80, data_stale_sessions: 1}   # ngưỡng cảnh báo: đĩa đầy (%), dữ liệu cũ (số phiên)
+monitoring: {disk_percent_max: 80, data_stale_sessions: 1, scorecard_windows: [60, 120, 250], scorecard_band: [0.05, 0.95], min_effective_samples: 30}   # đĩa đầy (%), dữ liệu cũ (số phiên); scorecard: cửa sổ (số phiên có kết quả), dải kỳ vọng (phân vị), số mẫu hiệu dụng tối thiểu
+explanation: {max_same_direction: 3, max_opposing: 2}   # số lý do cùng hướng và ngược hướng trong câu giải thích
+delivery: {language: vi, dashboard: {session_hours: 12, cookie_secure: true, login_max_attempts: 5, login_window_minutes: 10, page_size: 50}}   # ngôn ngữ mặc định: vi | en; dashboard: hạn phiên (giờ), cookie Secure, giới hạn đăng nhập sai (số lần, số phút), cỡ trang API. Mật khẩu và khóa nằm ở biến môi trường
 # Sao lưu ra ngoài máy chủ. Địa chỉ và mật khẩu kho nằm ở biến môi trường, không nằm ở đây.
 backup: {enabled: false, every_hours: 24, max_age_hours: 36, keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}

@@ -7,8 +7,11 @@ from datetime import date
 from typing import Any
 
 from stock_analysis.adapters.storage.sqlite.connection import SqliteDatabase, transaction
-from stock_analysis.core.models import Forecast, RawFile, Signal
+from stock_analysis.core.models import Forecast, ForecastExplanation, RawFile, Signal
 
+_EXPLANATION_COLUMNS = ("forecast_id", "lang", "text", "template_version", "backfilled")
+# Số mã dự báo tối đa trong một câu `IN (...)`.
+_BATCH = 500
 _SIGNAL_COLUMNS = (
     "signal_id",
     "run_id",
@@ -96,7 +99,11 @@ class SqliteForecasts(SqliteDatabase):
     """Lưu tín hiệu và dự báo trong SQLite; không có thao tác sửa hay xóa."""
 
     def save_forecasts(
-        self, run_id: str, signals: Sequence[Signal], forecasts: Sequence[Forecast]
+        self,
+        run_id: str,
+        signals: Sequence[Signal],
+        forecasts: Sequence[Forecast],
+        explanations: Sequence[ForecastExplanation] = (),
     ) -> None:
         for signal in signals:
             if signal.signal_id is None:
@@ -128,6 +135,36 @@ class SqliteForecasts(SqliteDatabase):
             connection.executemany(_insert("signals", _SIGNAL_COLUMNS), signal_rows)
             connection.executemany(_insert("forecasts", _FORECAST_COLUMNS), forecast_rows)
             connection.executemany(_insert("forecast_signals", ("forecast_id", "signal_id")), links)
+            connection.executemany(
+                _insert("forecast_explanations", _EXPLANATION_COLUMNS),
+                _explanation_rows(explanations),
+            )
+
+    def save_explanations(self, explanations: Sequence[ForecastExplanation]) -> None:
+        with transaction(self.connection) as connection:
+            connection.executemany(
+                _insert("forecast_explanations", _EXPLANATION_COLUMNS),
+                _explanation_rows(explanations),
+            )
+
+    def load_explanations(self, forecast_ids: Sequence[str]) -> list[ForecastExplanation]:
+        found: list[ForecastExplanation] = []
+        # Theo lô, vì SQLite giới hạn số tham số của một câu lệnh.
+        for start in range(0, len(forecast_ids), _BATCH):
+            chunk = list(forecast_ids[start : start + _BATCH])
+            marks = ", ".join("?" * len(chunk))
+            rows = self.connection.execute(
+                f"SELECT {', '.join(_EXPLANATION_COLUMNS)} FROM forecast_explanations "
+                f"WHERE forecast_id IN ({marks}) ORDER BY rowid",
+                chunk,
+            )
+            found += [
+                ForecastExplanation.model_validate(
+                    {**dict(row), "backfilled": bool(row["backfilled"])}
+                )
+                for row in rows
+            ]
+        return found
 
     def load_signals(
         self,
@@ -198,6 +235,19 @@ class SqliteForecasts(SqliteDatabase):
         return [_forecast(row, references.get(row["forecast_id"], [])) for row in rows]
 
 
+def _explanation_rows(explanations: Sequence[ForecastExplanation]) -> list[list[Any]]:
+    return [
+        [
+            item.forecast_id,
+            item.lang,
+            item.text,
+            item.template_version,
+            int(item.backfilled),
+        ]
+        for item in explanations
+    ]
+
+
 def _signal(row: sqlite3.Row) -> Signal:
     values = dict(row)
     del values["run_id"]
@@ -208,7 +258,12 @@ def _signal(row: sqlite3.Row) -> Signal:
 
 
 def _forecast(row: sqlite3.Row, signal_ids: list[str]) -> Forecast:
-    values = dict(row)
+    return forecast_from_values(dict(row), signal_ids)
+
+
+def forecast_from_values(values: dict[str, Any], signal_ids: list[str]) -> Forecast:
+    """Dựng `Forecast` từ các cột của bảng `forecasts` (hoặc view `scoring_forecasts`)."""
+    values = dict(values)
     for name in _FORECAST_JSON:
         values[name] = json.loads(values[name])
     for name in ("uncertain", "calibrated", "safe_mode", "code_dirty", "live_eligible"):

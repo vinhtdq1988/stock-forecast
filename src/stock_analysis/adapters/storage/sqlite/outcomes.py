@@ -6,14 +6,18 @@ from collections.abc import Sequence
 from typing import Any
 
 from stock_analysis.adapters.storage.sqlite.connection import transaction
-from stock_analysis.adapters.storage.sqlite.forecasts import SqliteForecasts
+from stock_analysis.adapters.storage.sqlite.forecasts import SqliteForecasts, forecast_from_values
 from stock_analysis.core.models import (
     BaselineOutcome,
     Forecast,
     ForecastOutcome,
     OutcomeBatch,
+    ScoredForecast,
     SignalOutcome,
 )
+
+# Tiền tố đặt cho cột của kết quả trong truy vấn nối, để không đụng cột cùng tên của dự báo.
+_OUTCOME_PREFIX = "o__"
 
 _OUTCOME_COLUMNS = (
     "outcome_id",
@@ -128,6 +132,13 @@ class SqliteOutcomes(SqliteForecasts):
         )
         return [_baseline(row) for row in rows.fetchall()]
 
+    def scoring_rows(self, *, model_spec_version: str | None = None) -> list[ScoredForecast]:
+        filtered = model_spec_version is not None
+        rows = self.connection.execute(
+            _scoring_query(filtered=filtered), [model_spec_version] if filtered else []
+        ).fetchall()
+        return [_scored_forecast(row) for row in rows]
+
     def forecasts_without_outcome(self, *, symbol: str | None = None) -> list[Forecast]:
         clause, params = ("", []) if symbol is None else (" AND f.symbol = ?", [symbol])
         return self._forecasts(
@@ -138,12 +149,66 @@ class SqliteOutcomes(SqliteForecasts):
         )
 
 
+def _scoring_query(*, filtered: bool) -> str:
+    """Một truy vấn nối: dự báo thật đầu tiên, kết quả `ok` hiện hành, baseline và phương pháp.
+
+    Baseline và phương pháp gom thành JSON ngay trong câu lệnh, để không phải hỏi lại từng dòng.
+    """
+    outcome = ", ".join(f"o.{name} AS {_OUTCOME_PREFIX}{name}" for name in _OUTCOME_COLUMNS)
+    baselines = ", ".join(f"'{name}', b.{name}" for name in _BASELINE_COLUMNS[1:])
+    signals = ", ".join(f"'{name}', s.{name}" for name in _SIGNAL_COLUMNS[1:])
+    where = " WHERE f.model_spec_version = ?" if filtered else ""
+    return (
+        f"SELECT f.*, {outcome}, "
+        f"(SELECT json_group_array(json_object({baselines})) FROM baseline_outcomes b "
+        "WHERE b.outcome_id = o.outcome_id) AS baselines_json, "
+        f"(SELECT json_group_array(json_object({signals})) FROM signal_outcomes s "
+        "WHERE s.outcome_id = o.outcome_id) AS signals_json "
+        "FROM scoring_outcomes o JOIN scoring_forecasts f ON f.forecast_id = o.forecast_id"
+        f"{where} ORDER BY f.as_of_date, f.symbol, f.horizon, f.model_spec_version, f.forecast_id"
+    )
+
+
+def _scored_forecast(row: sqlite3.Row) -> ScoredForecast:
+    names = row.keys()
+    forecast = {
+        name: row[name]
+        for name in names
+        if not name.startswith(_OUTCOME_PREFIX) and name not in ("baselines_json", "signals_json")
+    }
+    outcome = {
+        name[len(_OUTCOME_PREFIX) :]: row[name]
+        for name in names
+        if name.startswith(_OUTCOME_PREFIX)
+    }
+    return ScoredForecast(
+        forecast=forecast_from_values(forecast, []),
+        outcome=_outcome_from(outcome),
+        baselines=tuple(
+            BaselineOutcome.model_validate(item) for item in json.loads(row["baselines_json"])
+        ),
+        signals=tuple(
+            SignalOutcome.model_validate(
+                _with_bools(item, ("hit", "directional_hit", "informative"))
+            )
+            for item in json.loads(row["signals_json"])
+        ),
+    )
+
+
+def _with_bools(item: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
+    """Đổi các cột 0/1 của SQLite thành đúng/sai; `None` giữ nguyên."""
+    return {**item, **{name: None if item[name] is None else bool(item[name]) for name in names}}
+
+
 def _outcome(row: sqlite3.Row) -> ForecastOutcome:
-    values = dict(row)
-    values["data_snapshot"] = json.loads(values["data_snapshot"])
-    for name in ("hit", "directional_hit", "code_dirty"):
-        values[name] = None if values[name] is None else bool(values[name])
-    return ForecastOutcome.model_validate(values)
+    return _outcome_from(dict(row))
+
+
+def _outcome_from(values: dict[str, Any]) -> ForecastOutcome:
+    found = _with_bools(values, ("hit", "directional_hit", "code_dirty"))
+    found["data_snapshot"] = json.loads(found["data_snapshot"])
+    return ForecastOutcome.model_validate(found)
 
 
 def _signal(row: sqlite3.Row) -> SignalOutcome:

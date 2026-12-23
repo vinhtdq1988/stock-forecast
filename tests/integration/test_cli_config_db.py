@@ -97,7 +97,24 @@ def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
     assert len(item["config_version"]) == len(item["model_spec_version"]) == 12
     assert item["config"]["labels"]["k"] == 0.5
     assert item["config"]["evaluation"] == {"revision_tolerance": 0.005}
-    assert item["config"]["monitoring"] == {"disk_percent_max": 80, "data_stale_sessions": 1}
+    assert item["config"]["monitoring"] == {
+        "disk_percent_max": 80,
+        "data_stale_sessions": 1,
+        "scorecard_windows": [60, 120, 250],
+        "scorecard_band": [0.05, 0.95],
+        "min_effective_samples": 30,
+    }
+    assert item["config"]["explanation"] == {"max_same_direction": 3, "max_opposing": 2}
+    assert item["config"]["delivery"] == {
+        "language": "vi",
+        "dashboard": {
+            "session_hours": 12,
+            "cookie_secure": True,
+            "login_max_attempts": 5,
+            "login_window_minutes": 10,
+            "page_size": 50,
+        },
+    }
     assert item["model_spec_version"] in result.stdout
     assert "history_start" in result.stdout
 
@@ -147,7 +164,7 @@ def test_status_then_migrate_then_status(temp_config: Path, workdir: Path) -> No
     code, migrated = sa_json("db", "migrate", "--config", config)
     assert code == 0
     assert migrated["items"][0]["previous_version"] == 0
-    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 7
+    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 8
 
     _, after = sa_json("db", "status", "--config", config)
     assert after["items"][0]["pending"] == 0

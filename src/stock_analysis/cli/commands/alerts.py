@@ -6,10 +6,14 @@ import typer
 
 from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
+from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption
 from stock_analysis.core.models import Alert
 
-commands = typer.Typer(help="Xem, kiểm tra và xác nhận cảnh báo.", no_args_is_help=True)
+commands = typer.Typer(
+    help=bilingual("Xem, kiểm tra và xác nhận cảnh báo.", "View, check and acknowledge alerts."),
+    no_args_is_help=True,
+)
 
 
 def alert_line(alert: Alert) -> str:
@@ -28,9 +32,17 @@ def add_alerts(result: CommandResult, alerts: list[Alert]) -> None:
         result.lines.append(alert_line(alert))
 
 
-@commands.command("list")
+@commands.command(
+    "list",
+    help=bilingual(
+        "Các cảnh báo đang mở (mặc định) hoặc tất cả.", "Open alerts (default) or all alerts."
+    ),
+)
 def list_(
-    all_: Annotated[bool, typer.Option("--all", help="Gồm cả cảnh báo đã đóng.")] = False,
+    all_: Annotated[
+        bool,
+        typer.Option("--all", help=bilingual("Gồm cả cảnh báo đã đóng.", "Include closed alerts.")),
+    ] = False,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
@@ -47,7 +59,12 @@ def list_(
     run_with_disclaimer("alerts_list", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Chạy bước `monitor` ngay, rồi in các cảnh báo đang mở.",
+        "Run the `monitor` step now, then print the open alerts.",
+    )
+)
 def check(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     """Chạy bước `monitor` ngay, rồi in các cảnh báo đang mở."""
 
@@ -62,9 +79,22 @@ def check(config: ConfigOption = None, as_json: JsonOption = False) -> None:
     run_with_disclaimer("alerts_check", as_json=as_json, action=action)
 
 
-@commands.command()
+@commands.command(
+    help=bilingual(
+        "Xác nhận đã xử lý một cảnh báo, để đóng nó.",
+        "Acknowledge that an alert was handled, which closes it.",
+    )
+)
 def ack(
-    alert_id: Annotated[int, typer.Argument(help="Số của cảnh báo, xem bằng `sa alerts list`.")],
+    alert_id: Annotated[
+        int,
+        typer.Argument(
+            help=bilingual(
+                "Số của cảnh báo, xem bằng `sa alerts list`.",
+                "Alert number, see `sa alerts list`.",
+            )
+        ),
+    ],
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:

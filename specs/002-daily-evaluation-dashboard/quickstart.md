@@ -119,3 +119,33 @@ docker compose run --rm -v /opt/stock-analysis/restore:/restore app sa backup re
 Lệnh đối chiếu từng file với `manifest.json` và từ chối thư mục đích đã có nội dung. Sau đó chép `db/`, `raw/`, `artifacts/` về `data/` như mục “Khôi phục lên máy chủ sạch” ở [docs/operations.md](../../docs/operations.md), khởi động lại `docker compose up -d` và kiểm `sa health`.
 
 Kiểm kho còn đọc được: `sa backup verify`. Xem các bản đang có: `sa backup list`.
+
+---
+
+## Xem giải thích, bảng điểm và báo cáo ngày (US3)
+
+Mỗi ngày, `sa run daily` và `sa run auto` tự lưu giải thích, chụp bảng điểm và viết báo cáo (bước phụ `report`). Không cần làm gì thêm. Các lệnh dưới đây để xem lại hoặc chạy bù.
+
+| Việc | Lệnh | Ghi chú |
+|---|---|---|
+| Bù giải thích cho dự báo cũ | `sa explain --backfill` | Bản đã có không bao giờ bị ghi đè; bản bù có cờ `backfilled` |
+| Xem bảng điểm | `sa scorecard` | Thêm `--window 60`, `--horizon h5`, `--by symbol` hoặc `--by analyzer` để lọc và nhóm |
+| Xem báo cáo ngày đã lưu | `sa report --type daily --date 2026-05-08 --lang vi` | Có file đã viết thì in lại đúng file; chưa có thì dựng ngay từ dữ liệu đã lưu |
+| Đổi dạng | `--format html` | Mặc định `md` |
+| Báo cáo backtest | `sa report --run-id <id>` | Không đổi so với trước |
+
+Báo cáo nằm ở `data/artifacts/reports/daily/<ngày>/<vi|en>/report.{md,html}`, hình ở `.../figures/`.
+
+Cách đọc bảng điểm:
+
+| Thấy | Nghĩa là |
+|---|---|
+| “chưa có dự báo đáo hạn” | Chưa có dự báo thật nào đủ 5 hoặc 20 phiên để chấm |
+| “chưa đủ mẫu” | Có số và khoảng tin cậy nhưng ít mẫu, **chưa kết luận tốt hay xấu** |
+| “điểm tin cậy” | Con số chưa hiệu chỉnh nên **không phải xác suất** |
+
+Mọi trợ giúp (`sa <lệnh> --help`) có cả tiếng Việt và tiếng Anh.
+
+### Mở dashboard (chưa dùng được)
+
+Giao diện web và API cần thư viện `fastapi` và `uvicorn`, chưa có trong `pyproject.toml`. Lớp trang, banner và xác thực đã xong và có test; phần nối vào HTTP chờ chủ dự án chạy `uv add fastapi uvicorn` rồi `uv lock`. Xem [contracts/dashboard.md](./contracts/dashboard.md) mục “Trạng thái”.

@@ -88,6 +88,24 @@ def test_every_symbol_gets_both_horizons_with_full_provenance(world: World) -> N
     ]
 
 
+def test_the_setup_carries_templates_and_every_forecast_gets_both_languages(
+    world: World,
+) -> None:
+    setup = app_context(world).analysis_setup()
+    result = analyze(world)
+
+    assert setup.templates.version
+    assert set(setup.templates.texts) == {"vi", "en"}
+    for item in result.symbols:
+        assert len(item.forecasts) == 2
+        for forecast in item.forecasts:
+            assert set(item.explanations[forecast.forecast_id or ""]) == {"vi", "en"}
+    stored = world.repository.load_explanations(
+        [f.forecast_id or "" for item in result.symbols for f in item.forecasts]
+    )
+    assert len(stored) == len(SYMBOLS) * 2 * 2
+
+
 def test_the_latest_session_is_the_default_day(world: World) -> None:
     result = analyze(world, as_of=None)
 

@@ -39,8 +39,8 @@ def _codes(labels: pd.Series) -> np.ndarray:
     return np.array([CLASSES.index(label) for label in labels], dtype=np.int64)
 
 
-class _Scored:
-    """Các dự báo đã có nhãn của một khung, dưới dạng mảng."""
+class ScoredFrame:
+    """Các dự báo đã có nhãn của một khung, dưới dạng mảng. Công khai để scorecard dùng lại."""
 
     def __init__(self, frame: pd.DataFrame) -> None:
         self.frame = frame
@@ -79,11 +79,12 @@ class _Scored:
         }
 
 
-class _Resampler:
-    """Bootstrap theo ngày: gom số liệu theo ngày một lần rồi cộng theo từng mẫu."""
+class DayResampler:
+    """Bootstrap theo ngày: gom số liệu theo ngày một lần rồi cộng theo từng mẫu. Công khai để
+    scorecard dùng lại đúng công thức của backtest."""
 
     def __init__(
-        self, scored: _Scored, *, block: int, settings: BootstrapConfig, seed: int
+        self, scored: ScoredFrame, *, block: int, settings: BootstrapConfig, seed: int
     ) -> None:
         self.scored = scored
         self.confidence = settings.confidence
@@ -116,7 +117,7 @@ def _groups(frame: pd.DataFrame, keys: pd.Series) -> dict[str, np.ndarray]:
     return {str(key): (keys == key).to_numpy() for key in sorted(set(keys))}
 
 
-def _label_distribution(scored: _Scored) -> dict[str, dict[str, dict[str, int]]]:
+def _label_distribution(scored: ScoredFrame) -> dict[str, dict[str, dict[str, int]]]:
     found: dict[str, dict[str, dict[str, int]]] = {}
     frame = scored.frame
     for symbol, day, label in zip(
@@ -168,11 +169,11 @@ def _horizon(
     bootstrap: BootstrapConfig,
     seed: int,
 ) -> dict[str, Any]:
-    scored = _Scored(frame[frame["actual"].notna()].reset_index(drop=True))
+    scored = ScoredFrame(frame[frame["actual"].notna()].reset_index(drop=True))
     frame = scored.frame
     if frame.empty:
         return _empty()
-    resampler = _Resampler(
+    resampler = DayResampler(
         scored, block=bootstrap.block_multiple * sessions_ahead, settings=bootstrap, seed=seed
     )
     everything = np.ones(len(frame), dtype=bool)
