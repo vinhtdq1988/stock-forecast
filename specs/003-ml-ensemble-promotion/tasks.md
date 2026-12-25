@@ -4,13 +4,13 @@
 
 Bản này thay hoàn toàn bản cũ, vốn viết theo cấu trúc code trước khi spec 002 xong. Bản cũ xem bằng `git show f63f4f0:specs/003-ml-ensemble-promotion/tasks.md`.
 
-**Nếu T001 chưa đạt thì dừng: không tick T001, không làm task nào sau đó.**
+**Cổng Phase 2 chỉ chặn việc trên dữ liệu thật, không chặn việc viết code** ([requirements.md](../../docs/requirements.md) mục 11 và 22). Khi dòng C1 ở cuối file còn “Chưa xác nhận” thì không triển khai code Phase 3, không chạy trên cơ sở dữ liệu thật và không promotion.
 
 ## Cách đọc
 
 Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Story 1–6 của spec.
 
-- **Làm theo vị trí trong file, không theo số.** Các task T282–T311 được thêm sau khi rà lại code nên số lớn hơn, nhưng đã nằm đúng chỗ phụ thuộc. Thứ tự story là US1 → US6 → US2 → US3 → US5 → US4, theo mục “Thứ tự giao” của plan.
+- **Làm theo vị trí trong file, không theo số.** Các task T282–T312 được thêm sau khi rà lại code nên số lớn hơn, nhưng đã nằm đúng chỗ phụ thuộc. Thứ tự story là US1 → US6 → US2 → US3 → US5 → US4, theo mục “Thứ tự giao” của plan.
 - **Mỗi task chỉ sửa một file.** Một file có thể được sửa lại ở task khác. Task ghi “không sửa file” chỉ chạy lệnh.
 - **Test đứng trước code.** Task “xác nhận thất bại” nghĩa là test mới phải đỏ vì **chưa có code**, không phải vì gõ sai hay thiếu dữ liệu mẫu. Test ghi “bảo vệ” được phép xanh ngay.
 - **“Kiểm story”** là chạy `uv run python scripts/check.py`. Nếu lệnh này vượt giới hạn thời gian, chạy đủ từng phần của nó (`ruff check`, `ruff format --check`, `mypy`, `pytest` theo từng thư mục test); khi đó độ phủ chưa được đo, phải ghi rõ trong báo cáo.
@@ -24,13 +24,17 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 2. **Dữ liệu đã lưu không bị sửa.** Thay đổi luôn là dòng mới.
 3. **Hàm đọc dự báo mặc định chỉ trả champion.** Nơi cần challenger phải ghi rõ.
 4. **Không task nào chạm cơ sở dữ liệu thật hay gửi tin thật.** Test dùng kho tạm. Việc trên dữ liệu thật nằm ở bảng cuối file.
+5. **Không đăng ký chỉ báo mới, không tăng phiên bản chỉ báo cũ.** Cũng không thêm trường vào các lớp cấu hình `analysis`, `aggregator`, `labels`, `corporate_actions`, `learning`, kể cả trường có giá trị mặc định. Cả hai việc đều làm đổi `model_spec_version` của champion. Tham số mới nằm trong `params` của plugin.
+6. **Biến môi trường của kênh gửi không bắt đầu bằng `SA_`**, vì chương trình đọc mọi biến `SA_` thành khóa cấu hình.
+
+Lý do của từng điều nằm ở mục “Ràng buộc từ code hiện có” của [plan.md](./plan.md).
 
 ---
 
 ## Phase 0: Cổng bắt đầu
 
-- [ ] T001 Kiểm cổng Phase 2: đối chiếu từng điều kiện ở `requirements.md` mục 12.1 và ba bằng chứng nêu ở đầu plan, đọc dòng C1 trong bảng “Việc của chủ dự án”; ghi kết luận và bằng chứng từng điều kiện. Chỉ tick khi chủ dự án đã xác nhận đạt (specs/003-ml-ensemble-promotion/implement-report.md) [S1]
-- [ ] T002 Chạy Kiểm story trên code hiện tại để có mốc so sánh; đang đỏ sẵn thì dừng và báo (không sửa file) [S1]
+- [x] T001 Kiểm cổng Phase 2: đối chiếu từng điều kiện ở `requirements.md` mục 12.1 và ba bằng chứng nêu ở đầu plan, đọc dòng C1 trong bảng “Việc của chủ dự án”; ghi kết luận và bằng chứng từng điều kiện. Tick khi đã ghi xong; tick không có nghĩa là Phase 2 đã đạt (specs/003-ml-ensemble-promotion/implement-report.md) [S1]
+- [ ] T002 Chạy lại Kiểm story trên code hiện tại, lúc máy rảnh, để có mốc so sánh. Lần trước có 2 test ở `test_web_performance.py` vượt giới hạn 2,0 giây. Vẫn đỏ thì tìm nguyên nhân, thêm task sửa đúng file đó ngay dưới dòng này rồi làm; không nới giới hạn 2 giây. Chỉ tick khi cả bộ xanh (không sửa file) [S1]
 
 ---
 
@@ -75,7 +79,7 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 ### 1C. Cấu hình và file phủ
 
 - [ ] T031 Viết test mục `champion_challenger`: đúng mặc định của plan; từ chối số challenger âm, số phiên bằng 0, δ âm, khóa lạ; file cấu hình cũ thiếu mục này vẫn hợp lệ (tests/unit/test_config_schema.py) [S1]
-- [ ] T032 Ghim `model_spec_version` của cấu hình mặc định; đổi `champion_challenger` không đổi mã này (tests/unit/test_config_version.py) [S1]
+- [ ] T032 Ghim `model_spec_version` của cấu hình mặc định với đúng các thành phần đã đăng ký, cả khi tự học tắt lẫn khi bật; đổi `champion_challenger` không đổi mã này (tests/unit/test_config_version.py) [S1]
 - [ ] T033 Viết test file phủ: chỉ nhận `analyzers`, `aggregator`, `indicators`, `learning`; mục khác bị từ chối và nêu tên mục; cấu hình sau khi phủ vẫn qua kiểm tra của `AppConfig`; phủ rỗng cho đúng cấu hình gốc (tests/unit/test_overlay.py) [S1]
 - [ ] T034 Xác nhận T031 và T033 thất bại; phần ghim mã ở T032 là test bảo vệ (không sửa file) [S1]
 - [ ] T035 Thêm `ChampionChallengerConfig` (src/stock_analysis/config/schema.py) [S1]
@@ -98,12 +102,12 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 
 ### 2B. So sánh và đăng ký thí nghiệm
 
-- [ ] T043 Viết test so sánh cặp: ghép đúng mã, ngày, khung; mức cải thiện Brier khớp phép tính tay; khối dài N phiên cho shadow; ngưỡng `alpha / (số biến thể × số khung)` chặt dần khi số biến thể tăng (tiêu chí 7); số mẫu bootstrap ít nhất `20 / ngưỡng`; chỉ tính ngày sau lúc đăng ký (tiêu chí 3); thiếu mẫu thì trả “chưa đủ”, không lỗi (tests/unit/test_comparison.py) [S1]
+- [ ] T043 Viết test so sánh cặp: ghép đúng mã, ngày, khung; mức cải thiện Brier khớp phép tính tay; khối dài N phiên cho shadow; ngưỡng `alpha / (số biến thể × số khung)` chặt dần khi số biến thể tăng (tiêu chí 7); số mẫu bootstrap ít nhất `20 / ngưỡng`; tính theo lô ra cùng kết quả với tính một lần, và không giữ cả bảng trọng số trong bộ nhớ; chỉ tính ngày sau lúc đăng ký (tiêu chí 3); thiếu mẫu thì trả “chưa đủ”, không lỗi (tests/unit/test_comparison.py) [S1]
 - [ ] T044 Viết test thí nghiệm chụp δ, số phiên shadow, `alpha`; đổi sau đăng ký thì bị phát hiện; thí nghiệm cũ không có các khóa này không bị coi là lệch (tests/unit/test_experiments.py) [S1]
 - [ ] T045 Viết test `sa experiment new --overlay`: lưu đúng spec của cấu trúc sau khi phủ; file phủ sai thì báo rõ (tests/integration/test_cli_experiment.py) [S1]
 - [ ] T046 Viết test `sa backtest --overlay`: đo cấu trúc mới và **champion hiện tại** trên cùng dữ liệu, lưu số so sánh và spec của champion; sai cấu trúc đã đăng ký thì từ chối; không chạm cửa sổ khóa (tests/integration/test_cli_backtest.py) [S1]
 - [ ] T047 Xác nhận T043 đến T046 thất bại (không sửa file) [S1]
-- [ ] T048 Viết so cặp, khoảng tin cậy và ngưỡng theo số biến thể; hàm thuần, dùng lại `bootstrap.py` (src/stock_analysis/backtest/comparison.py) [S1]
+- [ ] T048 Viết so cặp, khoảng tin cậy và ngưỡng theo số biến thể; hàm thuần, dùng lại `bootstrap.py`, lấy mẫu theo từng lô nhỏ (src/stock_analysis/backtest/comparison.py) [S1]
 - [ ] T049 Chụp các khóa mới và thêm vào `LATE_KEYS` (src/stock_analysis/pipeline/experiments.py) [S1]
 - [ ] T050 Thêm hàm dựng mô hình, spec và `BacktestSetup` từ một file phủ (src/stock_analysis/cli/composition.py) [S1]
 - [ ] T051 Chạy champion hiện tại bên cạnh cấu trúc mới và lưu số so sánh (src/stock_analysis/pipeline/backtest.py) [S1]
@@ -113,10 +117,13 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 
 ### 2C. Chạy shadow
 
-- [ ] T055 Viết test chọn champion **sau khi** biết phiên, cho `sa run daily`, `auto`, `loop` và `rerun`: chạy bù phiên trước promotion ra champion cũ; spec tính được khác spec trong `promotions` thì dừng với lỗi cấu hình; máy chủ web đang mở thấy champion mới ở yêu cầu kế tiếp, kể từ khi promotion có hiệu lực (tests/integration/test_champion_by_session.py) [S1]
+- [ ] T055 Viết test chọn champion **sau khi** biết phiên, cho `sa run daily`, `auto`, `loop` và `rerun`: chạy bù phiên trước promotion ra champion cũ; spec tính được khác spec trong `promotions` thì dừng với lỗi cấu hình, thông báo nêu cả hai mã và cách xử lý; máy chủ web đang mở thấy champion mới ở yêu cầu kế tiếp, kể từ khi promotion có hiệu lực (tests/integration/test_champion_by_session.py) [S1]
 - [ ] T056 Viết test chạy challenger: chạy sau khi mọi dự báo champion đã lưu; một challenger lỗi thì champion và challenger khác vẫn có dự báo, báo cáo không đổi, có đúng một cảnh báo `challenger_failed` (tiêu chí 1); lần sau chạy được thì cảnh báo tự đóng, `monitor` không đóng nhầm (tests/integration/test_challenger_run.py) [S1]
+  - Challenger ghi `pipeline_runs` với bước `challenger:<spec>`; các dòng `analyze` của champion giữ nguyên. Challenger bị cổng chất lượng chặn không mở `quality_blocked`.
+  - Sửa file phủ sau khi thêm không đổi challenger, vì nội dung đọc từ kho. Cấu hình gốc đổi làm spec lệch bản đã đăng ký thì chỉ challenger đó dừng, có `challenger_failed`.
+  - Challenger lỗi thì `sa run auto` vẫn coi phiên đã xong và không tự chạy lại.
 - [ ] T057 Viết test chấm điểm: dự báo challenger được chấm cùng cách với champion, chạy lại không tạo dòng trùng (tests/integration/test_evaluate_usecase.py) [S1]
-- [ ] T058 Viết test `sa challenger add`, `list`, `close`: từ chối khi thí nghiệm chưa đăng ký, đã đóng, là `exploration`, thiếu δ hoặc sai cấu trúc (tiêu chí 2); từ chối cái thứ 4, đóng một cái thì thêm được (tiêu chí 6) (tests/integration/test_cli_challenger.py) [S1]
+- [ ] T058 Viết test `sa challenger add`, `list`, `close`: từ chối khi thí nghiệm chưa đăng ký, đã đóng, là `exploration`, thiếu δ hoặc sai cấu trúc (tiêu chí 2); từ chối cái thứ 4, đóng một cái thì thêm được (tiêu chí 6); `add` lưu nội dung file phủ vào kho; `add` và `close` giữ khóa chạy chung, pipeline đang chạy thì từ chối (tests/integration/test_cli_challenger.py) [S1]
 - [ ] T064 Viết test bảo vệ: `challenger_failed` không nằm trong `AUTO_CLOSE_KINDS`, để `monitor` không đóng nhầm cảnh báo do phần chạy challenger quản lý (tests/unit/test_monitor_conditions.py) [S1]
 - [ ] T297 Đổi cách gọi `run_auto` theo chữ ký ở T067; chỉ đổi cách gọi, không nới lỏng kiểm tra (tests/unit/test_auto.py) [S1]
 - [ ] T298 Đổi cách gọi `run_auto` như T297 (tests/integration/test_reconcile_step.py) [S1]
@@ -133,8 +140,8 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
   - Phần bảo vệ: chạy bước `learn` cho phiên trước promotion (như `sa run daily --date`) vẫn dùng champion cũ; `sa rerun` vẫn bỏ qua bước `learn`; `sa analyze --analyzers` giữ cách chọn hiện nay; chưa có promotion thì mọi kết quả như hiện nay, kể cả danh sách bước phụ và các dòng `pipeline_runs`.
   - Hai nơi không cần đổi: `cli/commands/report.py` chỉ dùng spec của cấu hình gốc khi chưa có dự báo thật nào đến ngày báo cáo, mà lúc đó cũng chưa thể có promotion; `cli/commands/config.py` in cấu hình gốc nên mã đi kèm phải là mã của chính cấu hình đó.
 - [ ] T059 Xác nhận T055 đến T058 và T307 thất bại; các test sẵn có đã sửa ở T297 đến T300 và các test web dùng T301 cũng phải đỏ vì chưa có chữ ký mới; T064 và “Phần bảo vệ” của T307 là test bảo vệ (không sửa file) [S1]
-- [ ] T060 Viết phần thêm, đóng và chạy challenger, bắt lỗi từng cái, mở và đóng cảnh báo (src/stock_analysis/pipeline/challengers.py) [S1]
-- [ ] T061 Cho bước phân tích nhận `role` và `experiment_id` khi ghi dự báo (src/stock_analysis/pipeline/analyze.py) [S1]
+- [ ] T060 Viết phần thêm, đóng và chạy challenger, bắt lỗi từng cái, ghi bước `challenger:<spec>`, mở và đóng cảnh báo (src/stock_analysis/pipeline/challengers.py) [S1]
+- [ ] T061 Cho bước phân tích nhận `role`, `experiment_id` và tên bước dùng khi ghi `pipeline_runs`; mặc định giữ như hiện nay (src/stock_analysis/pipeline/analyze.py) [S1]
 - [ ] T062 Gọi challenger sau khi champion của mọi mã đã lưu; lỗi không đổi trạng thái của phiên (src/stock_analysis/pipeline/daily.py) [S1]
 - [ ] T063 Mang kết quả challenger trong ngữ cảnh các bước phụ (src/stock_analysis/pipeline/steps.py) [S1]
 - [ ] T065 Chấm cả hai vai trò; cảnh báo và số tổng kết chính chỉ tính champion (src/stock_analysis/pipeline/evaluate.py) [S1]
@@ -151,19 +158,19 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T303 Trang Chờ duyệt gọi `context.champion_version(repository)` thay vì đọc `context.current_version` (src/stock_analysis/web/app.py) [S1]
 - [ ] T304 Endpoint `/approvals` gọi `context.champion_version(repository)` như T303 (src/stock_analysis/web/api.py) [S1]
 - [ ] T305 Khi dựng `DashboardContext`, truyền hàm chọn champion ở T066 thay cho spec tính lúc khởi động. Hàm đọc promotion bằng kho của yêu cầu, không dùng kết nối mở lúc khởi động, vì kết nối SQLite chỉ dùng được trong luồng đã mở nó (src/stock_analysis/cli/composition.py) [S1]
-- [ ] T071 Thêm lệnh `sa challenger add`, `list`, `close` (src/stock_analysis/cli/commands/challenger.py) [S1]
+- [ ] T071 Thêm lệnh `sa challenger add`, `list`, `close`; `add` và `close` giữ khóa chạy chung như `sa state approve` (src/stock_analysis/cli/commands/challenger.py) [S1]
 - [ ] T072 Chạy lại T041, T055 đến T058 và T307 cùng `test_monitor_usecase.py`, `test_cli_monitor.py`, `test_monitor_conditions.py`, `test_drift.py`, `test_safe_mode.py`, `test_learn_step.py`, `test_learning_parity.py`, `test_cli_refit.py`, `test_scorecard_usecase.py`, `test_analyze_usecase.py`, `test_analyze_gate.py`, `test_cli_analyze.py`, `test_health.py`, `test_cli_alerts.py`, `test_auto.py`, `test_daily.py`, `test_rerun.py`, `test_cli_rerun.py`, `test_reconcile_step.py`, `test_report_step.py`, `test_cli_run.py`, `test_cli_run_loop.py`, `test_web_app.py`, `test_web_api.py`, `test_cli_serve.py` (không sửa file) [S1]
 
 ### 2D. Promotion
 
-- [ ] T073 Viết test bốn điều kiện: thiếu lần lượt từng điều kiện thì từ chối và nêu đúng điều kiện (tiêu chí 4); `alert` đang mở thì chặn, `warn` và `info` thì không (tiêu chí 10); safe mode luôn từ chối (tiêu chí 8); chỉ đếm phiên có kết quả của cả hai mô hình, riêng từng khung; δ, số phiên, `alpha` lấy từ bản đăng ký; số biến thể đếm toàn dự án; bằng chứng từ code chưa commit hoặc so với champion cũ bị từ chối; đổi champion thì đếm lại phiên shadow; kết quả h20 luôn có câu chỉ xác nhận “không hỏng” (tiêu chí 9) (tests/unit/test_promotion.py) [S1]
-- [ ] T074 Viết test `sa promote`: `--dry-run` không ghi gì; thiếu `--confirm` hoặc `--note` thì từ chối; in kết quả cả bốn điều kiện; `--json` hợp lệ (tests/integration/test_cli_promote.py) [S1]
+- [ ] T073 Viết test bốn điều kiện: thiếu lần lượt từng điều kiện thì từ chối và nêu đúng điều kiện (tiêu chí 4); `alert` đang mở thì chặn, `warn` và `info` thì không (tiêu chí 10); safe mode luôn từ chối (tiêu chí 8); điều kiện (a) cần ít nhất một khung có p dưới ngưỡng **và** khung còn lại cải thiện trung bình ≥ −δ; chỉ đếm phiên có dự báo thật và kết quả của cả hai mô hình, riêng từng khung, nên phiên challenger lỗi hoặc dự báo tạo muộn không được đếm; δ, số phiên, `alpha` lấy từ bản đăng ký; số biến thể đếm toàn dự án; bằng chứng từ code chưa commit hoặc so với champion cũ bị từ chối; đổi champion thì đếm lại phiên shadow; kết quả h20 luôn có câu chỉ xác nhận “không hỏng” (tiêu chí 9) (tests/unit/test_promotion.py) [S1]
+- [ ] T074 Viết test `sa promote`: `--dry-run` không ghi gì; thiếu `--confirm` hoặc `--note` thì từ chối; in kết quả cả bốn điều kiện; người duyệt lấy từ `--by` hoặc tên người dùng máy; pipeline đang giữ khóa chạy chung thì từ chối; `--json` hợp lệ (tests/integration/test_cli_promote.py) [S1]
 - [ ] T075 Viết test sau promotion: hiệu lực đúng phiên kế tiếp, kể cả khi phiên hiện tại đang chờ chạy; thí nghiệm có đủ kết quả từng điều kiện, người duyệt, thời điểm, phiên hiệu lực; dự báo cũ giống từng cột (tiêu chí 5) (tests/integration/test_promotion_effect.py) [S1]
 - [ ] T076 Viết test trợ giúp hai ngôn ngữ cho `sa challenger`, `sa promote` và `--overlay` (tests/unit/test_cli_help.py) [S1]
 - [ ] T077 Viết test kiến trúc (bảo vệ): `core/challenger.py`, `core/severity.py`, `backtest/comparison.py` không import `adapters`, `pipeline`, `reporting` (tests/unit/test_architecture.py) [S1]
 - [ ] T078 Xác nhận T073 đến T075 thất bại (không sửa file) [S1]
 - [ ] T079 Viết phần kiểm bốn điều kiện, tính phiên hiệu lực và ghi quyết định (src/stock_analysis/pipeline/promotion.py) [S1]
-- [ ] T080 Thêm lệnh `sa promote` (src/stock_analysis/cli/commands/promote.py) [S1]
+- [ ] T080 Thêm lệnh `sa promote`, giữ khóa chạy chung khi ghi (src/stock_analysis/cli/commands/promote.py) [S1]
 - [ ] T081 Ghi các lệnh và tùy chọn mới, mã thoát (specs/001-trend-forecast-poc/contracts/cli.md) [S1]
 - [ ] T082 Kiểm story US1 và đối chiếu 10 tiêu chí (không sửa file) [S1]
 
@@ -177,7 +184,7 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 
 - [ ] T083 Viết test migration `0013`: nâng từ `0012` giữ nguyên `monitor_events` và trigger; nhận loại `sequential`; `notifications` có khóa duy nhất (ngày, loại, phạm vi, kênh) (tests/contract/test_migrator_0013.py) [S6]
 - [ ] T084 Đổi số phiên bản schema thành 13 (tests/unit/test_migrator.py) [S6]
-- [ ] T085 Viết test CUSUM có seed: ví dụ tính tay; chuỗi suy giảm cài sẵn bị phát hiện (tiêu chí 1); hai chuỗi không suy giảm, có tự tương quan, cho khoảng cách trung bình giữa hai báo động giả của **cả hệ thống** ≥ 500 phiên trong sai số mô phỏng (tiêu chí 2). Chọn cỡ mô phỏng để test chạy khoảng một phút mà sai số vẫn đủ nhỏ để kết luận (tests/unit/test_sequential.py) [S6]
+- [ ] T085 Viết test CUSUM có seed: ví dụ tính tay; chuỗi suy giảm cài sẵn bị phát hiện (tiêu chí 1); hai chuỗi không suy giảm, có tự tương quan, cho khoảng cách trung bình giữa hai báo động giả của **cả hệ thống** ≥ 500 phiên trong sai số mô phỏng, với mỗi chuỗi chỉnh ở mức 1.000 phiên (tiêu chí 2). Chọn cỡ mô phỏng để test chạy khoảng một phút mà sai số vẫn đủ nhỏ để kết luận (tests/unit/test_sequential.py) [S6]
 - [ ] T086 Viết test giám sát hằng ngày: chuỗi là trung bình theo ngày của Brier champion trừ Brier baseline cố định; nửa ngưỡng mở `degradation_warn`, vượt ngưỡng mở `degradation`; cảnh báo không tự đóng; sau `sa alerts ack` tính lại từ phiên kế tiếp; chưa hiệu chỉnh thì chỉ nói rõ, không cảnh báo; safe mode chỉ bật khi `trigger_safe_mode: true` (tests/integration/test_degradation.py) [S6]
 - [ ] T087 Viết test cấu hình `monitoring.sequential` và `alerting.push`: đúng mặc định của plan, từ chối giá trị sai và khóa lạ; không đổi `model_spec_version` (tests/unit/test_config_schema.py) [S6]
 - [ ] T088 Viết test `sa monitor calibrate` lưu thêm ngưỡng CUSUM kèm khoảng dữ liệu tham chiếu, và `status` hiện chuỗi (tests/integration/test_cli_monitor.py) [S6]
@@ -203,11 +210,12 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T105 Viết test loại plugin `notifier` (tests/unit/test_registry.py) [S6]
 - [ ] T282 Cập nhật test liệt kê plugin: có loại `notifier` với `telegram` và `email`, đều tắt; đổi loại lạ đang dùng làm ví dụ sai, vốn là chính `notifier` (tests/integration/test_cli_plugins.py) [S6]
 - [ ] T106 Viết test ranh giới: `httpx` chỉ được dùng thêm ở đúng `adapters/notifier/telegram.py`; `backtest/sequential.py` và `core/notification.py` là hàm thuần (tests/unit/test_architecture.py) [S6]
-- [ ] T107 Viết test luồng gửi: tắt thì không gửi (tiêu chí 3); chạy lại cùng ngày không gửi trùng (tiêu chí 4); kênh lỗi thì pipeline vẫn ổn, có `notify_failed` (tiêu chí 5); lỗi chắc chắn chưa gửi thì thử lại có giới hạn; hết giờ chờ ghi `unknown` và không gửi lại; chỉ bật Telegram thì không gửi email, `warn` và `info` không gửi (tiêu chí 9); quét log, kho và nội dung tin không thấy bí mật (tiêu chí 6) (tests/integration/test_notify.py) [S6]
+- [ ] T107 Viết test luồng gửi: tắt thì không gửi (tiêu chí 3); chạy lại cùng ngày không gửi trùng (tiêu chí 4); cảnh báo còn mở sang hôm sau, hoặc đóng rồi mở lại trong cùng ngày, cũng không gửi lại; kênh lỗi thì pipeline vẫn ổn, có `notify_failed` (tiêu chí 5); lỗi chắc chắn chưa gửi thì thử lại có giới hạn; hết giờ chờ ghi `unknown` và không gửi lại; chỉ bật Telegram thì không gửi email, `warn` và `info` không gửi (tiêu chí 9); quét log, kho và nội dung tin không thấy bí mật (tiêu chí 6) (tests/integration/test_notify.py) [S6]
 - [ ] T108 Viết test chu kỳ: `notify` chạy sau sao lưu; `auto`, `monitor` hoặc `backup` lỗi thì `notify` vẫn chạy; `notify` lỗi không làm mất kết quả phần khác (tests/unit/test_cycle.py) [S6]
-- [ ] T109 Viết test `sa config`: bật kênh mà thiếu biến môi trường thì báo tên biến, không in giá trị; kênh tắt thì không đòi biến (tests/integration/test_cli_config_db.py) [S6]
+- [ ] T109 Viết test `sa config`: bật kênh mà thiếu biến môi trường thì báo tên biến, không in giá trị; kênh tắt thì không đòi biến; đặt đủ mọi biến của hai kênh thì cấu hình vẫn nạp được, không báo khóa lạ (tests/integration/test_cli_config_db.py) [S6]
+- [ ] T312 Viết test bảo vệ: bật kênh trong cấu hình nhưng tiến trình web không có biến môi trường của kênh thì `sa serve` vẫn khởi động được (tests/integration/test_cli_serve.py) [S6]
 - [ ] T110 Viết test: `server.env.example` có tên các biến mới và để trống; dịch vụ web không nhận các biến này (tests/unit/test_container_files.py) [S6]
-- [ ] T111 Xác nhận T101 đến T110 và T282 thất bại; phần “dịch vụ web” ở T110 và phần hàm thuần ở T106 là test bảo vệ (không sửa file) [S6]
+- [ ] T111 Xác nhận T101 đến T110 và T282 thất bại; T312, phần “dịch vụ web” ở T110, phần hàm thuần ở T106, phần “kênh tắt” và “đặt đủ biến” ở T109 là test bảo vệ (không sửa file) [S6]
 - [ ] T112 Viết kiểu thông báo, khóa chống trùng, cổng `Notifier` (src/stock_analysis/core/notification.py) [S6]
 - [ ] T113 Thêm cổng đọc, ghi nhật ký gửi (src/stock_analysis/core/ports.py) [S6]
 - [ ] T114 Viết kho nhật ký gửi (src/stock_analysis/adapters/storage/sqlite/notifications.py) [S6]
@@ -221,11 +229,11 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T122 Thêm chuỗi tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S6]
 - [ ] T123 Viết phần lọc mức, gom tin, gửi và ghi kết quả (src/stock_analysis/pipeline/notify.py) [S6]
 - [ ] T124 Gọi `notify` cuối chu kỳ (src/stock_analysis/pipeline/cycle.py) [S6]
-- [ ] T125 Nạp gói kênh gửi, đọc biến môi trường, dựng các kênh đang bật (src/stock_analysis/cli/composition.py) [S6]
+- [ ] T125 Nạp gói kênh gửi; chỉ đọc biến môi trường và dựng các kênh đang bật vào lúc gửi, không làm lúc mở ứng dụng (src/stock_analysis/cli/composition.py) [S6]
 - [ ] T126 Truyền `notify` vào `run_cycle` và hiện kết quả (src/stock_analysis/cli/commands/run.py) [S6]
 - [ ] T127 Kiểm biến môi trường của kênh đang bật (src/stock_analysis/cli/commands/config.py) [S6]
 - [ ] T128 Thêm tên biến môi trường của hai kênh, để trống giá trị (deploy/server.env.example) [S6]
-- [ ] T129 Chạy lại T101 đến T110, T282 cùng `test_cli_run_loop.py`, `test_no_server_credentials.py` (không sửa file) [S6]
+- [ ] T129 Chạy lại T101 đến T110, T282, T312 cùng `test_cli_run_loop.py`, `test_no_server_credentials.py` (không sửa file) [S6]
 
 ### 3C. Tỷ lệ chạy thành công
 
@@ -249,7 +257,7 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T138 Viết test đặc trưng: là tỷ lệ, không đổi khi nhân cả chuỗi giá với một hằng số; thiếu lịch sử thì báo thiếu; đặc trưng lúc học bằng lúc dự báo (tests/unit/test_ml_features.py) [S2]
 - [ ] T139 Viết test mô hình đã lưu: đọc lại từ JSON cho cùng xác suất; tổng ba lớp bằng 1; phiên bản đặc trưng khác thì từ chối; yếu tố đóng góp nhiều nhất khớp phép tính tay (tests/unit/test_linear_model.py) [S2]
 - [ ] T140 Viết test khớp logistic L2: tìm lại gần đúng hệ số biết trước; hai lần cho cùng kết quả; không hội tụ thì báo rõ, không trả mô hình (tests/unit/test_softmax_fit.py) [S2]
-- [ ] T141 Viết test huấn luyện tại một mốc: phần hiệu chỉnh nằm sau phần huấn luyện và cách N phiên; Brier sau hiệu chỉnh không tăng trên phần đó; thiếu mẫu hoặc thiếu lớp thì giữ bản cũ kèm lý do; lưu tham số, seed, khoảng ngày, chỉ số (tests/unit/test_ml_training.py) [S2]
+- [ ] T141 Viết test huấn luyện tại một mốc: phần hiệu chỉnh nằm sau phần huấn luyện và cách N phiên; Brier sau hiệu chỉnh không tăng trên phần đó; thiếu mẫu hoặc thiếu lớp thì giữ bản cũ kèm lý do; có hay không có bản trước thì mô hình học ra vẫn như nhau; lưu tham số, seed, khoảng ngày, chỉ số (tests/unit/test_ml_training.py) [S2]
 - [ ] T142 Viết test rò rỉ quét mọi mốc: 0 mẫu có ngày đáo hạn sau mốc trừ khoảng cách an toàn, 0 mẫu chạm cửa sổ khóa (tiêu chí 1); đổi dữ liệu sau mốc không đổi mô hình; test tự kiểm bằng cách đổi một nhãn hợp lệ (tests/lookahead/test_ml_training.py) [S2]
 - [ ] T143 Viết test: ghim `state_id` mẫu của trạng thái cũ; ba trường mới để trống thì không vào phép băm, có giá trị thì mã đổi (tests/unit/test_learned.py) [S2]
 - [ ] T144 Xác nhận T138 đến T143 thất bại; phần ghim mã cũ ở T143 là test bảo vệ (không sửa file) [S2]
@@ -265,7 +273,7 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 
 - [ ] T152 Viết test `ml_trend`: chưa có mô hình được duyệt thì không cho tín hiệu; có mô hình thì cho xác suất ba lớp và yếu tố đóng góp nhiều nhất (tiêu chí 3); mã lý do có mẫu câu hai ngôn ngữ (tests/unit/test_analyzer_ml_trend.py) [S2]
 - [ ] T153 Viết test chống nhìn trước cho `ml_trend` **khi có mô hình**: cắt hoặc đổi dữ liệu sau ngày phân tích không đổi tín hiệu; mô hình có mốc sau ngày phân tích không được dùng (tests/lookahead/test_ml_trend.py) [S2]
-- [ ] T154 Viết test backtest có học máy: mỗi ngày dùng mô hình của mốc gần nhất trước đó; chuỗi có tín hiệu cài sẵn tốt hơn baseline; nhãn xáo ngẫu nhiên thì không tốt hơn có ý nghĩa; tắt học máy thì `result_hash` không đổi (tests/integration/test_ml_backtest.py) [S2]
+- [ ] T154 Viết test backtest có học máy: mỗi ngày dùng mô hình của mốc gần nhất trước đó; chuỗi có tín hiệu cài sẵn tốt hơn baseline; nhãn xáo ngẫu nhiên thì không tốt hơn có ý nghĩa; chạy 1 hay nhiều tiến trình cho cùng kết quả; tắt học máy thì `result_hash` không đổi (tests/integration/test_ml_backtest.py) [S2]
 - [ ] T155 Viết test tái học cho champion và challenger: bản mới chờ duyệt, chưa duyệt thì chưa dùng (tiêu chí 4); không hội tụ hoặc thiếu mẫu thì giữ bản cũ, có `training_failed`, pipeline không hỏng (tiêu chí 5); challenger lỗi không ảnh hưởng tái học của champion; cảnh báo tái học tách theo spec, nên mô hình này học được không đóng cảnh báo của mô hình kia; bộ đệm tín hiệu tách theo spec, nên các mô hình không ghi đè nhau và phiên sau không phải tính lại từ đầu; khôi phục được bản trước; phiên shadow chỉ đếm từ lúc bản đầu có hiệu lực (tests/integration/test_ml_learn_step.py) [S2]
 - [ ] T156 Viết test cùng mốc và dữ liệu thì backtest và vận hành cho cùng `state_id`, học hai lần cũng vậy (tiêu chí 2) (tests/integration/test_learning_parity.py) [S2]
 - [ ] T157 Viết test `sa state list` hiện chỉ số mô hình, khoảng ngày học và spec của bản (tests/integration/test_cli_state.py) [S2]
@@ -285,8 +293,8 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T165 Thêm đầu ra mẫu của `ml_trend`; các dòng cũ giữ nguyên (tests/golden/expected.json) [S2]
 - [ ] T166 Gọi huấn luyện mô hình trong hàm tái học dùng chung, qua cùng rào chắn (src/stock_analysis/backtest/refit.py) [S2]
 - [ ] T167 Mang mô hình của từng mốc qua phần học tuần tự (src/stock_analysis/backtest/walk_forward_learning.py) [S2]
-- [ ] T168 Huấn luyện theo mốc trước khi tạo tín hiệu (src/stock_analysis/backtest/engine.py) [S2]
-- [ ] T169 Tái học cho cả challenger, cô lập lỗi từng cái, tách đối tượng cảnh báo theo spec, mở `training_failed` (src/stock_analysis/pipeline/learn.py) [S2]
+- [ ] T168 Huấn luyện mọi mốc ở tiến trình chính trước khi tạo tín hiệu, vì mô hình học chung mọi mã; sau đó mới truyền mô hình sang các tiến trình con đang chạy riêng từng mã (src/stock_analysis/backtest/engine.py) [S2]
+- [ ] T169 Tái học cho cả challenger, cô lập lỗi từng cái, tách đối tượng cảnh báo theo spec (hiện mọi mô hình dùng chung `refit`), mở `training_failed`; cảnh báo `refit` cũ đang mở vẫn đóng được (src/stock_analysis/pipeline/learn.py) [S2]
 - [ ] T306 Chỉ đếm phiên shadow từ lúc bản mô hình đầu được duyệt có hiệu lực; chưa có bản nào thì đếm là 0. Áp cho challenger bật phần cần mô hình đã học: `ml_trend`, và ở US3 là `meta_model`, `regime_weighted`. Số phiên và khoảng tin cậy của điều kiện (b) dùng cùng tập phiên này. Tách thành một hàm để trang so sánh dùng lại (src/stock_analysis/pipeline/promotion.py) [S2]
 - [ ] T170 Nối tiếp T308, chỉ thêm challenger: bước `learn` tái học champion của phiên như T308 đã làm, rồi tái học các challenger đang mở có bật tự học, kể cả khi champion của phiên không bật hoặc chưa có promotion nào; mỗi spec dùng một thư mục đệm tín hiệu riêng (src/stock_analysis/cli/composition.py) [S2]
 - [ ] T171 Cho `sa refit` chọn challenger (src/stock_analysis/cli/commands/refit.py) [S2]
@@ -305,8 +313,8 @@ Mẫu một task: `- [ ] T### <việc> (<file>) [S#]`. `S1`–`S6` là User Stor
 - [ ] T177 Viết test nhận diện chế độ trên chuỗi tổng hợp: đúng cả bốn chế độ, biến động cao được xét trước; thiếu lịch sử thì báo thiếu; không có nguồn toàn sàn thì bỏ độ rộng, không bao giờ tính từ 5 mã pilot (tiêu chí 6) (tests/unit/test_regime.py) [S3]
 - [ ] T178 Viết test: thêm hoặc đổi dữ liệu sau ngày D không đổi chế độ của D (tiêu chí 5) (tests/lookahead/test_regime.py) [S3]
 - [ ] T179 Viết test ghi và đọc lại `regime` của dự báo (tests/contract/test_repository_forecasts.py) [S3]
-- [ ] T180 Viết test meta-model: ví dụ tính tay; chưa có tham số được duyệt thì không cho dự báo giả, nêu lý do (tests/unit/test_meta_model.py) [S3]
-- [ ] T181 Viết test tổng hợp theo chế độ: ví dụ tính tay; chế độ thiếu mẫu cho đúng kết quả của trọng số chung (tiêu chí 3) (tests/unit/test_regime_weighted.py) [S3]
+- [ ] T180 Viết test meta-model: ví dụ tính tay; `params` có giá trị sai hoặc khóa lạ bị từ chối; chưa có tham số được duyệt thì không cho dự báo giả, nêu lý do (tests/unit/test_meta_model.py) [S3]
+- [ ] T181 Viết test tổng hợp theo chế độ: ví dụ tính tay; `params` có giá trị sai hoặc khóa lạ bị từ chối; chế độ thiếu mẫu cho đúng kết quả của trọng số chung (tiêu chí 3) (tests/unit/test_regime_weighted.py) [S3]
 - [ ] T182 Viết test học meta-model: tín hiệu trong mẫu bị từ chối; cùng quy tắc chọn mẫu và hiệu chỉnh như T141, T142; không hội tụ thì giữ bản cũ (tests/unit/test_meta_learning.py) [S3]
 - [ ] T183 Viết test học trọng số theo chế độ: chỉ dùng tín hiệu ngoài mẫu; chế độ dưới ngưỡng mẫu được đánh dấu dùng trọng số chung (tests/unit/test_regime_learning.py) [S3]
 - [ ] T184 Viết test truyền ngữ cảnh: chỉ cách tổng hợp khai báo `needs_extras = True` nhận thêm chế độ và tham số; `weighted_vote` và plugin cũ chạy như trước, `regime` để trống (tests/unit/test_forecasting.py) [S3]
@@ -431,7 +439,7 @@ Không story nào phụ thuộc phase này. Có thể làm sớm hơn, ngay sau 
 - [ ] T296 Ghi phần mở rộng của `sa monitor`, `sa health`, `sa config`, `sa refit`, `sa state` (specs/001-trend-forecast-poc/contracts/cli.md) [S6]
 - [ ] T275 Ghi `needs_extras`, loại plugin `notifier`, các trường mới của `AnalysisContext` (specs/001-trend-forecast-poc/contracts/plugins.md) [S3]
 - [ ] T276 Hướng dẫn viết cách tổng hợp cần ngữ cảnh và kênh gửi (docs/plugins.md) [S3]
-- [ ] T277 Hướng dẫn vận hành: sao lưu trước khi nâng schema; đăng ký thí nghiệm, bật challenger, promotion, quay lại champion cũ; hiệu chỉnh CUSUM và làm lại khi đổi champion; bật thông báo, và giới hạn là chỉ `sa run loop` gửi, máy chủ ngừng thì không gửi được (docs/operations.md) [S1]
+- [ ] T277 Hướng dẫn vận hành: sao lưu trước khi nâng schema; đăng ký thí nghiệm, bật challenger, promotion, quay lại champion cũ; kiểm spec của champion trước khi triển khai và cách xử lý khi lệch với bản đã duyệt; hiệu chỉnh CUSUM và làm lại khi đổi champion; CUSUM chỉ bật được safe mode khi champion bật tự học; bật thông báo, và giới hạn là chỉ `sa run loop` gửi, máy chủ ngừng thì không gửi được (docs/operations.md) [S1]
 - [ ] T278 Thêm các lệnh mới (README.md) [S1]
 - [ ] T279 Ghi thay đổi của phase; nêu schema mới và các phần mặc định tắt (CHANGELOG.md) [S1]
 - [ ] T280 Kiểm cuối toàn bộ; xác nhận mã ghim của champion và `uv.lock` không đổi, các dòng cũ của `expected.json` chỉ khác ở `forecast.version` (không sửa file) [S1]
@@ -443,7 +451,7 @@ Không story nào phụ thuộc phase này. Có thể làm sớm hơn, ngay sau 
 
 | Phần | Cần xong trước | Ghi chú |
 |---|---|---|
-| Phase 1 | T001 đạt | Chặn mọi story |
+| Phase 1 | T001, T002 | Chặn mọi story |
 | US1 | Phase 1 | 2A → 2B → 2C → 2D |
 | US6 | US1 | Giám sát champion theo phiên và cùng sửa `composition.py`, `run.py`; giao sớm vì SC-004 cần 30 ngày chạy thật |
 | US2 | US1 | Chạy như một challenger |
@@ -465,19 +473,11 @@ Không làm song song hai task cùng sửa một file, nhất là `composition.p
 | US5 | 1 → T208; 2 → T209; 3 → T213; 4 → T213; 5 → T213 |
 | US6 | 1 → T085; 2 → T085; 3 → T107; 4 → T107; 5 → T107; 6 → T103, T104, T107; 7 → T102; 8 → T130, T131; 9 → T107 |
 
-## File khác với danh sách của plan
+## File trong plan chưa có task sửa riêng
 
-| File | Khác thế nào |
-|---|---|
-| `cli/commands/config.py` | Thêm: `sa config` phải báo biến môi trường còn thiếu (T127) |
-| `pipeline/backtest_extras.py` | Thêm: nơi backtest hiện ghi các báo cáo phụ, nên báo cáo ba cách tổng hợp cũng ghi ở đây (T205) |
-| `pipeline/rerun.py` | Thêm: vòng lặp qua các phiên chạy bù nằm ở đây, không ở `cli/commands/rerun.py` (T302) |
-| `cli/commands/analyze.py` | Thêm: `sa analyze` phải dùng champion của ngày phân tích (T310) |
-| `cli/commands/monitor.py`, `cli/commands/health.py` ở US1 | Sửa sớm: plan chỉ sửa hai file này ở US6, nhưng chúng đọc spec của cấu hình gốc nên sai sau promotion (T309, T311) |
-| `web/app.py`, `web/api.py` ở US1 | Thêm: plan chỉ sửa hai file này ở US5, nhưng chúng đọc thẳng `current_version` nên phải đổi cách lấy champion (T303, T304) |
-| `backtest/engine.py`, `pipeline/analyze.py` ở US4 | Thêm: hai nơi dựng ngữ cảnh, cần để dữ liệu bổ sung tới được phương pháp (T259, T260) |
-| `specs/003-ml-ensemble-promotion/research.md` | Thêm: nơi ghi kết quả khảo sát nguồn (T240) |
-| `docker-compose.yml` | Không sửa: dịch vụ chính đọc bí mật từ file môi trường sẵn có; T110 kiểm dịch vụ web không nhận chúng |
+Plan ghi “rà từng lần đọc dự báo” cho các file sau: `pipeline/scorecard.py`, `pipeline/drift.py`, `pipeline/report.py`, `pipeline/explain.py`, `pipeline/session_state.py`, `reporting/daily_report.py`, và phần US1 của `pipeline/learn.py`, `web/views.py`.
+
+Các hàm đọc mặc định chỉ trả champion (T028, T029) nên có thể không phải sửa. T042 rà cả tám file; chỉ khi có chỗ lẫn challenger mới thêm task sửa.
 
 ## Việc của chủ dự án
 
@@ -485,7 +485,7 @@ Các việc này **cố ý không có checkbox**, vì agent không làm thay đ�
 
 | # | Việc | Khi nào | Trạng thái |
 |---|---|---|---|
-| C1 | Xác nhận Phase 2 đạt nghiệm thu, kèm bằng chứng (14 phiên liên tục, một chu kỳ tái học được duyệt, ablation trên dữ liệu thật) | Trước T001; **chặn toàn bộ** | Chưa xác nhận |
+| C1 | Xác nhận Phase 2 đạt nghiệm thu, kèm bằng chứng (14 phiên liên tục, một chu kỳ tái học được duyệt, ablation trên dữ liệu thật) | Trước C3; **chặn C3–C8**, không chặn việc viết code | Chưa xác nhận |
 | C2 | Trả lời câu 2–4 ở cuối plan (δ, cách đếm biến thể, bảng mức cảnh báo) | Bảng mức: trước T017. δ: trước khi đăng ký thí nghiệm đầu tiên | Tạm dùng đề xuất của plan |
 | C3 | Sao lưu dữ liệu thật, thử migration trên bản sao, rồi mới chạy trên bản thật | Trước khi chạy code mới trên dữ liệu thật; `sa run` tự nâng schema khi chạy | Chưa làm |
 | C4 | Chạy `sa monitor calibrate` | Sau C3, khi US6 xong | Chưa làm |
