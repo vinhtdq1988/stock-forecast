@@ -12,6 +12,14 @@ from pydantic import BaseModel
 
 from stock_analysis.core.bar_merge import BarChanges, UpsertCount
 from stock_analysis.core.context import AnalysisContext
+from stock_analysis.core.learned import (
+    DriftReference,
+    LearnedState,
+    MonitorEvent,
+    MonitorEventKind,
+    SafeModeEvent,
+    StateEvent,
+)
 from stock_analysis.core.models import (
     ActionBatch,
     AdjustmentMismatch,
@@ -411,15 +419,45 @@ class ReconcileRepository(Protocol):
         ...
 
 
-class AnalysisRepository(QualityRunRepository, ForecastRepository, OutcomeRepository, Protocol):
-    """Những gì bước phân tích, chấm điểm và chạy hằng ngày cần.
+class LearnedStateRepository(Protocol):
+    """Trạng thái học và nhật ký duyệt (US6). Chỉ thêm: không có hàm sửa hoặc xóa."""
 
-    Gồm cả kết quả chấm điểm vì `sa run daily` chấm ngay sau khi phân tích.
-    """
+    def save_learned_state(self, state: LearnedState, events: Sequence[StateEvent]) -> bool:
+        """Lưu trạng thái cùng các sự kiện trong một transaction. Mã trạng thái đã có thì không ghi
+        gì và trả `False`."""
+        ...
+
+    def save_state_events(self, events: Sequence[StateEvent]) -> None:
+        """Ghi thêm các sự kiện trong một transaction; lỗi thì không ghi dòng nào."""
+        ...
+
+    def load_learned_states(self, *, model_spec_version: str | None = None) -> list[LearnedState]:
+        """Theo thứ tự ghi."""
+        ...
+
+    def load_state_events(self) -> list[StateEvent]:
+        """Mọi sự kiện, theo thứ tự ghi."""
+        ...
 
 
-class EvaluationRepository(AnalysisRepository, Protocol):
-    """Những gì bước chấm điểm cần: dữ liệu giá, sự kiện, chất lượng, dự báo và kết quả."""
+class MonitorRepository(Protocol):
+    """Tham chiếu drift, số đo mỗi phiên và sự kiện safe mode (US6). Chỉ thêm."""
+
+    def save_drift_reference(self, reference: DriftReference) -> None: ...
+
+    def latest_drift_reference(self, model_spec_version: str) -> DriftReference | None: ...
+
+    def save_monitor_events(self, events: Sequence[MonitorEvent]) -> None: ...
+
+    def load_monitor_events(self, kind: MonitorEventKind | None = None) -> list[MonitorEvent]:
+        """Theo thứ tự ghi."""
+        ...
+
+    def save_safe_mode_event(self, event: SafeModeEvent) -> None: ...
+
+    def load_safe_mode_events(self) -> list[SafeModeEvent]:
+        """Theo thứ tự ghi."""
+        ...
 
 
 class AlertRepository(Protocol):
@@ -452,7 +490,27 @@ class AlertRepository(Protocol):
         ...
 
 
-class DailyRepository(EvaluationRepository, AlertRepository, ReconcileRepository, Protocol):
+class AnalysisRepository(
+    QualityRunRepository,
+    ForecastRepository,
+    OutcomeRepository,
+    LearnedStateRepository,
+    MonitorRepository,
+    AlertRepository,
+    Protocol,
+):
+    """Những gì bước phân tích, chấm điểm và chạy hằng ngày cần.
+
+    Gồm cả kết quả chấm điểm vì `sa run daily` chấm ngay sau khi phân tích; trạng thái học và safe
+    mode vì chúng quyết định trọng số của dự báo; cảnh báo vì bước chấm điểm báo khi nguồn sửa giá.
+    """
+
+
+class EvaluationRepository(AnalysisRepository, Protocol):
+    """Những gì bước chấm điểm cần: dữ liệu giá, sự kiện, chất lượng, dự báo và kết quả."""
+
+
+class DailyRepository(EvaluationRepository, ReconcileRepository, Protocol):
     """Những gì `run_daily` và bước `monitor` cần: chấm điểm, cảnh báo và kết quả đối chiếu."""
 
 
@@ -533,10 +591,14 @@ class ExperimentRepository(Protocol):
         """Cũ nhất trước."""
         ...
 
-    def count_variants(self, experiment_id: str, *, adding: str | None = None) -> tuple[int, int]:
-        """Số `model_spec_version` khác nhau đã chạy: của thí nghiệm và của toàn dự án.
+    def count_variants(
+        self, experiment_id: str, *, adding: str | Collection[str] | None = None
+    ) -> tuple[int, int]:
+        """Số biến thể khác nhau đã đo: của thí nghiệm và của toàn dự án.
 
-        `adding` là phiên bản của lần đang chạy, chưa được lưu.
+        Một biến thể là một `model_spec_version`: hợp của `model_spec_version` và của
+        `metrics.variant_specs` (biến thể bỏ-từng-cái, điểm lưới) trên mọi lần chạy. `adding` là
+        các mã của lần đang chạy, chưa được lưu; mã đã đo thì không đếm thêm.
         """
         ...
 
@@ -569,8 +631,14 @@ class ArtifactStore(Protocol):
         config_yaml: str,
         report: str,
         figures: Mapping[str, bytes],
+        signals: pd.DataFrame | None = None,
+        extra_reports: Mapping[str, str] | None = None,
     ) -> str:
-        """Ghi trọn thư mục hoặc không ghi gì. Trả đường dẫn thư mục."""
+        """Ghi trọn thư mục hoặc không ghi gì. Trả đường dẫn thư mục.
+
+        `signals` (bảng tín hiệu của ablation) và `extra_reports` (`{tên file: nội dung}`, ví dụ
+        `ablation.md`) chỉ có khi lần chạy cần; thiếu thì không có file tương ứng.
+        """
         ...
 
     def load_forecasts(self, run_id: str) -> pd.DataFrame: ...
@@ -582,6 +650,37 @@ class ArtifactStore(Protocol):
 
 class BacktestRepository(AnalysisRepository, ExperimentRepository, Protocol):
     """Những gì một lần backtest cần."""
+
+
+class LearnRepository(BacktestRepository, Protocol):
+    """Những gì bước `learn` cần; `list_holdout_usage` cho biết cửa sổ nào còn khóa."""
+
+
+@dataclass(frozen=True)
+class CachedSignals:
+    """Tín hiệu đã tính của một mã đến ngày `until`.
+
+    `structure` là `model_spec_version`; `spans` là các khoảng ngày đã tính; `fingerprint` là dấu
+    vân tay dữ liệu đến `until`. Một trong các mục này khác đi thì phải tính lại.
+    """
+
+    structure: str
+    spans: tuple[tuple[str, str], ...]
+    until: date
+    fingerprint: str
+    signals: pd.DataFrame
+
+
+class SignalCache(Protocol):
+    """Bộ đệm tín hiệu theo mã, để mỗi lần tái học chỉ tính ngày mới. Mất bộ đệm không mất gì."""
+
+    def load(self, symbol: str) -> CachedSignals | None:
+        """Bản đã lưu; `None` khi chưa có hoặc file hỏng."""
+        ...
+
+    def save(self, symbol: str, found: CachedSignals) -> None:
+        """Thay bản cũ của mã."""
+        ...
 
 
 class Exporter(Protocol):

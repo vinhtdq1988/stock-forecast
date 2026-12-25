@@ -75,6 +75,55 @@ def test_a_failed_write_leaves_no_half_directory(store: FileArtifactStore) -> No
     assert list(store.backtest_dir(RUN_ID).parent.glob("*")) == []
 
 
+def sample_signals() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "symbol": ["AAA", "AAA"],
+            "horizon": ["h5", "h5"],
+            "analyzer_id": ["trend", "momentum"],
+            "direction": [1, -1],
+            "tags": ["", "hammer,doji"],
+        }
+    )
+
+
+def test_signals_and_extra_reports_are_written_with_the_run(store: FileArtifactStore) -> None:
+    directory = Path(
+        store.save_backtest(
+            RUN_ID,
+            forecasts=sample_forecasts(),
+            metrics=sample_metrics(),
+            config_yaml="",
+            report="# Báo cáo\n",
+            figures={"correlation_h5.png": b"\x89PNG-2"},
+            signals=sample_signals(),
+            extra_reports={"ablation.md": "# Ablation\n"},
+        )
+    )
+
+    pd.testing.assert_frame_equal(pd.read_parquet(directory / "signals.parquet"), sample_signals())
+    assert (directory / "ablation.md").read_text(encoding="utf-8") == "# Ablation\n"
+    assert (directory / "figures" / "correlation_h5.png").read_bytes() == b"\x89PNG-2"
+    assert list(directory.parent.glob(".*")) == []
+
+
+def test_without_signals_there_are_no_extra_files(store: FileArtifactStore) -> None:
+    directory = Path(save(store))
+
+    assert not (directory / "signals.parquet").exists()
+    assert not (directory / "ablation.md").exists()
+
+
+def test_the_hash_does_not_see_signals_or_extra_reports(store: FileArtifactStore) -> None:
+    frame, metrics = sample_forecasts(), copy.deepcopy(sample_metrics())
+    before = store.result_hash(frame, metrics)
+
+    metrics["ablation"] = {"m": 3}
+    metrics["variant_specs"] = ["spec00000001"]
+
+    assert store.result_hash(frame, metrics) == before
+
+
 def test_the_hash_ignores_what_may_change_between_runs(store: FileArtifactStore) -> None:
     frame, metrics = sample_forecasts(), sample_metrics()
     changed = copy.deepcopy(metrics) | {

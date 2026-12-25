@@ -85,4 +85,9 @@ def model_spec_version(config: AppConfig, components: Sequence[str]) -> str:
         "corporate_actions": inference,
         "components": sorted(components),
     }
+    if config.learning.enabled:
+        # Tắt thì mã giống hệt trước khi có tự học. Số phiên nhắc duyệt không ảnh hưởng dự báo.
+        learning = dict(data["learning"])
+        del learning["approval_reminder_sessions"]
+        spec["learning"] = learning
     return _digest(spec)

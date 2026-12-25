@@ -2,6 +2,23 @@
 
 {{ c.t('model_spec') }}: `{{ data.model_spec_version or '—' }}` · {{ c.t('generated_at') }}: {{ data.generated_at.strftime('%Y-%m-%d %H:%M') }}
 
+{% if data.learning %}
+## {{ c.t('learning.title') }}
+
+{% if data.learning.safe_mode %}
+- **{{ c.t('learning.safe_mode') }} {{ data.learning.safe_mode.effective_from }}.** {{ c.t('learning.reason') }}: {{ data.learning.safe_mode.reason }}. {{ c.t('learning.resume') }}: `{{ resume_command }}`
+{% endif %}
+{% if data.learning.active %}
+- {{ c.t('learning.active') }}: `{{ data.learning.active }}` ({{ c.t('learning.cutoff') }} {{ data.learning.cutoff }})
+{% else %}
+- {{ c.t('learning.initial') }}
+{% endif %}
+- {{ c.t('learning.pending') }}: {{ data.learning.pending|length }}
+{% for state in data.learning.pending %}
+  - `{{ state.state_id }}` ({{ c.t('learning.cutoff') }} {{ state.cutoff }}). {{ c.t('learning.approve') }}: `{{ approve_command(state.state_id) }}`
+{% endfor %}
+
+{% endif %}
 ## {{ c.t('overview') }}
 
 {% if data.overview %}
@@ -20,7 +37,7 @@
 ### {{ section.symbol }}
 
 {% for row in section.forecasts %}
-- **{{ row.horizon }}**: {{ c.label(row.label) }}, {{ term }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}
+- **{{ row.horizon }}**: {{ c.label(row.label) }}, {{ c.term(row.calibrated) }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}
 {% endfor %}
 
 {{ c.t('data_status') }}: {{ c.t('last_bar') }} {{ section.data.last_bar or '—' }}; {{ c.t('quality_checked') }}: {{ c.t('answer_yes') if section.data.quality_checked else c.t('answer_no') }}; {{ c.t('adjusted') }}: {{ c.t('answer_yes') if section.data.adjusted else c.t('answer_no') }}{% if section.data.stale %}; {{ c.t('stale') }}{% endif %}.

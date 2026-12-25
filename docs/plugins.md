@@ -110,6 +110,10 @@ Mỗi dự báo có giải thích bằng câu văn tiếng Việt và tiếng An
 - **Plugin trong `plugins/`** chưa có chỗ đặt mẫu câu riêng. Giải thích dùng nguyên `Reason.text` và ghi một cảnh báo vào log. Nếu có khai báo `REASON_CODES`, chương trình biết lý do cùng chiều hay ngược chiều với nhãn; không khai báo thì lấy hướng của cả tín hiệu.
 - Khai báo `REASON_CODES` hay thêm mẫu câu **không** làm đổi đầu ra của phương pháp, nên không cần tăng `version`.
 
+### Mã sự kiện `metadata["events"]`
+
+Phương pháp muốn được thống kê theo từng mô hình thì ghi vào `metadata["events"]` **danh sách mã sự kiện xuất hiện tại ngày phân tích**, ví dụ `["CANDLE_HAMMER"]`. Ghi cả khi tín hiệu rỗng. Mã không chứa dấu phẩy, vì `signals.parquet` ghép các mã bằng dấu phẩy ở cột `tags`.
+
 ## Chỉ báo
 
 Ví dụ `plugins/price_range.py`: biên độ trung bình trong phiên, tính theo tỷ lệ so với giá đóng cửa.

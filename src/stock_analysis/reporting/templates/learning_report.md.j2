@@ -1,0 +1,49 @@
+# Báo cáo tự học trọng số và hiệu chỉnh xác suất
+
+- Lần chạy: `{{ run_id }}`; thí nghiệm: `{{ experiment_id }}`.
+- Tại mỗi mốc, hệ thống học lại chỉ từ các nhãn đã biết lúc đó, rồi dùng kết quả cho các ngày sau.
+- **Ứng viên đạt rào chắn được tự áp dụng vì backtest không có người duyệt.** Khi vận hành thật, ứng viên phải chờ duyệt, nên kết quả thật có thể khác.
+
+## So với trọng số đều
+
+Brier là sai số bình phương của xác suất, càng nhỏ càng tốt. “Mức cải thiện” là Brier của trọng số đều trừ Brier của bản tự học: số dương nghĩa là tự học tốt hơn. Chỉ tính các ngày đã có trạng thái học.
+
+| Khung | Số ngày | Mẫu hiệu dụng | Brier trọng số đều | Brier trọng số học, chưa hiệu chỉnh | Brier trọng số học, đã hiệu chỉnh |
+|---|---|---|---|---|---|
+{% for row in briers %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+| Khung | Mức cải thiện của cả gói | Mức cải thiện chỉ do trọng số |
+|---|---|---|
+{% for row in gains %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+Khoảng tin cậy nằm trong ngoặc vuông. Khoảng chứa số 0 nghĩa là **chưa đủ bằng chứng** rằng tự học tốt hơn.
+
+## Độ khớp của xác suất
+
+ECE là độ lệch trung bình giữa xác suất đã ghi và tần suất đúng thật, càng nhỏ càng tốt.
+
+| Khung | ECE trước hiệu chỉnh | ECE sau hiệu chỉnh |
+|---|---|---|
+{% for row in errors %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+## Diễn biến trọng số
+
+| Mốc học | Kết quả | Được dùng | Trọng số | Ghi chú |
+|---|---|---|---|---|
+{% for row in steps %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+## Cảnh báo
+
+- Các mã biến động cùng nhau, nên số mẫu hiệu dụng nhỏ hơn nhiều so với số dòng dự báo.
+- Rào chắn “không kém hơn” chỉ kiểm tra rằng bản mới không làm hỏng dự báo; đó không phải bằng chứng bản mới tốt hơn.
+{% for line in warnings %}
+- {{ line }}
+{% endfor %}

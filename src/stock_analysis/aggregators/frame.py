@@ -5,8 +5,10 @@
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 
+from stock_analysis.core.learned import Calibration, apply_calibration
 from stock_analysis.core.models import (
     Combination,
     Contribution,
@@ -73,6 +75,55 @@ def _contributions(
     )
 
 
+@dataclass(frozen=True)
+class LabelDecision:
+    """Phần quyết định nhãn của một dự báo: không cần `Forecast` đầy đủ.
+
+    `chosen` là vị trí của nhãn trong (tăng, đi ngang, giảm).
+    """
+
+    label: ForecastLabel
+    uncertain: bool
+    confidence: float
+    agreement: float
+    chosen: int
+
+
+def decide_label(
+    signals: Sequence[Signal],
+    combination: Combination,
+    *,
+    min_signals: int,
+    p_min: float,
+    agreement_min: float,
+) -> LabelDecision:
+    """Nhãn, “không chắc chắn”, độ tin cậy và mức đồng thuận (F6.02). Dùng chung cho
+    `build_forecast` và ablation."""
+    points = (combination.p_up, combination.p_side, combination.p_down)
+    top = max(points)
+    winners = [label for label, point in zip(_LABELS, points, strict=True) if top - point <= _TIE]
+    tie = len(winners) > 1
+    label: ForecastLabel = "SIDEWAYS" if tie else winners[0]
+    agreement = agreement_of(signals, combination.weights)
+    informative = sum(1 for s in signals if combination.weights.get(s.analyzer_id, 0.0) > 0)
+    uncertain = tie or informative < min_signals or top < p_min or agreement < agreement_min
+    return LabelDecision(
+        label=label,
+        uncertain=uncertain,
+        confidence=min(top, p_min) if uncertain else top,
+        agreement=agreement,
+        chosen=_LABELS.index(label),
+    )
+
+
+def calibrated(combination: Combination, calibration: Calibration) -> Combination:
+    """`combination` với ba điểm đã hiệu chỉnh; trọng số hiệu dụng giữ nguyên."""
+    up, side, down = apply_calibration(
+        (combination.p_up, combination.p_side, combination.p_down), calibration
+    )
+    return Combination(p_up=up, p_side=side, p_down=down, weights=combination.weights)
+
+
 def build_forecast(
     signals: Sequence[Signal],
     combination: Combination,
@@ -89,20 +140,20 @@ def build_forecast(
     p_min: float,
     agreement_min: float,
     key_levels: KeyLevels | None = None,
+    calibration: Calibration | None = None,
+    learned_state_version: str | None = None,
 ) -> Forecast:
     """`signals` và `combination` cùng nói về một mã, một ngày và một khung.
 
-    `weights` là trọng số cấu hình; trọng số hiệu dụng nằm trong `combination`.
+    `weights` là trọng số cấu hình hoặc trọng số đã học; trọng số hiệu dụng nằm trong
+    `combination`. `calibration` được áp trước khi chọn nhãn, nên nhãn có thể đổi.
     """
+    if calibration is not None:
+        combination = calibrated(combination, calibration)
     points = (combination.p_up, combination.p_side, combination.p_down)
-    top = max(points)
-    winners = [label for label, point in zip(_LABELS, points, strict=True) if top - point <= _TIE]
-    tie = len(winners) > 1
-    label: ForecastLabel = "SIDEWAYS" if tie else winners[0]
-    agreement = agreement_of(signals, combination.weights)
-    informative = sum(1 for s in signals if combination.weights.get(s.analyzer_id, 0.0) > 0)
-    uncertain = tie or informative < min_signals or top < p_min or agreement < agreement_min
-    chosen = _LABELS.index(label)
+    decision = decide_label(
+        signals, combination, min_signals=min_signals, p_min=p_min, agreement_min=agreement_min
+    )
 
     return Forecast(
         symbol=symbol,
@@ -111,14 +162,18 @@ def build_forecast(
         p_up=combination.p_up,
         p_side=combination.p_side,
         p_down=combination.p_down,
-        label=label,
-        uncertain=uncertain,
-        confidence=min(top, p_min) if uncertain else top,
-        agreement=agreement,
+        label=decision.label,
+        uncertain=decision.uncertain,
+        confidence=decision.confidence,
+        agreement=decision.agreement,
         key_levels=key_levels or KeyLevels(),
-        contributions=_contributions(signals, combination.weights, weights, chosen, points[chosen]),
+        contributions=_contributions(
+            signals, combination.weights, weights, decision.chosen, points[decision.chosen]
+        ),
         aggregator_id=aggregator_id,
         label_rule=label_rule,
         ref_close=ref_close,
         data_cutoff=data_cutoff,
+        calibrated=calibration is not None,
+        learned_state_version=learned_state_version,
     )

@@ -17,6 +17,7 @@ _FORECASTS = "forecasts.parquet"
 _METRICS = "metrics.json"
 _CONFIG = "config.yaml"
 _REPORT = "report.md"
+_SIGNALS = "signals.parquet"
 _FIGURES = "figures"
 # Các khóa của `metrics.json` và của mỗi cửa sổ được đưa vào `result_hash`.
 _HASHED_KEYS = ("data_hash", "horizons", "next_step")
@@ -52,7 +53,11 @@ class FileArtifactStore:
         config_yaml: str,
         report: str,
         figures: Mapping[str, bytes],
+        signals: pd.DataFrame | None = None,
+        extra_reports: Mapping[str, str] | None = None,
     ) -> str:
+        """`signals` ghi thành `signals.parquet`; `extra_reports` là `{tên file: nội dung}`, ví
+        dụ `ablation.md`. Cả hai không vào `result_hash`."""
         target = self.backtest_dir(run_id)
         if target.exists():
             raise FileExistsError(f"Đã có kết quả của lần chạy {run_id}: {target}")
@@ -65,6 +70,10 @@ class FileArtifactStore:
             self._write(temporary / _METRICS, content)
             self._write(temporary / _CONFIG, config_yaml)
             self._write(temporary / _REPORT, report)
+            if signals is not None:
+                signals.to_parquet(temporary / _SIGNALS, index=False)
+            for name, text in (extra_reports or {}).items():
+                self._write(temporary / name, text)
             if figures:
                 (temporary / _FIGURES).mkdir()
                 for name, image in figures.items():

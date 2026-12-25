@@ -10,11 +10,14 @@ import pytest
 
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.learned import SafeModeEvent
 from stock_analysis.core.models import ALL_SYMBOLS, Forecast
+from stock_analysis.pipeline.safe_mode import resume
 from stock_analysis.pipeline.session_state import daily_message
 from stock_analysis.web.banner import Banner, build_banner
 from tests.helpers.bars import rising
 from tests.helpers.clock import VIETNAM, FakeClock
+from tests.helpers.learned import event, state
 from tests.helpers.pipeline_world import ROOT
 from tests.helpers.report_world import (
     HORIZONS,
@@ -59,14 +62,15 @@ class World:
         monkeypatch.setattr(self.repository, "load_bars", lambda symbol: frame)
         self.clock = FakeClock(at(session, 22))
 
-    def banner(self, *, pending_approvals: int = 0) -> Banner:
+    def banner(self, *, learning: bool = True) -> Banner:
+        settings = config()
+        changed = settings.learning.model_copy(update={"enabled": learning})
         return build_banner(
             repository=self.repository,
-            config=config(),
+            config=settings.model_copy(update={"learning": changed}),
             calendar=CALENDAR,
             clock=self.clock,
             current_version=SPEC,
-            pending_approvals=pending_approvals,
         )
 
     def stored_rows(self) -> int:
@@ -187,6 +191,57 @@ def test_open_alerts_are_listed_and_closed_ones_are_not(world: World) -> None:
     assert not banner.healthy
 
 
-def test_the_pending_approval_count_is_carried_through(world: World) -> None:
+def test_the_pending_approval_count_comes_from_the_repository(world: World) -> None:
     assert world.banner().pending_approvals == 0
-    assert world.banner(pending_approvals=3).pending_approvals == 3
+
+    for name in ("used", "waiting"):
+        world.repository.save_learned_state(
+            state(name, model_spec_version=SPEC), [event(name, "created", 0)]
+        )
+    world.repository.save_state_events([event("used", "approved", 1)])
+
+    assert world.banner().pending_approvals == 1
+    assert world.banner(learning=False).pending_approvals == 0
+
+
+def enter_safe_mode(world: World) -> None:
+    world.repository.save_safe_mode_event(
+        SafeModeEvent(
+            kind="enter",
+            actor="system",
+            reason="nguồn sửa giá",
+            effective_from=date(2024, 7, 1),
+            at=world.clock.now(),
+        )
+    )
+
+
+def test_an_open_safe_mode_is_unhealthy_even_before_the_monitor_step_raises_its_alert(
+    world: World,
+) -> None:
+    enter_safe_mode(world)
+
+    banner = world.banner()
+
+    assert banner.safe_mode is not None
+    assert banner.safe_mode.reason == "nguồn sửa giá"
+    assert not banner.healthy
+    [alert] = banner.alerts
+    assert alert.kind == "safe_mode"
+    assert "sa monitor resume" in alert.message
+    assert world.banner(learning=False).healthy  # tự học tắt thì safe mode không có tác dụng
+
+
+def test_the_safe_mode_alert_is_not_shown_twice_and_leaving_it_is_healthy_again(
+    world: World,
+) -> None:
+    enter_safe_mode(world)
+    now = world.clock.now()
+    world.repository.raise_alert("safe_mode", "safe_mode", "Đang ở safe mode", at=now)
+
+    assert [alert.kind for alert in world.banner().alerts] == ["safe_mode"]
+
+    resume(world.repository, actor="vinh", reason="đã xem", now=now)
+    world.repository.resolve_alerts("safe_mode", None, at=now)
+    assert world.banner().safe_mode is None
+    assert world.banner().healthy

@@ -10,7 +10,11 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from stock_analysis.config.schema import ApiClientConfig, parse_config
+from stock_analysis.config.schema import (
+    BUILTIN_ANALYZER_PARAMS,
+    ApiClientConfig,
+    parse_config,
+)
 from stock_analysis.config.version import config_version, model_spec_version
 from stock_analysis.core.errors import ConfigError
 
@@ -211,6 +215,43 @@ def test_builtin_analyzer_params_are_filled_with_defaults() -> None:
         del analyzer["params"]
 
     assert parse_config(data).analyzers == explicit.analyzers
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "bad"),
+    [
+        ("volume_wyckoff", {"spike_ratio": 2.0, "min_sessions": 120}, {"mfi_penalty": 1.0}),
+        ("patterns", {"peak_tolerance": 0.03, "strength": 0.6}, {"doji_body": 0.5}),
+        ("quant", {"hurst_window": 120, "min_sessions": 250}, {"hurst_window": 99}),
+    ],
+)
+def test_new_analyzer_params_have_defaults_and_reject_bad_values(
+    name: str, expected: dict[str, float], bad: dict[str, float]
+) -> None:
+    model = BUILTIN_ANALYZER_PARAMS[name]
+    defaults = model().model_dump()
+
+    assert {key: defaults[key] for key in expected} == expected
+    with pytest.raises(ValidationError):
+        model.model_validate(bad)
+
+
+def test_sensitivity_has_starting_values_and_rejects_bad_ones() -> None:
+    data = contract_defaults()
+    del data["sensitivity"]
+
+    assert parse_config(data).sensitivity.model_dump() == {
+        "oos_windows": 2,
+        "max_is_oos_gap": 0.05,
+        "stable_band": 0.01,
+        "min_stable_share": 0.25,
+        "max_param_ratio": 0.01,
+    }
+    changed = parse_config({**data, "sensitivity": {"oos_windows": 3}})
+    assert model_spec_version(changed, []) == model_spec_version(parse_config(data), [])
+    for key, value in (("oos_windows", 0), ("min_stable_share", 1.5), ("unknown", 1)):
+        with pytest.raises(ConfigError):
+            parse_config({**data, "sensitivity": {key: value}})
 
 
 def test_params_of_unknown_analyzer_are_left_to_the_plugin() -> None:
@@ -773,3 +814,133 @@ def test_reconcile_does_not_change_the_model_spec() -> None:
     changed["reconcile"]["close_rel_tol"] = 0.01
 
     assert_only_config_version_changes(changed)
+
+
+# --- significance (US5, FR-028) ------------------------------------------------------------
+
+
+def test_significance_defaults() -> None:
+    assert parse_config(contract_defaults()).significance.model_dump() == {
+        "alpha": 0.05,
+        "correction": "holm",
+        "min_occurrences": 30,
+        "permutations": 2000,
+    }
+
+
+def test_a_config_without_significance_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("significance", None)
+
+    assert parse_config(data).significance.alpha == 0.05
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("alpha", 0),
+        ("alpha", 1),
+        ("alpha", -0.1),
+        ("alpha", 1.5),
+        ("correction", "bonferroni"),
+        ("min_occurrences", 0),
+        ("min_occurrences", -3),
+        ("permutations", 0),
+        ("permutations", -1),
+    ],
+)
+def test_bad_significance_values_are_rejected_with_their_path(key: str, value: Any) -> None:
+    data = contract_defaults()
+    data["significance"] = {**data.get("significance", {}), key: value}
+
+    assert f"significance.{key}" in issue_paths(data)
+
+
+def test_an_unknown_significance_key_is_rejected_with_its_path() -> None:
+    data = contract_defaults()
+    data["significance"] = {**data.get("significance", {}), "surprise": 1}
+
+    assert "significance.surprise" in issue_paths(data)
+
+
+def test_significance_does_not_change_the_model_spec() -> None:
+    changed = contract_defaults()
+    changed["significance"] = {**changed.get("significance", {}), "alpha": 0.01}
+
+    assert_only_config_version_changes(changed)
+
+
+# --- learning, drift, safe mode (US6) -----------------------------------------------------------
+
+
+def test_learning_drift_and_safe_mode_have_the_defaults_of_the_plan() -> None:
+    config = parse_config(contract_defaults())
+
+    assert config.learning.model_dump() == {
+        "enabled": False,
+        "refit_every": 20,
+        "auto_apply": False,
+        "approval_reminder_sessions": 5,
+        "min_samples": 250,
+        "min_effective_samples": 30,
+        "shrinkage": 0.5,
+        "weight_bounds": (0.02, 0.6),
+        "max_weight_delta": 0.10,
+        "noninferiority_window": 60,
+        "noninferiority_margin": 0.005,
+        "calibration": {"method": "bias_temperature", "min_samples": 500},
+    }
+    assert config.monitoring.drift.model_dump() == {
+        "window": 60,
+        "quantile": 0.99,
+        "consecutive_sessions": 5,
+        "revision_lookback": 5,
+    }
+    assert config.monitoring.safe_mode.model_dump() == {
+        "enabled": True,
+        "fallback": "previous_state",
+    }
+
+
+def test_an_old_config_without_the_learning_sections_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("learning", None)
+    data["monitoring"].pop("drift", None)
+    data["monitoring"].pop("safe_mode", None)
+
+    config = parse_config(data)
+
+    assert not config.learning.enabled
+    assert config == parse_config(contract_defaults())
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("learning.shrinkage", -0.1),
+        ("learning.shrinkage", 1.1),
+        ("learning.weight_bounds", [0.6, 0.02]),
+        ("learning.weight_bounds", [-0.1, 0.5]),
+        ("learning.refit_every", 0),
+        ("learning.min_samples", -1),
+        ("learning.max_weight_delta", -0.1),
+        ("learning.noninferiority_margin", -0.001),
+        ("learning.surprise", 1),
+        ("learning.calibration.method", "isotonic"),
+        ("learning.calibration.min_samples", -5),
+        ("monitoring.drift.quantile", 1.0),
+        ("monitoring.drift.window", -60),
+        ("monitoring.drift.surprise", 1),
+        ("monitoring.safe_mode.fallback", "whatever"),
+        ("monitoring.safe_mode.surprise", 1),
+    ],
+)
+def test_bad_learning_values_are_rejected_with_their_path(path: str, value: Any) -> None:
+    data = contract_defaults()
+    *parents, last = path.split(".")
+    target = data
+    for part in parents:
+        target = target.setdefault(part, {})
+    target[last] = value
+
+    assert any(found.startswith(path) for found in issue_paths(data))

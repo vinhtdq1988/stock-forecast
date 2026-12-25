@@ -343,11 +343,78 @@ class VolatilityBreakoutParams(FrozenModel):
         return self
 
 
+class VolumeWyckoffParams(FrozenModel):
+    """Tham số của phương pháp giá và khối lượng (`volume_wyckoff`)."""
+
+    volume_avg_window: PositiveInt = 20
+    spike_ratio: PositiveFloat = 2.0
+    donchian_window: PositiveInt = 20
+    range_adx_max: PositiveFloat = 20.0
+    range_width_max: PositiveFloat = 0.10
+    range_window: PositiveInt = 40
+    flow_sessions: PositiveInt = 20
+    swing_window: PositiveInt = 5
+    divergence_window: PositiveInt = 60
+    mfi_low: Annotated[float, Field(gt=0, lt=50)] = 20.0
+    mfi_high: Annotated[float, Field(gt=50, lt=100)] = 80.0
+    min_strength: UnitScore = 0.5
+    base_confidence: UnitScore = 0.5
+    spike_confidence: UnitScore = 0.75
+    mfi_penalty: Annotated[float, Field(ge=0, lt=1)] = 0.5
+    min_sessions: Annotated[int, Field(gt=0, le=250)] = 120
+
+
+class PatternsParams(FrozenModel):
+    """Tham số của phương pháp nến và mô hình giá (`patterns`)."""
+
+    body_small: UnitScore = 0.3
+    doji_body: UnitScore = 0.1
+    shadow_long: PositiveFloat = 2.0
+    shadow_short: UnitScore = 0.3
+    context_sessions: PositiveInt = 10
+    context_move: PositiveFloat = 0.03
+    swing_window: PositiveInt = 5
+    peak_tolerance: PositiveFloat = 0.03
+    pattern_lookback: PositiveInt = 120
+    strength: UnitScore = 0.6
+    confidence: UnitScore = 0.5
+    min_sessions: Annotated[int, Field(gt=0, le=250)] = 120
+
+    @model_validator(mode="after")
+    def _doji_is_smaller(self) -> Self:
+        if self.doji_body > self.body_small:
+            raise ValueError("doji_body không được lớn hơn body_small")
+        return self
+
+
+class QuantParams(FrozenModel):
+    """Tham số của phương pháp thống kê định lượng (`quant`)."""
+
+    hurst_window: Annotated[int, Field(ge=100)] = 120
+    hurst_trend: Annotated[float, Field(gt=0.5, lt=1)] = 0.55
+    hurst_revert: Annotated[float, Field(gt=0, lt=0.5)] = 0.45
+    regression_window: Annotated[int, Field(ge=3)] = 60
+    zscore_window: Annotated[int, Field(ge=2)] = 20
+    z_entry: PositiveFloat = 2.0
+    adf_window: Annotated[int, Field(ge=20)] = 120
+    adf_lags: NonNegativeInt = 1
+    vol_halflife: PositiveInt = 20
+    vol_ratio_high: PositiveFloat = 1.5
+    vol_penalty: UnitScore = 0.7
+    base_confidence: UnitScore = 0.5
+    benchmark: Name = "VNINDEX"
+    rs_sessions: PositiveInt = 60
+    min_sessions: Annotated[int, Field(gt=0, le=250)] = 250
+
+
 # Plugin ngoài tự kiểm tra `params` của mình khi được khởi tạo.
 BUILTIN_ANALYZER_PARAMS: Mapping[str, type[FrozenModel]] = {
     "trend": TrendParams,
     "momentum": MomentumParams,
     "volatility_breakout": VolatilityBreakoutParams,
+    "volume_wyckoff": VolumeWyckoffParams,
+    "patterns": PatternsParams,
+    "quant": QuantParams,
 }
 
 
@@ -472,6 +539,60 @@ class EvaluationConfig(FrozenModel):
     revision_tolerance: Annotated[float, Field(ge=0)] = 0.005
 
 
+class CalibrationConfig(FrozenModel):
+    """Hiệu chỉnh xác suất: nhiệt độ, độ lệch từng lớp. Dưới `min_samples` thì không hiệu chỉnh."""
+
+    method: Literal["bias_temperature"] = "bias_temperature"
+    min_samples: PositiveInt = 500
+
+
+class LearningConfig(FrozenModel):
+    """Tự học trọng số và bộ hiệu chỉnh (FR-031 đến FR-035). Các số là giá trị khởi điểm.
+
+    Khi `enabled`, mục này nằm trong `model_spec_version`, trừ `approval_reminder_sessions`.
+    `shrinkage` bằng 0 là giữ trọng số học, 1 là trọng số đều.
+    """
+
+    enabled: bool = False
+    refit_every: PositiveInt = 20
+    auto_apply: bool = False
+    approval_reminder_sessions: PositiveInt = 5
+    min_samples: PositiveInt = 250
+    min_effective_samples: PositiveInt = 30
+    shrinkage: Annotated[float, Field(ge=0, le=1)] = 0.5
+    weight_bounds: Annotated[tuple[float, float], Field(strict=False)] = (0.02, 0.6)
+    max_weight_delta: UnitScore = 0.10
+    noninferiority_window: PositiveInt = 60
+    noninferiority_margin: NonNegativeFloat = 0.005
+    calibration: CalibrationConfig = CalibrationConfig()
+
+    @field_validator("weight_bounds")
+    @classmethod
+    def _increasing_bounds(cls, value: tuple[float, float]) -> tuple[float, float]:
+        low, high = value
+        if not 0 <= low < high <= 1:
+            raise ValueError("phải có dạng [thấp, cao] với 0 ≤ thấp < cao ≤ 1")
+        return value
+
+
+class DriftConfig(FrozenModel):
+    """Kiểm drift mỗi phiên (FR-036): so `window` phiên gần nhất với phân phối tham chiếu; ngưỡng là
+    phân vị `quantile` trên dữ liệu phát triển; báo khi vượt `consecutive_sessions` phiên liên tiếp.
+    `revision_lookback` là số phiên gần nhất được xét việc nguồn sửa giá."""
+
+    window: PositiveInt = 60
+    quantile: Annotated[float, Field(gt=0, lt=1)] = 0.99
+    consecutive_sessions: PositiveInt = 5
+    revision_lookback: PositiveInt = 5
+
+
+class SafeModeConfig(FrozenModel):
+    """Safe mode (FR-037). Chỉ có tác dụng khi `learning.enabled`."""
+
+    enabled: bool = True
+    fallback: Literal["previous_state", "equal_weights"] = "previous_state"
+
+
 class MonitoringConfig(FrozenModel):
     """Ngưỡng của bước `monitor` (FR-011) và của scorecard (FR-019).
 
@@ -489,6 +610,8 @@ class MonitoringConfig(FrozenModel):
     )
     scorecard_band: Annotated[tuple[float, float], Field(strict=False)] = (0.05, 0.95)
     min_effective_samples: PositiveInt = 30
+    drift: DriftConfig = DriftConfig()
+    safe_mode: SafeModeConfig = SafeModeConfig()
 
     @field_validator("scorecard_band")
     @classmethod
@@ -564,6 +687,36 @@ class ScheduleConfig(FrozenModel):
     wake_to_run: bool
 
 
+class SignificanceConfig(FrozenModel):
+    """Kiểm định ý nghĩa thống kê (FR-028), dùng cho ablation và thống kê mô hình nến.
+
+    `alpha` là mức sai toàn nhóm sau hiệu chỉnh; `correction` là cách hiệu chỉnh; dưới
+    `min_occurrences` lần xuất hiện thì ghi “chưa đủ mẫu” và không đưa vào kiểm định;
+    `permutations` là số lần hoán vị khối. Các giá trị được chụp khi đăng ký thí nghiệm.
+    """
+
+    alpha: Annotated[float, Field(gt=0, lt=1)] = 0.05
+    correction: Literal["holm"] = "holm"
+    min_occurrences: PositiveInt = 30
+    permutations: PositiveInt = 2000
+
+
+class SensitivityConfig(FrozenModel):
+    """Ngưỡng cảnh báo của lưới độ nhạy (FR-029). Giá trị khởi điểm, chưa hiệu chỉnh.
+
+    `oos_windows` là số cửa sổ cuối coi là ngoài mẫu; `max_is_oos_gap` là mức trong mẫu được hơn
+    ngoài mẫu; `stable_band` là độ lệch quanh điểm tốt nhất còn coi là tương đương;
+    `min_stable_share` là tỷ lệ điểm tương đương tối thiểu; `max_param_ratio` là số tham số trên
+    số mẫu tối đa.
+    """
+
+    oos_windows: PositiveInt = 2
+    max_is_oos_gap: NonNegativeFloat = 0.05
+    stable_band: NonNegativeFloat = 0.01
+    min_stable_share: Annotated[float, Field(ge=0, le=1)] = 0.25
+    max_param_ratio: PositiveFloat = 0.01
+
+
 class AppConfig(FrozenModel):
     """Toàn bộ cấu hình sau khi hợp nhất."""
 
@@ -582,10 +735,13 @@ class AppConfig(FrozenModel):
     backtest: BacktestConfig
     # Có mặc định để file cấu hình cũ (và hợp đồng phase 1) vẫn hợp lệ.
     evaluation: EvaluationConfig = EvaluationConfig()
+    learning: LearningConfig = LearningConfig()
     monitoring: MonitoringConfig = MonitoringConfig()
     explanation: ExplanationConfig = ExplanationConfig()
     delivery: DeliveryConfig = DeliveryConfig()
     backup: BackupConfig = BackupConfig()
+    significance: SignificanceConfig = SignificanceConfig()
+    sensitivity: SensitivityConfig = SensitivityConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig
 

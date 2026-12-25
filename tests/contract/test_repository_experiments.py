@@ -89,6 +89,19 @@ def test_an_experiment_is_read_back_unchanged(repository: SqliteRepository) -> N
     assert repository.get_experiment("a") == saved
 
 
+def test_the_registered_spec_is_read_back_and_cannot_be_changed(
+    repository: SqliteRepository,
+) -> None:
+    saved = experiment("a").model_copy(update={"registered_spec": "abc123abc123"})
+    repository.create_experiment(saved)
+
+    assert repository.get_experiment("a") == saved
+    repository.update_experiment(saved.model_copy(update={"registered_spec": "khác"}))
+    found = repository.get_experiment("a")
+    assert found is not None
+    assert found.registered_spec == "abc123abc123"
+
+
 def test_an_existing_id_is_not_overwritten(repository: SqliteRepository) -> None:
     repository.create_experiment(experiment("a"))
 

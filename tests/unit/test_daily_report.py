@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
+from stock_analysis.core.learned import SafeModeEvent
 from stock_analysis.core.models import Language, ScorecardSnapshot
 from stock_analysis.reporting.daily_report import (
     DailyReportData,
@@ -19,6 +20,8 @@ from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from stock_analysis.reporting.locales import Locales, load_locales
 from stock_analysis.reporting.price_chart import chart_data, render_chart
 from tests.helpers.bars import rising
+from tests.helpers.learned import event
+from tests.helpers.learned import state as learned_state
 from tests.helpers.report_world import (
     GENERATED_AT,
     HORIZONS,
@@ -311,6 +314,93 @@ def test_uncalibrated_forecasts_are_called_confidence_scores_never_probabilities
         assert "xác suất" not in vietnamese
         assert "confidence score" in english
         assert "probability" not in english
+
+
+def test_a_calibrated_forecast_is_called_a_probability(
+    repository: SqliteRepository, locales: Locales
+) -> None:
+    learned = {"calibrated": True, "learned_state_version": "state-a"}
+    store(repository, [item.model_copy(update=learned) for item in default_forecasts()])
+    data = build(repository)
+
+    for fmt in FORMATS:
+        vietnamese = render_daily(data, lang="vi", fmt=fmt, locales=locales).lower()
+        assert "xác suất" in vietnamese
+        assert "điểm tin cậy" not in vietnamese
+        assert "probability" in render_daily(data, lang="en", fmt=fmt, locales=locales).lower()
+
+
+# --- tự học và safe mode -----------------------------------------------------------------------
+
+
+def learned_report(repository: SqliteRepository, *, enabled: bool = True) -> DailyReportData:
+    store(repository, default_forecasts())
+    for number, name in enumerate(("state-used", "state-waiting")):
+        repository.save_learned_state(
+            learned_state(name, model_spec_version=SPEC), [event(name, "created", number)]
+        )
+    repository.save_state_events([event("state-used", "approved", 2)])
+    repository.save_safe_mode_event(
+        SafeModeEvent(
+            kind="enter",
+            actor="system",
+            reason="nguồn sửa giá <MBB>",
+            effective_from=SESSION,
+            at=GENERATED_AT,
+        )
+    )
+    settings = config()
+    learning = settings.learning.model_copy(update={"enabled": enabled})
+    return build_daily_report(
+        repository=repository,
+        config=settings.model_copy(update={"learning": learning}),
+        session=SESSION,
+        generated_at=GENERATED_AT,
+    )
+
+
+def test_the_report_names_the_state_in_use_the_waiting_one_and_the_safe_mode(
+    repository: SqliteRepository, locales: Locales
+) -> None:
+    data = learned_report(repository)
+
+    assert data.learning is not None
+    assert data.learning.active == "state-used"
+    assert [item.state_id for item in data.learning.pending] == ["state-waiting"]
+    for lang in LANGUAGES:
+        for fmt in FORMATS:
+            text = render_daily(data, lang=lang, fmt=fmt, locales=locales)
+            assert "state-used" in text
+            assert "sa state approve state-waiting" in text
+            assert "sa monitor resume" in text
+            assert ("nguồn sửa giá <MBB>" in text) == (fmt == "md")  # HTML thoát ký tự
+
+
+def test_the_learning_section_is_absent_when_learning_is_off(
+    repository: SqliteRepository, locales: Locales
+) -> None:
+    data = learned_report(repository, enabled=False)
+
+    assert data.learning is None
+    assert "sa state approve" not in render_daily(data, lang="vi", fmt="md", locales=locales)
+
+
+def test_learning_without_any_state_says_the_initial_weights_are_used(
+    repository: SqliteRepository, locales: Locales
+) -> None:
+    store(repository, default_forecasts())
+    settings = config()
+    learning = settings.learning.model_copy(update={"enabled": True})
+
+    data = build_daily_report(
+        repository=repository,
+        config=settings.model_copy(update={"learning": learning}),
+        session=SESSION,
+        generated_at=GENERATED_AT,
+    )
+
+    assert "trọng số khởi tạo" in render_daily(data, lang="vi", fmt="md", locales=locales)
+    assert "initial weights" in render_daily(data, lang="en", fmt="html", locales=locales)
 
 
 # --- HTML --------------------------------------------------------------------------------------

@@ -1,0 +1,48 @@
+# {{ t('weekly_title') }} {{ data.start }} – {{ data.end }}
+
+Model spec: `{{ data.model_spec_version }}`
+
+{{ scorecard }}
+## {{ t('methods') }}
+
+{% if methods %}
+{{ t('methods_note') }}
+
+{{ methods }}
+{% else %}
+{{ t('no_methods') }}
+{% endif %}
+
+## {{ t('calibration') }}
+
+{% if calibration %}
+{{ t('calibration_note') }}
+
+{{ calibration }}
+{% else %}
+{{ no_outcomes }}
+{% endif %}
+
+## {{ t('weights') }}
+
+{{ weights or t('no_states') }}
+
+## {{ t('alerts') }}
+
+{% for alert in data.alerts %}
+- **{{ alert.kind }}** ({{ alert.subject }}): {{ alert.message }}{% if alert.occurrences > 1 %} ×{{ alert.occurrences }}{% endif %} — {{ t('alert_' ~ alert.status) }}
+{% else %}
+{{ t('none') }}
+{% endfor %}
+
+## {{ t('revisions') }}
+
+{{ revisions or t('none') }}
+
+## {{ t('safe_mode_events') }}
+
+{% for event in data.safe_mode %}
+- {{ event.at.strftime('%Y-%m-%d %H:%M') }}: {{ t('safe_mode_' ~ event.kind) }} ({{ event.actor }}). {{ event.reason }}
+{% else %}
+{{ t('none') }}
+{% endfor %}

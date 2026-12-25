@@ -3,7 +3,8 @@
 Mỗi mã được chấm và lưu riêng, nên lỗi của một mã không làm hỏng mã khác. Dự báo chưa đáo hạn
 hoặc chưa có giá ngày đích không ghi gì và được liệt kê kèm lý do; lần chạy sau tự chấm. Chạy lại
 cùng ngày không ghi thêm dòng nào. `rescore` chấm lại cả dự báo đã có kết quả, và chỉ ghi dòng
-thay thế khi kết quả khác.
+thay thế khi kết quả khác. Không cần `rescore`, kết quả hợp lệ cũng được chấm lại khi nguồn vừa sửa
+giá trong khoảng chờ của nó, và mã đó có cảnh báo `data_revised` (FR-036).
 """
 
 import logging
@@ -14,11 +15,16 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+import pandas as pd
+
 from stock_analysis.backtest.baselines import BASELINES
 from stock_analysis.backtest.forward import (
     Pending,
+    PriceRevision,
     SymbolEvidence,
     outcome_changed,
+    price_revisions,
+    revisions_during,
     score_forecast,
     scoring_settings,
 )
@@ -148,38 +154,62 @@ def _latest_data_day(repository: EvaluationRepository, symbols: Sequence[str]) -
     return max(days)
 
 
-def _evidence(repository: EvaluationRepository, instrument: Instrument) -> SymbolEvidence:
+def _evidence(
+    repository: EvaluationRepository,
+    instrument: Instrument,
+    bars: pd.DataFrame,
+    revisions: Sequence[PriceRevision],
+) -> SymbolEvidence:
     symbol = instrument.symbol
     runs = repository.list_runs(step="quality", symbol=symbol, status="ok")
     issues = repository.load_issues(run_id=runs[-1].run_id, symbol=symbol) if runs else []
     return SymbolEvidence(
         instrument=instrument,
-        bars=repository.load_bars(symbol),
+        bars=bars,
         actions=repository.load_actions(symbol),
         issues=issues,
         mismatches=repository.load_mismatches(symbol),
+        revisions=revisions,
     )
 
 
-def _candidates(run: _Run, symbol: str) -> tuple[list[Forecast], dict[str, ForecastOutcome]]:
-    """Dự báo cần chấm và, khi chấm lại, kết quả hiện hành của chúng."""
+def _candidates(
+    run: _Run, symbol: str, revisions: Sequence[PriceRevision]
+) -> tuple[list[Forecast], dict[str, ForecastOutcome], set[str]]:
+    """Dự báo cần chấm, kết quả hiện hành của các dự báo chấm lại, và mã những dự báo phải chấm lại
+    vì nguồn sửa giá."""
     repository = run.repository
     forecasts = repository.forecasts_without_outcome(symbol=symbol)
-    current: dict[str, ForecastOutcome] = {}
-    if run.rescore:
-        current = {o.forecast_id: o for o in repository.load_outcomes()}
-        forecasts += [
-            f for f in repository.load_forecasts(symbol=symbol) if f.forecast_id in current
-        ]
-    return forecasts, current
+    if not run.rescore and not revisions:
+        return forecasts, {}, set()
+    current = {o.forecast_id: o for o in repository.load_outcomes()}
+    scored = [f for f in repository.load_forecasts(symbol=symbol) if f.forecast_id in current]
+    # Kết quả đã là “nghi vấn” thì không cần chấm lại: nó đã ra khỏi thống kê chính.
+    revised = {
+        f.forecast_id or ""
+        for f in scored
+        for outcome in (current[f.forecast_id or ""],)
+        if outcome.status == "ok"
+        and outcome.target_date is not None
+        and revisions_during(f, outcome.target_date, revisions)
+    }
+    forecasts += [f for f in scored if run.rescore or f.forecast_id in revised]
+    return forecasts, current, revised
 
 
 def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) -> None:
     repository, setup = run.repository, run.setup
-    forecasts, current = _candidates(run, instrument.symbol)
+    symbol = instrument.symbol
+    bars = repository.load_bars(symbol)
+    revisions = price_revisions(
+        repository.load_bar_history(symbol),
+        bars,
+        tolerance=setup.config.evaluation.revision_tolerance,
+    )
+    forecasts, current, revised = _candidates(run, symbol, revisions)
     if not forecasts:
         return
-    evidence = _evidence(repository, instrument)
+    evidence = _evidence(repository, instrument, bars, revisions)
     signals = {s.signal_id: s for s in repository.load_signals(symbol=instrument.symbol)}
     cache: dict[tuple[str, date, str], SymbolLabels] = {}
     batches: list[OutcomeBatch] = []
@@ -214,6 +244,15 @@ def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) 
 
     # Ghi cả mã trong một transaction; chỉ khi ghi xong mới cộng số liệu.
     repository.save_outcomes(batches)
+    marked = [b for b in batches if b.outcome.supersedes and b.outcome.forecast_id in revised]
+    if marked:
+        repository.raise_alert(
+            "data_revised",
+            symbol,
+            f"Nguồn đã sửa giá quá khứ của {symbol}: {len(marked)} kết quả đã chấm được thay bằng "
+            "bản “nghi vấn” và không vào thống kê chính",
+            at=run.started_at,
+        )
     horizons = {f.forecast_id: f for f in forecasts}
     item.pending = pending
     item.superseded = replaced

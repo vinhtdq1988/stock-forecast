@@ -34,7 +34,7 @@ from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import StockAnalysisError
 from stock_analysis.core.forecasting import ForecastModel, forecast_days
-from stock_analysis.core.models import Forecast
+from stock_analysis.core.models import Forecast, Signal
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,23 @@ COLUMNS = (
     "climatology",
     *(f"climatology_{name}" for name in _SHARES),
     *(f"random_{name}" for name in _SHARES),
+)
+
+# Cột của `signals.parquet`: một dòng cho mỗi tín hiệu của một phương pháp tại (mã, ngày, khung).
+# `tags` là các mã `metadata["events"]` ngăn bằng dấu phẩy; `fwd_return` chỉ để chấm điểm.
+SIGNAL_COLUMNS = (
+    "symbol",
+    "horizon",
+    "as_of_date",
+    "analyzer_id",
+    "direction",
+    "strength",
+    "confidence",
+    "p_up",
+    "p_side",
+    "p_down",
+    "tags",
+    "fwd_return",
 )
 
 Row = dict[str, Any]
@@ -95,9 +112,21 @@ class SymbolOutcome:
 
 @dataclass(frozen=True)
 class EngineResult:
-    """`forecasts` có các cột `COLUMNS`, xếp theo `(symbol, horizon, as_of_date)`."""
+    """`forecasts` có các cột `COLUMNS`, xếp theo `(symbol, horizon, as_of_date)`.
+
+    `signals` có các cột `SIGNAL_COLUMNS`, chỉ có khi chạy với `record_signals=True`.
+    """
 
     forecasts: pd.DataFrame
+    outcomes: tuple[SymbolOutcome, ...]
+    signals: pd.DataFrame | None = None
+
+
+@dataclass(frozen=True)
+class SignalsResult:
+    """Kết quả của `run_signals`: chỉ tín hiệu, không có dự báo, nhãn hay baseline."""
+
+    signals: pd.DataFrame
     outcomes: tuple[SymbolOutcome, ...]
 
 
@@ -145,6 +174,34 @@ def _row(forecast: Forecast, window_id: str) -> Row:
     }
 
 
+def _signal_row(signal: Signal, fwd_return: float) -> Row:
+    events = signal.metadata.get("events", ())
+    probs = signal.probs
+    return {
+        "symbol": signal.symbol,
+        "horizon": signal.horizon,
+        "as_of_date": signal.as_of_date,
+        "analyzer_id": signal.analyzer_id,
+        "direction": signal.direction,
+        "strength": signal.strength,
+        "confidence": signal.confidence,
+        "p_up": math.nan if probs is None else probs.up,
+        "p_side": math.nan if probs is None else probs.side,
+        "p_down": math.nan if probs is None else probs.down,
+        "tags": ",".join(str(code) for code in events),
+        "fwd_return": fwd_return,
+    }
+
+
+@dataclass(frozen=True)
+class _Job:
+    """Kết quả của một mã: dòng dự báo, dòng tín hiệu và tóm tắt."""
+
+    rows: list[Row]
+    signal_rows: list[Row]
+    outcome: SymbolOutcome
+
+
 def _symbol_rows(
     model: ForecastModel,
     data: SymbolData,
@@ -152,7 +209,10 @@ def _symbol_rows(
     index_bars: pd.DataFrame,
     calendar: TradingCalendar,
     settings: EngineSettings,
-) -> tuple[list[Row], SymbolOutcome]:
+    record_signals: bool = False,
+    signals_only: bool = False,
+) -> _Job:
+    """`signals_only` chỉ ghi tín hiệu: không tính baseline và không đòi đủ nhãn để học."""
     symbol = data.instrument.symbol
     history = data.bars[data.bars["date"] >= pd.Timestamp(settings.history_start)]
     price_days = set(history["date"].dt.date)
@@ -165,7 +225,8 @@ def _symbol_rows(
         if day in price_days
     ]
     if not days:
-        return [], SymbolOutcome(symbol, skip_reason="Không có giá trong các cửa sổ kiểm tra")
+        outcome = SymbolOutcome(symbol, skip_reason="Không có giá trong các cửa sổ kiểm tra")
+        return _Job([], [], outcome)
 
     series = symbol_label_codes(
         history,
@@ -181,6 +242,7 @@ def _symbol_rows(
     schedule = TrainingSchedule(sessions, anchor=settings.anchor, refit_every=settings.refit_every)
 
     rows: list[Row] = []
+    signal_rows: list[Row] = []
     skipped = 0
     reason: str | None = None
     analyzer_errors: dict[str, tuple[int, str]] = {}
@@ -203,6 +265,13 @@ def _symbol_rows(
             count, first = analyzer_errors.get(name, (0, f"{result.as_of}: {text}"))
             analyzer_errors[name] = count + 1, first
         position = schedule.position(result.as_of)
+        if record_signals or signals_only:
+            signal_rows += [
+                _signal_row(signal, float(series.returns[signal.horizon][position]))
+                for signal in result.signals
+            ]
+        if signals_only:
+            continue
         refit = schedule.refit_position(result.as_of)
         for forecast in result.forecasts:
             horizon = forecast.horizon
@@ -246,17 +315,18 @@ def _symbol_rows(
         f"phương pháp {name} lỗi ở {count} phiên, đầu tiên {first}"
         for name, (count, first) in sorted(analyzer_errors.items())
     )
-    return rows, SymbolOutcome(symbol, len(rows), skipped, reason, error or None)
+    outcome = SymbolOutcome(symbol, len(rows), skipped, reason, error or None)
+    return _Job(rows, signal_rows, outcome)
 
 
-def _failed(symbol: str, error: Exception) -> tuple[list[Row], SymbolOutcome]:
+def _failed(symbol: str, error: Exception) -> _Job:
     logger.error("không backtest được mã %s: %s", symbol, error, extra={"event": "backtest_failed"})
     text = (
         str(error)
         if isinstance(error, StockAnalysisError)
         else (f"{type(error).__name__}: {error}")
     )
-    return [], SymbolOutcome(symbol, error=text)
+    return _Job([], [], SymbolOutcome(symbol, error=text))
 
 
 def _run_job(
@@ -265,14 +335,58 @@ def _run_job(
     index_bars: pd.DataFrame,
     calendar: TradingCalendar,
     settings: EngineSettings,
-) -> tuple[list[Row], SymbolOutcome]:
+    record_signals: bool,
+    signals_only: bool,
+) -> _Job:
     """Công việc của một mã, chạy được trong tiến trình con. Lỗi của mã được trả về."""
     try:
         return _symbol_rows(
-            model_factory(), data, index_bars=index_bars, calendar=calendar, settings=settings
+            model_factory(),
+            data,
+            index_bars=index_bars,
+            calendar=calendar,
+            settings=settings,
+            record_signals=record_signals,
+            signals_only=signals_only,
         )
     except Exception as error:  # cô lập lỗi theo mã
         return _failed(data.instrument.symbol, error)
+
+
+def _run_all(
+    model_factory: Callable[[], ForecastModel],
+    data: Sequence[SymbolData],
+    *,
+    index_bars: pd.DataFrame,
+    calendar: TradingCalendar,
+    settings: EngineSettings,
+    workers: int,
+    record_signals: bool,
+    signals_only: bool,
+) -> list[_Job]:
+    jobs = sorted(data, key=lambda item: item.instrument.symbol)
+    arguments = [
+        (model_factory, job, index_bars, calendar, settings, record_signals, signals_only)
+        for job in jobs
+    ]
+    if workers <= 1 or len(jobs) <= 1:
+        return [_run_job(*item) for item in arguments]
+    done: list[_Job] = []
+    with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+        futures = [pool.submit(_run_job, *item) for item in arguments]
+        for job, future in zip(jobs, futures, strict=True):
+            try:
+                done.append(future.result())
+            except Exception as error:  # tiến trình con chết
+                done.append(_failed(job.instrument.symbol, error))
+    return done
+
+
+def _signal_frame(done: Sequence[_Job]) -> pd.DataFrame:
+    rows = [row for job in done for row in job.signal_rows]
+    frame = pd.DataFrame(rows, columns=list(SIGNAL_COLUMNS))
+    frame = frame.sort_values(["symbol", "horizon", "as_of_date", "analyzer_id"], kind="stable")
+    return frame.reset_index(drop=True)
 
 
 def run_engine(
@@ -283,26 +397,51 @@ def run_engine(
     calendar: TradingCalendar,
     settings: EngineSettings,
     workers: int = 1,
+    record_signals: bool = False,
 ) -> EngineResult:
     """Chạy mọi mã qua các cửa sổ; kết quả không phụ thuộc số tiến trình và thứ tự chạy.
 
-    `model_factory` phải gửi được sang tiến trình khác khi `workers` lớn hơn 1.
+    `model_factory` phải gửi được sang tiến trình khác khi `workers` lớn hơn 1. Với
+    `record_signals=True`, kết quả có thêm bảng tín hiệu; dự báo không đổi.
     """
-    jobs = sorted(data, key=lambda item: item.instrument.symbol)
-    arguments = [(model_factory, job, index_bars, calendar, settings) for job in jobs]
-    if workers <= 1 or len(jobs) <= 1:
-        done = [_run_job(*item) for item in arguments]
-    else:
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
-            futures = [pool.submit(_run_job, *item) for item in arguments]
-            done = []
-            for job, future in zip(jobs, futures, strict=True):
-                try:
-                    done.append(future.result())
-                except Exception as error:  # tiến trình con chết
-                    done.append(_failed(job.instrument.symbol, error))
-
-    rows = [row for found, _ in done for row in found]
+    done = _run_all(
+        model_factory,
+        data,
+        index_bars=index_bars,
+        calendar=calendar,
+        settings=settings,
+        workers=workers,
+        record_signals=record_signals,
+        signals_only=False,
+    )
+    rows = [row for job in done for row in job.rows]
     frame = pd.DataFrame(rows, columns=list(COLUMNS))
     frame = frame.sort_values(["symbol", "horizon", "as_of_date"], kind="stable")
-    return EngineResult(frame.reset_index(drop=True), tuple(outcome for _, outcome in done))
+    return EngineResult(
+        frame.reset_index(drop=True),
+        tuple(job.outcome for job in done),
+        _signal_frame(done) if record_signals else None,
+    )
+
+
+def run_signals(
+    model_factory: Callable[[], ForecastModel],
+    data: Sequence[SymbolData],
+    *,
+    index_bars: pd.DataFrame,
+    calendar: TradingCalendar,
+    settings: EngineSettings,
+    workers: int = 1,
+) -> SignalsResult:
+    """Chỉ chạy các phương pháp và ghi tín hiệu: không baseline, không đòi đủ nhãn để học."""
+    done = _run_all(
+        model_factory,
+        data,
+        index_bars=index_bars,
+        calendar=calendar,
+        settings=settings,
+        workers=workers,
+        record_signals=True,
+        signals_only=True,
+    )
+    return SignalsResult(_signal_frame(done), tuple(job.outcome for job in done))

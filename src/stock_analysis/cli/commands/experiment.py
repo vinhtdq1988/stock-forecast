@@ -115,14 +115,28 @@ def new(
     ],
     spec_diff: SpecDiffOption = None,
     data_region: RegionOption = None,
+    analyzers: Annotated[
+        str | None,
+        typer.Option(
+            "--analyzers",
+            help=bilingual(
+                "Cấu trúc ứng viên: các phương pháp cách nhau bằng dấu phẩy; không sửa cấu hình.",
+                "Candidate structure: comma-separated methods; the config is not changed.",
+            ),
+        ),
+    ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
     """Đăng ký thí nghiệm và chụp lại các ngưỡng đang dùng."""
 
     def action(context: AppContext, result: CommandResult) -> None:
+        chosen = _names(analyzers)
         experiment = register_experiment(
             context.repository,
+            spec_version=(
+                context.model_spec_version if chosen is None else context.variant_spec(chosen)
+            ),
             config=context.config,
             calendar=context.calendar,
             experiment_id=experiment_id,
@@ -167,6 +181,9 @@ def show(
         experiment = require_experiment(context.repository, experiment_id)
         _add(result, experiment)
         result.lines += _detail(experiment)
+        n_variants, n_total = context.repository.count_variants(experiment_id, adding=())
+        result.lines.append(f"cấu trúc đã đăng ký: {experiment.registered_spec or 'không ghi'}")
+        result.lines.append(f"biến thể đã thử: {n_variants} (toàn dự án {n_total})")
 
     _run(config, as_json, action)
 

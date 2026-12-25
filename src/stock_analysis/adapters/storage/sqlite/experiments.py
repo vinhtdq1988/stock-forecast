@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Collection
 from typing import Any
 
 from stock_analysis.adapters.storage.sqlite.connection import SqliteDatabase
@@ -15,6 +16,7 @@ _EXPERIMENT_COLUMNS = (
     "success_criteria",
     "data_region",
     "registered_thresholds",
+    "registered_spec",
     "status",
     "result",
     "decision",
@@ -133,13 +135,23 @@ class SqliteExperiments(SqliteDatabase):
         )
         return [_run(row) for row in rows]
 
-    def count_variants(self, experiment_id: str, *, adding: str | None = None) -> tuple[int, int]:
+    def count_variants(
+        self, experiment_id: str, *, adding: str | Collection[str] | None = None
+    ) -> tuple[int, int]:
         rows = self.connection.execute(
-            "SELECT experiment_id, model_spec_version FROM backtest_runs"
+            "SELECT experiment_id, model_spec_version, metrics FROM backtest_runs"
         ).fetchall()
-        extra = set() if adding is None else {adding}
-        own = {row["model_spec_version"] for row in rows if row["experiment_id"] == experiment_id}
-        everything = {row["model_spec_version"] for row in rows}
+        extra = {adding} if isinstance(adding, str) else set(adding or ())
+        own: set[str] = set()
+        everything: set[str] = set()
+        for row in rows:
+            found = {row["model_spec_version"]}
+            measured = json.loads(row["metrics"]).get("variant_specs")
+            if isinstance(measured, list):
+                found |= {str(spec) for spec in measured}
+            everything |= found
+            if row["experiment_id"] == experiment_id:
+                own |= found
         return len(own | extra), len(everything | extra)
 
     def record_holdout(self, usage: HoldoutUsage) -> HoldoutUsage:

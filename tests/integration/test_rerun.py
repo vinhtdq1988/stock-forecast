@@ -16,6 +16,7 @@ from stock_analysis.pipeline.rerun import RerunResult, run_rerun
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from tests.helpers.analysis_world import app_context
 from tests.helpers.clock import VIETNAM
+from tests.helpers.learned import event, state
 from tests.helpers.pipeline_world import World, create_world
 from tests.helpers.scripted_source import ScriptedSource, with_source
 
@@ -175,6 +176,53 @@ def test_each_day_gets_a_new_run_and_monitor_runs_only_for_the_latest_session(
         assert context.trigger == "manual"
     rows = created.repository.list_runs(step="monitor")
     assert [row.target_session for row in rows] == [LAST]
+
+
+def test_learn_never_runs_in_a_rerun_even_when_it_is_the_chosen_step(
+    worlds: tuple[tuple[World, ScriptedSource], ...],
+) -> None:
+    _, (created, source) = worlds
+    source.publish(LAST)
+    calls: list[StepContext] = []
+
+    result = rerun(
+        created,
+        LAST,
+        LAST,
+        now=at(LAST),
+        steps=["learn"],
+        post_steps=[recording_step("learn", calls)],
+    )
+
+    assert calls == []
+    [day] = result.days
+    assert day.daily is not None
+    [skipped] = day.daily.post_steps
+    assert skipped.name == "learn"
+    assert "chạy bù" in skipped.message
+
+
+def test_a_rerun_ignores_a_state_approved_after_the_session(
+    worlds: tuple[tuple[World, ScriptedSource], ...],
+) -> None:
+    (exact, exact_source), (bumped, bumped_source) = worlds
+    days = exact.calendar.trading_days(date(2024, 6, 27), LAST)
+    for created, source in worlds:
+        learning = created.config.learning.model_copy(update={"enabled": True})
+        created.config = created.config.model_copy(update={"learning": learning})
+        for day in days:
+            source.publish(day)
+    run_exact(exact, days)
+    spec = app_context(bumped).model_spec_version
+    learned = state("later", model_spec_version=spec)
+    # Duyệt vào tối thứ Hai 01/07, sau mọi phiên được chạy bù.
+    approved = event("later", "approved", 0).model_copy(update={"at": at(LATEST, 20)})
+    bumped.repository.save_learned_state(learned, [event("later", "created", 0), approved])
+
+    rerun(bumped, days[0], LAST)
+
+    assert summary(bumped) == summary(exact)
+    assert {f.learned_state_version for f in bumped.repository.load_forecasts()} == {None}
 
 
 def test_a_rerun_beyond_the_latest_session_is_a_config_error(

@@ -11,10 +11,13 @@ from typing import Protocol
 
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.learned import SafeModeEvent
 from stock_analysis.core.ports import AlertRepository, AnalysisRepository, Clock
 from stock_analysis.pipeline.auto_decision import target_session
 from stock_analysis.pipeline.daily import STEP as DAILY_STEP
 from stock_analysis.pipeline.health import collect_health
+from stock_analysis.pipeline.monitor import safe_mode_condition, waiting_approvals
+from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
 
 
 class BannerRepository(AnalysisRepository, AlertRepository, Protocol):
@@ -36,7 +39,8 @@ class Banner:
 
     `sessions_behind`: số phiên giao dịch mà dữ liệu giá mới nhất đang chậm so với phiên đáng lẽ
     đã có. `stale` đúng khi chậm hơn `monitoring.data_stale_sessions` (cùng quy tắc với bước
-    `monitor`). `missed`: các phiên bị lỡ, chỉ gồm ngày giao dịch.
+    `monitor`). `missed`: các phiên bị lỡ, chỉ gồm ngày giao dịch. `safe_mode`: lần bật safe mode
+    chưa được thoát; `alerts` khi đó luôn có một cảnh báo `safe_mode`.
     """
 
     latest_data: date | None
@@ -46,10 +50,11 @@ class Banner:
     missed: tuple[date, ...]
     alerts: tuple[OpenAlert, ...]
     pending_approvals: int
+    safe_mode: SafeModeEvent | None = None
 
     @property
     def healthy(self) -> bool:
-        return not (self.stale or self.missed or self.alerts)
+        return not (self.stale or self.missed or self.alerts or self.safe_mode)
 
 
 def _last_complete_session(repository: AnalysisRepository) -> date | None:
@@ -69,7 +74,6 @@ def build_banner(
     calendar: TradingCalendar,
     clock: Clock,
     current_version: str,
-    pending_approvals: int = 0,
 ) -> Banner:
     """Dựng banner từ trạng thái hiện tại. Chỉ đọc."""
     health = collect_health(
@@ -91,15 +95,31 @@ def build_banner(
     if latest is not None and latest < expected:
         behind = len(calendar.trading_days(latest + timedelta(days=1), expected))
     stale = latest is None or behind > config.monitoring.data_stale_sessions
+    alerts = [
+        OpenAlert(alert.kind, alert.subject, alert.message) for alert in repository.list_alerts()
+    ]
+    entered = (
+        in_safe_mode(repository.load_safe_mode_events()) if safe_mode_enabled(config) else None
+    )
+    if entered is not None and all(alert.kind != "safe_mode" for alert in alerts):
+        # Bước `monitor` chưa kịp ghi cảnh báo thì banner vẫn phải nói.
+        condition = safe_mode_condition(entered)
+        alerts.insert(0, OpenAlert(condition.kind, condition.subject, condition.message))
+    waiting = {}
+    if config.learning.enabled:
+        waiting = waiting_approvals(
+            repository.load_learned_states(model_spec_version=current_version),
+            repository.load_state_events(),
+            now=clock.now(),
+            calendar=calendar,
+        )
     return Banner(
         latest_data=latest,
         expected_session=expected,
         sessions_behind=behind,
         stale=stale,
         missed=tuple(item.session for item in health.sessions if item.missed),
-        alerts=tuple(
-            OpenAlert(alert.kind, alert.subject, alert.message)
-            for alert in repository.list_alerts()
-        ),
-        pending_approvals=pending_approvals,
+        alerts=tuple(alerts),
+        pending_approvals=len(waiting),
+        safe_mode=entered,
     )

@@ -12,6 +12,7 @@ from stock_analysis.backtest.training import (
     embargo_sessions,
     label_codes,
     last_training_position,
+    outside_locked,
     require_training,
 )
 from stock_analysis.core.errors import StockAnalysisError
@@ -63,6 +64,20 @@ def test_labels_are_placed_by_session() -> None:
     codes = label_codes(labels, days, SESSIONS[:5])
 
     assert codes.tolist() == [2, -1, -1, 1, -1]
+
+
+def test_samples_touching_a_locked_window_are_dropped() -> None:
+    locked = [(date(2025, 1, 1), date(2025, 6, 30))]
+    days = [date(2024, 12, 2), date(2024, 12, 20), date(2024, 12, 31), date(2025, 3, 3)]
+    # Đáo hạn: trọn trong 2024; vắt sang 2025; vắt qua cả cửa sổ khóa; nằm trong cửa sổ khóa.
+    targets = [date(2024, 12, 30), date(2025, 1, 20), date(2025, 7, 1), date(2025, 3, 31)]
+
+    assert outside_locked(days, targets, locked).tolist() == [True, False, False, False]
+    assert outside_locked(days, targets, []).all()
+    edges = outside_locked(
+        [date(2024, 12, 1), date(2025, 7, 1)], [date(2025, 1, 1), date(2025, 7, 9)], locked
+    )
+    assert edges.tolist() == [False, True]
 
 
 def test_too_few_labels_are_reported_clearly() -> None:

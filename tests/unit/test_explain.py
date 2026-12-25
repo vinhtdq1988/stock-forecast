@@ -262,6 +262,18 @@ def test_an_uncertain_forecast_carries_the_note_and_a_certain_one_does_not() -> 
     assert "bất định" in explain(forecast(uncertain=True), [], TEMPLATES, SETTINGS, "vi")
 
 
+@pytest.mark.parametrize(("lang", "word"), [("vi", "chế độ an toàn"), ("en", "safe mode")])
+def test_a_safe_mode_forecast_says_so_and_a_normal_one_does_not(lang: Language, word: str) -> None:
+    safe = forecast(uncertain=True).model_copy(update={"safe_mode": True})
+
+    text = explain(safe, [], TEMPLATES, SETTINGS, lang)
+
+    assert word in text
+    assert word not in explain(forecast(uncertain=True), [], TEMPLATES, SETTINGS, lang)
+    # Dự báo bất định vì safe mode, không phải vì các phương pháp trái nhau.
+    assert str(TEMPLATES.texts[lang]["uncertain"]) not in text
+
+
 def test_a_reason_without_a_template_falls_back_to_its_text_and_logs_a_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

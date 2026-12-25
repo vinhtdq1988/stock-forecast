@@ -18,6 +18,7 @@ from stock_analysis.backtest.forward import (
     ScoringSettings,
     SymbolEvidence,
     outcome_changed,
+    price_revisions,
     score_forecast,
 )
 from stock_analysis.config.schema import LabelsConfig
@@ -306,6 +307,59 @@ def test_a_stock_dividend_in_the_window_does_not_make_a_false_down_label() -> No
     assert (snapshot["raw_close_t"], snapshot["raw_close_target"]) == (100.0, 80.0)
     assert snapshot["adj_close_target"] == pytest.approx(snapshot["adj_close_t"])
     assert [item["type"] for item in snapshot["events"]] == ["stock_dividend"]
+
+
+# --- US6: nguồn sửa giá trong khoảng chờ ---
+
+REVISED_AT = datetime(2020, 8, 1, tzinfo=UTC)
+
+
+def history(day: date, *, factor: float = 1.02, reason: str = "source_revision") -> pd.DataFrame:
+    """Lịch sử giá: ngày `day` từng có giá bằng giá hiện tại nhân `factor`."""
+    close = dict(zip(DAYS, stepped(), strict=True))[day]
+    return pd.DataFrame(
+        {
+            "date": [day.isoformat()],
+            "close": [close * factor],
+            "replaced_at": [REVISED_AT.isoformat()],
+            "reason": [reason],
+        }
+    )
+
+
+def revised_status(table_of_changes: pd.DataFrame, **changes: Any) -> str:
+    found = price_revisions(table_of_changes, table(stepped()), tolerance=0.005)
+    data = evidence(revisions=tuple(found))
+    made = forecast(created_at=datetime(2020, 3, 1, tzinfo=UTC), **changes)
+    return batch(found=made, data=data).outcome.status
+
+
+@pytest.mark.parametrize("position", [30, 31, 32])
+def test_a_revised_price_inside_the_waiting_period_makes_the_outcome_suspect(
+    position: int,
+) -> None:
+    assert revised_status(history(DAYS[position])) == "suspect"
+
+
+@pytest.mark.parametrize("position", [29, 33])
+def test_a_revised_price_outside_the_waiting_period_does_not_matter(position: int) -> None:
+    assert revised_status(history(DAYS[position])) == "ok"
+
+
+def test_small_or_derived_changes_are_not_revisions() -> None:
+    assert revised_status(history(DAYS[31], factor=1.004)) == "ok"
+    for reason in ("derived_replaced", "derived_recomputed", "source_switch"):
+        assert revised_status(history(DAYS[31], reason=reason)) == "ok"
+
+
+def test_a_revision_known_before_the_forecast_does_not_matter() -> None:
+    late = datetime(2020, 9, 1, tzinfo=UTC)
+    found = price_revisions(history(DAYS[31]), table(stepped()), tolerance=0.005)
+
+    outcome = batch(found=forecast(created_at=late), data=evidence(revisions=tuple(found))).outcome
+
+    assert outcome.status == "ok"
+    assert [(item.day, item.replaced_at) for item in found] == [(DAYS[31], REVISED_AT)]
 
 
 # --- T034: ngưỡng đã lưu ---

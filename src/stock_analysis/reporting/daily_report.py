@@ -15,6 +15,13 @@ from typing import Any, Literal
 import jinja2
 
 from stock_analysis.config.schema import AppConfig
+from stock_analysis.core.learned import (
+    LearnedState,
+    SafeModeEvent,
+    active_state,
+    safe_mode_at,
+    state_statuses,
+)
 from stock_analysis.core.models import Forecast, Language, ScorecardSnapshot
 from stock_analysis.core.ports import ReportRepository
 from stock_analysis.reporting.disclaimer import add_to_html, add_to_markdown
@@ -27,6 +34,7 @@ Change = Literal["changed", "same", "new"]
 Format = Literal["md", "html"]
 _DAILY = "report.daily"
 _NO_RECORD = "no_record"
+RESUME_COMMAND = 'sa monitor resume --reason "..."'
 
 
 @dataclass(frozen=True)
@@ -100,9 +108,20 @@ class AlertRow:
 
 
 @dataclass(frozen=True)
+class LearningStatus:
+    """Tự học lúc lập báo cáo: bản đang dùng (trống là trọng số khởi tạo), các bản chờ duyệt và
+    lần bật safe mode chưa được thoát."""
+
+    active: str | None
+    cutoff: date | None
+    pending: tuple[LearnedState, ...]
+    safe_mode: SafeModeEvent | None
+
+
+@dataclass(frozen=True)
 class DailyReportData:
     """Mọi thứ của một báo cáo hằng ngày. `scorecard` là snapshot mới nhất của model spec đang
-    dùng (rỗng nếu chưa có dự báo đáo hạn)."""
+    dùng (rỗng nếu chưa có dự báo đáo hạn). `learning` trống khi tự học đang tắt."""
 
     session: date
     generated_at: datetime
@@ -113,6 +132,43 @@ class DailyReportData:
     scorecard: tuple[ScorecardSnapshot, ...]
     alerts: tuple[AlertRow, ...]
     horizons: tuple[str, ...] = field(default=())
+    learning: LearningStatus | None = None
+
+
+def approve_command(state_id: str) -> str:
+    """Lệnh duyệt để người dùng chép; phần ghi chú để người dùng tự điền."""
+    return f'sa state approve {state_id} --note "..."'
+
+
+def learning_status(
+    repository: ReportRepository,
+    config: AppConfig,
+    *,
+    model_spec_version: str | None,
+    as_of: date,
+    now: datetime,
+) -> LearningStatus | None:
+    """Tình trạng tự học lúc `now` cho dự báo của ngày `as_of`; `None` khi tự học đang tắt."""
+    if not config.learning.enabled:
+        return None
+    states = repository.load_learned_states(model_spec_version=model_spec_version)
+    events = repository.load_state_events()
+    statuses = state_statuses(events)
+    used = None
+    if model_spec_version is not None:
+        used = active_state(
+            states, events, at=now, as_of=as_of, model_spec_version=model_spec_version
+        )
+    entered = None
+    if config.monitoring.safe_mode.enabled:
+        # `date.max`: nêu cả lần bật chưa tới phiên áp dụng.
+        entered = safe_mode_at(repository.load_safe_mode_events(), at=now, as_of=date.max)
+    return LearningStatus(
+        active=used.state_id if used else None,
+        cutoff=used.cutoff if used else None,
+        pending=tuple(item for item in states if statuses.get(item.state_id) == "pending"),
+        safe_mode=entered,
+    )
 
 
 def _data_status(repository: ReportRepository, symbol: str, session: date) -> DataStatus:
@@ -231,6 +287,9 @@ def build_daily_report(
             for item in repository.list_alerts()
         ),
         horizons=horizons,
+        learning=learning_status(
+            repository, config, model_spec_version=spec, as_of=session, now=generated_at
+        ),
     )
 
 
@@ -278,6 +337,8 @@ def _environment() -> jinja2.Environment:
     )
     environment.filters["pct"] = lambda value: f"{value:.0%}"
     environment.filters["price"] = lambda value: f"{value:,.0f}"
+    environment.globals["approve_command"] = approve_command
+    environment.globals["resume_command"] = RESUME_COMMAND
     return environment
 
 

@@ -210,10 +210,11 @@ def test_a_revised_close_on_the_forecast_day_makes_the_outcome_suspect(
 
     statuses = status_by_key(world)
     assert {k for k, s in statuses.items() if s == "suspect"} == {
+        ("AAA", EARLY, "h20"),  # ngày bị sửa nằm giữa khoảng chờ của dự báo này
         ("AAA", MIDDLE, "h5"),
         ("AAA", MIDDLE, "h20"),
     }
-    assert result.suspect == 2
+    assert result.suspect == 3
     assert ("AAA", MIDDLE, "h5") not in scoring_keys(world)
     assert ("AAA", EARLY, "h5") in scoring_keys(world)
 

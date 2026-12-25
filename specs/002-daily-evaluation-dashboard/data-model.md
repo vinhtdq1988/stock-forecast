@@ -268,3 +268,69 @@ Chạy ở bước `analyze`, **sau** `freshness`, bằng hàm thuần `gate_rea
 Giới hạn gọi API dùng chung (`requests_per_minute` = 30, `timeout_seconds` = 15, `max_attempts` = 3, `backoff_base_seconds` = 1) là mặc định của lớp `ApiClientConfig`. Mỗi nguồn API có mục cấu hình riêng kế thừa lớp này. Khóa API **không** nằm trong cấu hình, chỉ ở biến môi trường `SA_DATA_SOURCE__<ID>__API_KEY`.
 
 `config_version` đổi, `model_spec_version` **không đổi**: các mục trên nằm ngoài phần tính `model_spec_version`.
+
+---
+
+## Đo phương pháp (US5)
+
+### Cột mới `experiments.registered_spec` (migration `0010`)
+
+`model_spec_version` của cấu trúc đăng ký cùng thí nghiệm. Cho phép rỗng (thí nghiệm cũ); trigger không cho sửa.
+
+### File `signals.parquet` (trong thư mục lần chạy)
+
+Chỉ có khi chạy `--ablation` hoặc `sa sensitivity`. Mỗi dòng là tín hiệu của một phương pháp tại (mã, ngày, khung): `symbol`, `horizon`, `as_of_date`, `analyzer_id`, `direction`, `strength`, `confidence`, `p_up`, `p_side`, `p_down`, `tags` (mã sự kiện, ngăn bằng dấu phẩy), `fwd_return` (chỉ để chấm điểm).
+
+### Khóa mới của `metrics.json`
+
+Nằm ngoài phần tính `result_hash`.
+
+| Khóa | Nội dung |
+|---|---|
+| `variant_specs` | Các `model_spec_version` đã đo; dùng để đếm biến thể |
+| `ablation` | Theo khung: `full`, `solo`, `drop`, `negative`, `clearly_negative`, `correlation`; chung: `m`, `alpha`, `skipped` |
+| `pattern_stats` | Theo khung và mã mô hình; chỉ có khi đo `patterns` |
+| `sensitivity` | `analyzer`, `metric`, `grid`, `in_sample`, `out_of_sample`; theo khung: `points`, `best`, `stable_share`, `warnings` |
+
+---
+
+## Tự học và giám sát (US6)
+
+Migration `0011_learning.sql` đưa schema lên **phiên bản 11**. Ba cột của `forecasts` (`calibrated`, `safe_mode`, `learned_state_version`) được mở để nhận giá trị thật; dòng cũ giữ nguyên. Bảng `alerts` được dựng lại để nhận năm loại mới.
+
+### Năm bảng mới
+
+Mọi bảng chỉ thêm: trigger chặn sửa và xóa.
+
+| Bảng | Mỗi dòng là | Cột chính |
+|---|---|---|
+| `learned_states` | Một trạng thái học, bất biến | `state_id`, `model_spec_version`, `parent_id`, `cutoff` (mốc `T`), `params`, `guards`, `data_fingerprint`, `n_samples`, `run_id`, `code_version` |
+| `learned_state_events` | Một sự kiện của trạng thái học | `state_id`, `kind`, `actor`, `at`, `note` |
+| `drift_references` | Một lần `sa monitor calibrate` | `model_spec_version`, `date_from`, `date_to`, `payload` (khoảng chia, tỷ lệ tham chiếu, ngưỡng) |
+| `monitor_events` | Một số đo hoặc sự kiện của phiên | `kind` (`measure`, `data_revised`, `drift_anomaly`, `learn_checked`), `key`, `session`, `payload` |
+| `safe_mode_events` | Một lần bật hoặc thoát safe mode | `kind` (`enter`, `exit`), `actor`, `reason`, `effective_from`, `keys` (các sự kiện đã xem xét) |
+
+### Vòng đời trạng thái học
+
+```
+created ──► pending ──► active ──► superseded
+               │           ▲            │
+               │           └─ restored ─┘
+               ├──► rejected     (rào chắn hoặc người dùng)
+               └──► superseded   (có bản chờ mới hơn)
+```
+
+Tình trạng hiện tại không được lưu thành cột mà suy ra từ sự kiện mới nhất. Nhờ vậy biết được bản nào có hiệu lực ở một thời điểm cũ. Quy tắc đầy đủ ở [contracts/learning.md](./contracts/learning.md).
+
+### Khóa `learning` của `metrics.json`
+
+Chỉ có khi `learning.enabled: true`. Nằm ngoài phần tính `result_hash`.
+
+| Khóa | Nội dung |
+|---|---|
+| `horizons` | Theo khung: `n_days`, `n_effective`, `brier_equal`, `brier_learned_raw`, `brier_learned`, `gain`, `gain_weights`, `ece_before`, `ece_after` |
+| `steps` | Mỗi mốc học: `cutoff`, `outcome`, `applied`, `detail`, `state_id`, `weights` |
+
+### Cấu hình mới
+
+Mục `learning`, `monitoring.drift`, `monitoring.safe_mode`: xem [contracts/config.md](../001-trend-forecast-poc/contracts/config.md). `learning.enabled` mặc định `false`, khi đó `model_spec_version` không đổi. Bật lên thì `model_spec_version` đổi một lần.

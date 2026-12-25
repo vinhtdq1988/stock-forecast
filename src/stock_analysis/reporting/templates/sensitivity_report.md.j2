@@ -1,0 +1,33 @@
+# Báo cáo độ nhạy tham số: `{{ analyzer }}`
+
+- Lần chạy: `{{ run_id }}`; thí nghiệm: `{{ experiment_id }}`.
+- Chỉ số dùng để chọn điểm tốt nhất: `{{ metric }}`. Điểm tốt nhất chỉ chọn bằng dữ liệu trong mẫu.
+- Cửa sổ trong mẫu: {{ in_sample | join(", ") }}. Cửa sổ ngoài mẫu: {{ out_of_sample | join(", ") }}. Không cửa sổ khóa nào được dùng.
+- **Kết quả chỉ để đánh giá độ ổn định, không tự đổi tham số nào.**
+
+{% for horizon in horizons %}
+## Khung {{ horizon.name }}
+
+| Tham số | {% for m in metric_names %}{{ m }} (trong mẫu) | {{ m }} (ngoài mẫu) | {% endfor %}
+
+|---|{% for m in metric_names %}---|---|{% endfor %}
+
+{% for row in horizon.rows %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+- Điểm tốt nhất: {{ horizon.best }}; tỷ lệ điểm gần điểm tốt nhất: {{ horizon.stable_share }}.
+{% for line in horizon.warnings %}
+- Cảnh báo: {{ line }}.
+{% endfor %}
+
+{% endfor %}
+## Số lần thử
+
+- Số biến thể đã thử của thí nghiệm này: `n_variants` = {{ n_variants }}; của toàn dự án: `n_variants_total` = {{ n_variants_total }}.
+
+## Cảnh báo
+
+{% for line in warnings %}
+- {{ line }}
+{% endfor %}

@@ -5,7 +5,7 @@ Giá được điều chỉnh bằng sự kiện có `ex_date` không sau `cutof
 """
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 import numpy as np
@@ -29,6 +29,20 @@ class SymbolLabels:
 
     sessions: list[date]
     codes: dict[str, np.ndarray]
+    # Lợi suất tương lai theo phiên và khung (`giá đích / giá − 1`), `NaN` khi chưa có phiên đích
+    # hoặc phiên đích không có giá. Chỉ để chấm điểm, không bao giờ là đầu vào của phương pháp.
+    returns: dict[str, np.ndarray] = field(default_factory=dict)
+
+
+def _future_returns(adjusted: pd.DataFrame, sessions: list[date], count: int) -> np.ndarray:
+    """Lợi suất sau `count` phiên của lịch, cùng cách đếm phiên đích với `make_labels`."""
+    price = dict(zip(adjusted["date"].dt.date, adjusted["close"].astype(float), strict=True))
+    found = np.full(len(sessions), np.nan)
+    for position in range(len(sessions) - count):
+        today, target = price.get(sessions[position]), price.get(sessions[position + count])
+        if today is not None and target is not None and today > 0:
+            found[position] = target / today - 1
+    return found
 
 
 def symbol_label_codes(
@@ -60,4 +74,8 @@ def symbol_label_codes(
         )
         for horizon in labels.horizons
     }
-    return SymbolLabels(sessions, codes)
+    returns = {
+        horizon: _future_returns(adjusted, sessions, count)
+        for horizon, count in labels.horizons.items()
+    }
+    return SymbolLabels(sessions, codes, returns)

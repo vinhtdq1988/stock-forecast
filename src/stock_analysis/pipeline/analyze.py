@@ -8,19 +8,21 @@ cần chạy.
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from stock_analysis.config.schema import AppConfig
+from stock_analysis.config.schema import AppConfig, MarketRulesConfig
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
 from stock_analysis.core.explain import ExplainTemplates, explain
 from stock_analysis.core.fingerprint import data_fingerprint
 from stock_analysis.core.forecasting import DayResult, ForecastModel, forecast_days
+from stock_analysis.core.learned import LearnedState, active_state
 from stock_analysis.core.live import is_live_eligible
 from stock_analysis.core.models import (
     LANGUAGES,
@@ -39,6 +41,7 @@ from stock_analysis.core.quality.eligibility import StepRun, skip_reasons
 from stock_analysis.core.quality.gate import gate_reasons
 from stock_analysis.pipeline.actions import current_actions_hashes
 from stock_analysis.pipeline.ingest import latest_session, selected_symbols
+from stock_analysis.pipeline.safe_mode import fallback_state, safe_mode_in_effect
 
 logger = logging.getLogger(__name__)
 
@@ -120,14 +123,48 @@ def _model_for(model: ForecastModel, horizons: Sequence[str] | None) -> Forecast
         valid = ", ".join(model.labels.horizons)
         raise ConfigError(f"Không có khung {', '.join(unknown)}. Các khung hợp lệ: {valid}")
     chosen = {name: count for name, count in model.labels.horizons.items() if name in horizons}
-    return ForecastModel(
-        analyzers=model.analyzers,
-        weights=model.weights,
-        aggregator=model.aggregator,
-        settings=model.settings,
-        labels=model.labels.model_copy(update={"horizons": chosen}),
-        indicators=model.indicators,
+    return replace(model, labels=model.labels.model_copy(update={"horizons": chosen}))
+
+
+def decision_time(
+    as_of: date, *, now: datetime, calendar: TradingCalendar, market: MarketRulesConfig
+) -> datetime:
+    """`min(bây giờ, giờ mở cửa phiên kế tiếp)`: lúc dự báo của `as_of` phải chốt xong.
+
+    Chạy bù nhờ đó không thấy trạng thái được duyệt, hay safe mode được bật, sau khi phiên kế tiếp
+    đã mở cửa.
+    """
+    opening = datetime.combine(
+        calendar.next_trading_day(as_of), market.open_time, tzinfo=ZoneInfo(market.timezone)
     )
+    return min(now, opening)
+
+
+def _learned_state(
+    setup: AnalysisSetup,
+    repository: AnalysisRepository,
+    *,
+    as_of: date,
+    now: datetime,
+    calendar: TradingCalendar,
+) -> tuple[LearnedState | None, bool]:
+    """Trạng thái học áp dụng cho `as_of` và safe mode có hiệu lực hay không.
+
+    Trạng thái là `None` khi tự học tắt, chưa duyệt bản nào, hoặc safe mode không có bản dự phòng.
+    """
+    config, spec = setup.config, setup.version.model_spec_version
+    if not config.learning.enabled:
+        return None, False
+    at = decision_time(as_of, now=now, calendar=calendar, market=config.market_rules)
+    states = repository.load_learned_states(model_spec_version=spec)
+    events = repository.load_state_events()
+    entered = safe_mode_in_effect(repository, config, at=at, as_of=as_of)
+    if entered is not None:
+        spare = fallback_state(
+            config, states, events, entered, as_of=as_of, model_spec_version=spec
+        )
+        return spare, True
+    return active_state(states, events, at=at, as_of=as_of, model_spec_version=spec), False
 
 
 @dataclass(frozen=True)
@@ -144,6 +181,7 @@ class _Analysis:
     actions_hashes: dict[str, str]
     index_bars: pd.DataFrame
     raw_files_until: pd.Timestamp
+    safe_mode: bool = False
 
     def eligibility(self, instrument: Instrument, bars: pd.DataFrame) -> tuple[str, ...]:
         repository, symbol = self.repository, instrument.symbol
@@ -290,6 +328,9 @@ class _Analysis:
                         "raw_files_until": self.raw_files_until.to_pydatetime(),
                         "created_at": created_at,
                         "live_eligible": live,
+                        "safe_mode": self.safe_mode,
+                        # Dự báo ở safe mode luôn được coi là chưa chắc chắn (FR-037).
+                        "uncertain": forecast.uncertain or self.safe_mode,
                     }
                 )
             )
@@ -346,8 +387,11 @@ def run_analyze(
     config = setup.config
     selected = selected_symbols(config, symbols)
     target = _target_day(as_of, clock=clock, calendar=calendar, config=config)
-    model = _model_for(setup.model, horizons)
     started_at = clock.now()
+    learned, safe = _learned_state(
+        setup, repository, as_of=target, now=started_at, calendar=calendar
+    )
+    model = replace(_model_for(setup.model, horizons), learned=learned)
     run_id = run_context.current().run_id or str(uuid.uuid4())
 
     raw_files = repository.load_raw_files()
@@ -367,6 +411,7 @@ def run_analyze(
         actions_hashes=current_actions_hashes(manual, config, selected),
         index_bars=repository.load_index_bars(setup.index_code),
         raw_files_until=max(pd.Timestamp(file.fetched_at) for file in raw_files),
+        safe_mode=safe,
     )
 
     items = []

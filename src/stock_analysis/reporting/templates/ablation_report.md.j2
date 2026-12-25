@@ -1,0 +1,86 @@
+# Báo cáo ablation: bỏ từng phương pháp rồi đo
+
+- Lần chạy: `{{ run_id }}`; thí nghiệm: `{{ experiment_id }}`.
+- Cách đọc: với mỗi phương pháp, hệ thống bỏ riêng phương pháp đó rồi so dự báo với bản đủ bộ. Δ dương nghĩa là phương pháp có ích (Brier đã đổi dấu để cùng chiều).
+- **Kết quả này chỉ là đề xuất, không tự tắt phương pháp nào.** Quyết định bật hay tắt do người dùng đưa ra.
+
+{% for horizon in horizons %}
+## Khung {{ horizon.name }}
+
+Số ngày chung của các mã: {{ horizon.n_days }}.
+
+### Xếp hạng riêng lẻ
+
+Mỗi phương pháp đứng một mình, xếp theo độ chính xác cân bằng.
+
+| Hạng | Phương pháp | Độ chính xác cân bằng | Brier | Đúng hướng | p | p hiệu chỉnh | Ý nghĩa |
+|---|---|---|---|---|---|---|---|
+{% for row in horizon.ranking %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+### Δ khi bỏ từng phương pháp
+
+Mỗi Δ có khoảng tin cậy trong ngoặc vuông.
+
+| Phương pháp | Δ Brier | Δ độ chính xác cân bằng | p | p hiệu chỉnh | Δ đúng hướng | Nhận định |
+|---|---|---|---|---|---|---|
+{% for row in horizon.deltas %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+### Tương quan giữa các phương pháp
+
+{% if horizon.correlation %}
+| | {{ horizon.correlation_ids | join(" | ") }} |
+|---|{% for _ in horizon.correlation_ids %}---|{% endfor %}
+
+{% for row in horizon.correlation %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+{% else %}
+Không có đủ phương pháp để tính tương quan.
+{% endif %}
+
+{% endfor %}
+{% if patterns %}
+## Thống kê từng mô hình
+
+“Theo hướng” là lợi suất nhân với hướng của mô hình. Chênh so với nền là phần hơn so với mọi ngày.
+
+{% for block in patterns %}
+### Khung {{ block.name }}
+
+| Mã mô hình | Số lần | Tỷ lệ đúng hướng | Lợi suất theo hướng | Chênh so với nền | p | p hiệu chỉnh | Nhận định |
+|---|---|---|---|---|---|---|---|
+{% for row in block.rows %}
+| {{ row | join(" | ") }} |
+{% endfor %}
+
+{% endfor %}
+{% if ready %}
+Kết luận: **đủ bằng chứng để cân nhắc bật** (có ít nhất một mã mô hình qua hiệu chỉnh Holm).
+{% else %}
+Kết luận: **chưa đủ bằng chứng**; giữ phương pháp mô hình nến ở trạng thái tắt.
+{% endif %}
+
+{% endif %}
+## Kiểm định và số lần thử
+
+- Số kiểm định có `p`: m = {{ m }}; mức `alpha` = {{ alpha }} (hiệu chỉnh Holm trên toàn bộ `p` của lần chạy này).
+- Số biến thể đã thử của thí nghiệm này: `n_variants` = {{ n_variants }}; của toàn dự án: `n_variants_total` = {{ n_variants_total }}.
+- {{ symbols }} mã không độc lập với nhau (cùng thị trường, cùng ngày), nên số mẫu hiệu dụng nhỏ hơn số dòng dự báo.
+{% if skipped %}
+
+Phương pháp bị bỏ qua vì lỗi:
+
+{% for name, reason in skipped %}
+- `{{ name }}`: {{ reason }}
+{% endfor %}
+{% endif %}
+
+## Cảnh báo
+
+{% for line in warnings %}
+- {{ line }}
+{% endfor %}

@@ -1,4 +1,4 @@
-"""`sa report --type daily|backtest --date --format md|html --lang vi|en` (FR-013)."""
+"""`sa report --type daily|backtest|weekly|review --date --format md|html --lang vi|en` (FR-013)."""
 
 import json
 from collections.abc import Callable
@@ -119,8 +119,33 @@ def test_a_backtest_report_needs_a_run_id(stored: Path) -> None:
     assert "--run-id" in result.output
 
 
+@pytest.mark.parametrize(("kind", "name"), [("weekly", "2024-W26"), ("review", "2024-06")])
+def test_the_periodic_reports_are_written_in_both_languages_and_printed(
+    stored: Path, workdir: Path, kind: str, name: str
+) -> None:
+    code, payload = sa_json(stored, "report", "--type", kind)
+
+    assert code == 0
+    [item] = payload["items"]
+    assert (item["type"], item["period"], item["lang"]) == (kind, name, "vi")
+    folder = workdir / "artifacts" / "reports" / kind / name
+    for lang in ("vi", "en"):
+        assert VIETNAMESE in (folder / lang / "report.md").read_text(encoding="utf-8")
+    english = sa(stored, "report", "--type", kind, "--lang", "en")
+    assert english.exit_code == 0, english.output
+    written = (folder / "en" / "report.md").read_text(encoding="utf-8")
+    assert english.stdout.startswith(written.strip())  # sau đó CLI in thêm dòng `run_id`
+
+
+def test_the_periodic_reports_exist_only_as_markdown(stored: Path) -> None:
+    result = sa(stored, "report", "--type", "weekly", "--format", "html")
+
+    assert result.exit_code == 2
+    assert "--format" in result.output
+
+
 @pytest.mark.parametrize(
-    ("option", "value"), [("--type", "weekly"), ("--format", "pdf"), ("--lang", "fr")]
+    ("option", "value"), [("--type", "yearly"), ("--format", "pdf"), ("--lang", "fr")]
 )
 def test_a_wrong_choice_is_refused_naming_the_valid_ones(
     stored: Path, option: str, value: str

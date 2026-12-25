@@ -10,15 +10,24 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from stock_analysis.backtest.learning import normalized
 from stock_analysis.config.schema import AppConfig
+from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.learned import LearnedState, active_state
 from stock_analysis.core.models import Forecast, Language, ScorecardSnapshot, Signal
-from stock_analysis.core.ports import ExperimentRepository, ReportRepository
+from stock_analysis.core.ports import (
+    ExperimentRepository,
+    LearnedStateRepository,
+    ReportRepository,
+)
+from stock_analysis.pipeline.monitor import waiting_approvals
 from stock_analysis.pipeline.report import DAILY_DIR, FIGURES_DIR
 from stock_analysis.reporting.daily_report import (
     DailyReportData,
     DataStatus,
     ForecastRow,
     MissingSymbol,
+    approve_command,
     build_daily_report,
 )
 from stock_analysis.reporting.disclaimer import add_to_json
@@ -234,7 +243,7 @@ def performance_view(
 
 @dataclass(frozen=True)
 class ApprovalView:
-    """Mục chờ duyệt. Rỗng cho đến khi có học tự động (US6)."""
+    """Các trạng thái học chờ duyệt. Khung của mỗi mục ở `contracts/dashboard.md`."""
 
     items: tuple[Mapping[str, Any], ...] = ()
 
@@ -243,8 +252,61 @@ class ApprovalView:
         return len(self.items)
 
 
-def approvals_view() -> ApprovalView:
-    return ApprovalView()
+def _weight_changes(
+    state: LearnedState, used: LearnedState | None, initial: Mapping[str, float]
+) -> list[dict[str, Any]]:
+    """Trọng số của bản chờ so với bản đang dùng, hoặc với cấu hình khi chưa có bản nào."""
+    rows = []
+    for horizon, params in state.params.items():
+        inherited = used.params.get(horizon) if used else None
+        old = inherited.weights if inherited else initial
+        for name, after in sorted(params.weights.items()):
+            before = old.get(name, 0.0)
+            rows.append(
+                {
+                    "horizon": horizon,
+                    "analyzer_id": name,
+                    "before": before,
+                    "after": after,
+                    "change": after - before,
+                }
+            )
+    return rows
+
+
+def approvals_view(
+    *,
+    repository: LearnedStateRepository,
+    config: AppConfig,
+    calendar: TradingCalendar,
+    now: datetime,
+    current_version: str,
+) -> ApprovalView:
+    """Các bản chờ duyệt của model spec hiện hành; rỗng khi tự học đang tắt."""
+    if not config.learning.enabled:
+        return ApprovalView()
+    states = repository.load_learned_states(model_spec_version=current_version)
+    events = repository.load_state_events()
+    waiting = waiting_approvals(states, events, now=now, calendar=calendar)
+    used = active_state(
+        states, events, at=now, as_of=now.date(), model_spec_version=current_version
+    )
+    initial = normalized({item.id: item.weight for item in config.analyzers if item.enabled})
+    return ApprovalView(
+        tuple(
+            {
+                "state_id": state.state_id,
+                "cutoff": state.cutoff,
+                "created_at": state.created_at,
+                "waiting_sessions": waiting[state.state_id],
+                "weights": _weight_changes(state, used, initial),
+                "guards": [item.model_dump() for item in state.guards],
+                "command": approve_command(state.state_id),
+            }
+            for state in states
+            if state.state_id in waiting
+        )
+    )
 
 
 # --- payload của API --------------------------------------------------------------------------
@@ -363,19 +425,26 @@ def scorecard_payload(*, repository: ReportRepository, lang: Language) -> dict[s
 
 
 def monitor_payload(banner: Banner, lang: Language) -> dict[str, Any]:
-    """`safe_mode` là `null` cho đến khi có chế độ an toàn (US6)."""
+    """`safe_mode` là `null` khi không ở safe mode."""
+    entered = banner.safe_mode
     return _wrap(
         lang,
         {
-            "safe_mode": None,
+            "safe_mode": None
+            if entered is None
+            else {
+                "effective_from": entered.effective_from,
+                "reason": entered.reason,
+                "entered_at": entered.at,
+            },
             "alerts": [asdict(alert) for alert in banner.alerts],
             "missed_sessions": list(banner.missed),
         },
     )
 
 
-def approvals_payload(lang: Language) -> dict[str, Any]:
-    return _wrap(lang, {"items": list(approvals_view().items)})
+def approvals_payload(view: ApprovalView, lang: Language) -> dict[str, Any]:
+    return _wrap(lang, {"items": [dict(item) for item in view.items]})
 
 
 def experiments_payload(*, repository: ExperimentRepository, lang: Language) -> dict[str, Any]:

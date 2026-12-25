@@ -4,8 +4,9 @@ from typing import Any
 
 import pytest
 
-from stock_analysis.aggregators.frame import FRAME_VERSION, build_forecast
+from stock_analysis.aggregators.frame import FRAME_VERSION, build_forecast, decide_label
 from stock_analysis.aggregators.weighted_vote import WeightedVote, WeightedVoteParams
+from stock_analysis.core.learned import Calibration
 from stock_analysis.core.models import Forecast, LabelRule, Signal
 from tests.helpers.signals import AS_OF, signal
 
@@ -42,6 +43,33 @@ AGREEING = [signal("a", 1, 0.8, 1.0), signal("b", 1, 0.8, 1.0), signal("c")]
 
 def test_the_frame_has_a_version() -> None:
     assert FRAME_VERSION == "forecast_frame@1"
+
+
+DECISION_CASES = [
+    AGREEING,
+    [signal("a", 1, 1.0, 1.0), signal("b", -1, 0.9, 1.0), signal("c", 0, 0.8, 1.0)],
+    [signal("a", 1, 0.8, 1.0), signal("b", -1, 0.8, 1.0)],
+    [signal("a", 1, 0.8, 1.0)],
+    [signal("a"), signal("b")],
+    [],
+]
+
+
+@pytest.mark.parametrize("signals", DECISION_CASES)
+@pytest.mark.parametrize("settings", [{}, {"p_min": 0.95}, {"min_signals": 3}])
+def test_decide_label_matches_build_forecast(
+    signals: list[Signal], settings: dict[str, Any]
+) -> None:
+    rules = {"min_signals": MIN_SIGNALS, "p_min": P_MIN, "agreement_min": AGREEMENT_MIN, **settings}
+    combination = WeightedVote(WeightedVoteParams()).combine(signals, WEIGHTS)
+
+    decision = decide_label(signals, combination, **rules)
+    result = forecast(signals, **settings)
+
+    assert decision.label == result.label
+    assert decision.uncertain == result.uncertain
+    assert decision.confidence == result.confidence
+    assert decision.agreement == result.agreement
 
 
 def test_a_certain_forecast_takes_the_highest_point() -> None:
@@ -127,6 +155,26 @@ def test_contributions_add_up_to_the_point_of_the_chosen_class(signals: list[Sig
     assert [item.analyzer_id for item in result.contributions] == [s.analyzer_id for s in signals]
     expected = chosen if any(not s.is_empty for s in signals) else 0.0
     assert total == pytest.approx(expected)
+
+
+def test_calibration_is_applied_before_the_label_is_chosen() -> None:
+    raw = forecast(AGREEING)
+    result = forecast(
+        AGREEING,
+        calibration=Calibration(temperature=1.0, bias_down=5.0),
+        learned_state_version="state",
+    )
+
+    assert (raw.label, raw.calibrated) == ("UP", False)
+    assert result.label == "DOWN"  # nhãn đổi vì độ lệch của lớp giảm
+    assert result.p_down == pytest.approx(top(result))
+    assert (result.calibrated, result.learned_state_version) == (True, "state")
+    assert result.confidence == pytest.approx(result.p_down)
+
+
+def test_without_a_calibration_nothing_changes() -> None:
+    assert forecast(AGREEING, calibration=None, learned_state_version=None) == forecast(AGREEING)
+    assert not forecast(AGREEING, learned_state_version="state").calibrated
 
 
 def test_contributions_keep_the_configured_weight_and_direction() -> None:

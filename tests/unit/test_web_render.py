@@ -18,7 +18,7 @@ from stock_analysis.reporting.scorecard_report import ScorecardView
 from stock_analysis.web.banner import Banner, OpenAlert
 from stock_analysis.web.render import Renderer
 from stock_analysis.web.views import (
-    approvals_view,
+    ApprovalView,
     figure_path,
     overview_view,
     performance_view,
@@ -35,7 +35,7 @@ from tests.helpers.report_world import (
     store,
 )
 from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
-from tests.unit.test_web_views import SIGNALS, detailed_forecasts
+from tests.unit.test_web_views import SIGNALS, approvals, detailed_forecasts, store_states
 
 LOCALES = load_locales()
 RENDERER = Renderer(LOCALES)
@@ -113,7 +113,7 @@ def every_page(repository: SqliteRepository, tmp_path: Path, lang: Any) -> dict[
         "performance": RENDERER.performance(
             lang, performance_view(repository=repository, locales=LOCALES, lang=lang), banner()
         ),
-        "approvals": RENDERER.approvals(lang, approvals_view(), banner()),
+        "approvals": RENDERER.approvals(lang, ApprovalView(), banner()),
         "error-404": RENDERER.error(lang, 404),
         "error-500": RENDERER.error(lang, 500, banner=banner()),
         "error-other": RENDERER.error(lang, 418),
@@ -133,7 +133,7 @@ def test_a_reason_with_html_is_escaped(repository: SqliteRepository) -> None:
 def test_a_malicious_alert_message_is_escaped() -> None:
     evil = banner(alerts=(OpenAlert("data", "<script>alert(1)</script>", '"><img src=x>'),))
 
-    page = RENDERER.approvals("vi", approvals_view(), evil)
+    page = RENDERER.approvals("vi", ApprovalView(), evil)
 
     assert "<script>alert(1)</script>" not in page
     assert "&lt;script&gt;" in page
@@ -282,13 +282,69 @@ def test_an_existing_figure_is_an_image_tag_not_inline_markup(
     assert "evil()" not in page
 
 
-def test_the_approvals_page_is_empty_and_points_to_the_command_line(
-    repository: SqliteRepository,
-) -> None:
-    page = RENDERER.approvals("vi", approvals_view(), banner())
+def test_the_approvals_page_is_empty_and_points_to_the_command_line() -> None:
+    page = RENDERER.approvals("vi", ApprovalView(), banner())
 
     assert "Chưa có mục nào chờ duyệt." in page
     assert "dòng lệnh" in page
+
+
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_a_waiting_state_is_shown_with_the_command_and_without_any_form(
+    repository: SqliteRepository, lang: Any
+) -> None:
+    store_states(repository)
+
+    page = RENDERER.approvals(lang, approvals(repository), banner(pending_approvals=1))
+    content = page[page.index("<h1>") :]  # bỏ thanh điều hướng, nơi có nút đăng xuất
+
+    assert "sa state approve waiting" in content
+    assert "2024-05-31" in content
+    assert "noninferiority" in content
+    assert "0.600" in content
+    assert "0.500" in content
+    assert "<form" not in content
+    assert "<button" not in content
+    if lang == "en":
+        assert DIACRITICS.findall(visible_text(page)) == []
+
+
+def test_the_text_of_a_waiting_state_is_escaped() -> None:
+    evil = "<script>x</script>"
+    item = {
+        "state_id": evil,
+        "cutoff": SESSION,
+        "waiting_sessions": 1,
+        "weights": [
+            {"horizon": evil, "analyzer_id": evil, "before": 0.1, "after": 0.2, "change": 0.1}
+        ],
+        "guards": [
+            {"horizon": evil, "name": evil, "status": "passed", "value": None, "limit": None}
+        ],
+        "command": f"sa state approve {evil}",
+    }
+
+    page = RENDERER.approvals("vi", ApprovalView((item,)), banner())
+
+    assert "<script" not in page
+    assert "&lt;script&gt;" in page
+
+
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_safe_mode_is_shown_on_every_page_with_a_banner(
+    repository: SqliteRepository, lang: Any
+) -> None:
+    store(repository, default_forecasts())
+    warned = {"alerts": (OpenAlert("safe_mode", "safe_mode", "sa monitor resume"),)}
+    pages = [
+        overview_page(repository, lang, **warned),
+        RENDERER.approvals(lang, ApprovalView(), banner(**warned)),
+        RENDERER.error(lang, 500, banner=banner(**warned)),
+    ]
+
+    for page in pages:
+        assert "sa monitor resume" in page
+        assert 'class="banner warn"' in page
 
 
 # --- hiệu quả thực tế -------------------------------------------------------------------------

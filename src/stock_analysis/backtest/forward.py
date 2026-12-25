@@ -88,8 +88,54 @@ def scoring_settings(config: AppConfig, labels: LabelsConfig) -> ScoringSettings
 
 
 @dataclass(frozen=True)
+class PriceRevision:
+    """Một lần nguồn sửa giá đóng cửa của phiên `day`, từ `old` thành giá hiện tại `new`."""
+
+    day: date
+    old: float
+    new: float
+    replaced_at: datetime
+
+
+def price_revisions(
+    history: pd.DataFrame, bars: pd.DataFrame, *, tolerance: float
+) -> list[PriceRevision]:
+    """Các lần nguồn sửa giá quá `tolerance`, từ lịch sử giá và giá hiện tại của một mã.
+
+    Chỉ tính dòng `source_revision`; giá quy đổi được thay bằng giá thật, hay đổi sang nguồn khác,
+    không phải là nguồn sửa dữ liệu (FR-036).
+    """
+    rows = history[history["reason"] == "source_revision"]
+    if rows.empty:
+        return []
+    current = {
+        day.date(): float(close) for day, close in zip(bars["date"], bars["close"], strict=True)
+    }
+    found = []
+    for value, old, at in zip(rows["date"], rows["close"], rows["replaced_at"], strict=True):
+        day = pd.Timestamp(value).date()
+        new = current.get(day)
+        if new is not None and abs(float(old) / new - 1) > tolerance:
+            found.append(PriceRevision(day, float(old), new, pd.Timestamp(at).to_pydatetime()))
+    return found
+
+
+def revisions_during(
+    forecast: Forecast, target: date, revisions: Sequence[PriceRevision]
+) -> list[PriceRevision]:
+    """Các lần sửa giá trong `[ngày dự báo, target]`, xảy ra sau khi dự báo được tạo."""
+    made = forecast.created_at
+    return [
+        item
+        for item in revisions
+        if forecast.as_of_date <= item.day <= target and (made is None or item.replaced_at > made)
+    ]
+
+
+@dataclass(frozen=True)
 class SymbolEvidence:
-    """Dữ liệu của một mã: giá gốc, sự kiện, vấn đề chất lượng và chỗ lệch điều chỉnh.
+    """Dữ liệu của một mã: giá gốc, sự kiện, vấn đề chất lượng, chỗ lệch điều chỉnh và các lần
+    nguồn sửa giá.
 
     `issues` là vấn đề ở lần `quality` gần nhất; `mismatches` là chỗ lệch ở lần `adjust` gần nhất.
     """
@@ -99,6 +145,7 @@ class SymbolEvidence:
     actions: Sequence[CorporateAction]
     issues: Sequence[QualityIssue]
     mismatches: Sequence[AdjustmentMismatch]
+    revisions: Sequence[PriceRevision] = ()
 
 
 @dataclass(frozen=True)
@@ -292,6 +339,10 @@ def _suspect_reasons(
             f"close thô ngày {forecast.as_of_date} hiện là {raw_t:g}, lệch ref_close "
             f"{forecast.ref_close:g} quá {tolerance:.2%}: nguồn có thể đã sửa dữ liệu quá khứ"
         )
+    revised = sorted({i.day for i in revisions_during(forecast, target, evidence.revisions)})
+    if revised:
+        days = ", ".join(str(day) for day in revised)
+        reasons.append(f"nguồn đã sửa giá trong khoảng chờ: {days}")
     start = forecast.as_of_date
     jumps = sorted(
         {i.date for i in evidence.issues if i.rule == "Q_PRICE_JUMP" and start < i.date <= target}

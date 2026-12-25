@@ -86,7 +86,8 @@ def run_rerun(
     """Chạy lại từng phiên trong `[start, end]`, cũ nhất trước.
 
     `end` không được sau phiên gần nhất. Một ngày lỗi (ví dụ thiếu file) không chặn các ngày khác.
-    Bước `monitor` chỉ chạy với phiên gần nhất, vì cảnh báo nói về hiện tại.
+    Bước `monitor` chỉ chạy với phiên gần nhất, vì cảnh báo nói về hiện tại. Bước `learn` không
+    chạy ở ngày nào; `run_daily` ghi rõ là đã bỏ qua khi `backfill=True`.
     """
     config = setup.config
     latest = latest_session(clock, calendar, config)

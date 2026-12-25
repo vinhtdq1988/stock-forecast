@@ -10,6 +10,7 @@ import pkgutil
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from stock_analysis.adapters.scheduler.windows_task import WindowsTaskScheduler,
 from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.adapters.storage.raw_store import FileRawStore
 from stock_analysis.adapters.storage.run_lock import FileRunLock
+from stock_analysis.adapters.storage.signal_cache import FileSignalCache
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.adapters.system_clock import SystemClock
 from stock_analysis.adapters.system_probe import SystemDiskProbe
@@ -44,12 +46,14 @@ from stock_analysis.config.version import (
     read_versioned_files,
     snapshot,
 )
+from stock_analysis.core import run_context
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, ConfigIssue
 from stock_analysis.core.explain import ExplainTemplates
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
+from stock_analysis.core.learned import DriftReference
 from stock_analysis.core.models import ConfigVersion, Direction
 from stock_analysis.core.ports import (
     BackupStore,
@@ -67,6 +71,9 @@ from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
 from stock_analysis.pipeline.backup import BackupResult, run_backup
+from stock_analysis.pipeline.drift import DriftResult, calibrate, run_drift
+from stock_analysis.pipeline.ingest import latest_session
+from stock_analysis.pipeline.learn import LearnResult, run_learn
 from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
 from stock_analysis.pipeline.reconcile import ReconcileOutcome, run_reconcile
 from stock_analysis.pipeline.report import ReportResult, run_report
@@ -413,19 +420,64 @@ class AppContext:
         }
         return run_report(**{**arguments, **changes})
 
+    def drift(self, *, session: date | None = None) -> DriftResult:
+        """Kiểm drift và việc nguồn sửa giá của `session` (mặc định: phiên gần nhất)."""
+        return run_drift(
+            repository=self.repository,
+            config=self.config,
+            calendar=self.calendar,
+            clock=self.clock,
+            session=session or latest_session(self.clock, self.calendar, self.config),
+            current_version=self.model_spec_version,
+        )
+
+    def signal_cache(self) -> FileSignalCache:
+        """Bộ đệm tín hiệu dùng chung cho tái học và hiệu chỉnh ngưỡng drift."""
+        return FileSignalCache(
+            self.base_dir / self.config.storage.artifacts_dir / "cache" / "signals"
+        )
+
+    def calibrate_drift(self) -> DriftReference | None:
+        """Đặt ngưỡng drift từ dữ liệu phát triển; `None` khi chưa đủ dữ liệu."""
+        return calibrate(
+            self.analysis_setup(),
+            repository=self.repository,
+            calendar=self.calendar,
+            clock=self.clock,
+            cache=self.signal_cache(),
+            model_factory=forecast_model_factory(self.config, self.plugins_dir),
+            session=latest_session(self.clock, self.calendar, self.config),
+        )
+
+    def learn(self, *, session: date | None = None, **changes: Any) -> LearnResult:
+        """Tái học ngay với cấu hình và đồng hồ của lệnh; mặc định tính đến phiên gần nhất."""
+        arguments: dict[str, Any] = {
+            "repository": self.repository,
+            "calendar": self.calendar,
+            "clock": self.clock,
+            "cache": self.signal_cache(),
+            "model_factory": forecast_model_factory(self.config, self.plugins_dir),
+            "session": session or latest_session(self.clock, self.calendar, self.config),
+            "run_id": run_context.current().run_id or run_context.start_run(),
+        }
+        return run_learn(self.analysis_setup(), **{**arguments, **changes})
+
     def post_steps(self) -> list[PostStep]:
-        """Các bước phụ của pipeline hằng ngày: `monitor` (kèm scorecard) rồi `report`.
-        US6 thêm `learn`."""
+        """Các bước phụ của pipeline hằng ngày: `monitor` (kèm scorecard), `learn` khi bật tự học,
+        rồi `report`."""
 
         def monitor(context: StepContext) -> StepOutcome:
-            # Scorecard chạy sau `run_monitor`, mỗi phần cô lập lỗi: lỗi của phần này không làm
-            # mất phần kia, rồi bước báo lỗi để dòng `pipeline_runs` ghi `failed`.
+            # Drift chạy trước để `run_monitor` thấy số đo của phiên này; scorecard chạy sau. Mỗi
+            # phần cô lập lỗi: lỗi của phần này không làm mất phần kia, rồi bước báo lỗi để dòng
+            # `pipeline_runs` ghi `failed`.
             done: list[str] = []
             problems: list[str] = []
-            parts: tuple[tuple[str, Callable[[], str]], ...] = (
+            parts: list[tuple[str, Callable[[], str]]] = [
                 ("monitor", lambda: self.monitor(trigger=context.trigger).summary),
                 ("scorecard", lambda: self.scorecard().summary),
-            )
+            ]
+            if context.notify:  # chạy bù ngày cũ không nói gì về tình trạng hiện tại
+                parts.insert(0, ("drift", lambda: self.drift(session=context.session).summary))
             for name, part in parts:
                 try:
                     done.append(part())
@@ -454,7 +506,12 @@ class AppContext:
                 raise RuntimeError("; ".join([*outcome.errors.values(), outcome.summary]))
             return StepOutcome(outcome.summary)
 
+        def learn(context: StepContext) -> StepOutcome:
+            return StepOutcome(self.learn(session=context.session, run_id=context.run_id).message)
+
         steps = [PostStep("monitor", monitor), PostStep("report", report)]
+        if self.config.learning.enabled:
+            steps.insert(1, PostStep("learn", learn))
         # Đối chiếu cần ít nhất hai nguồn nên chỉ bật khi có nguồn dự phòng.
         if self.config.reconcile.enabled and self.config.data_source.fallback:
             steps.insert(0, PostStep("reconcile", reconcile))
@@ -484,23 +541,7 @@ class AppContext:
     def analysis_setup(self, analyzers: Sequence[str] | None = None) -> AnalysisSetup:
         """Mô hình để phân tích. `analyzers` chỉ giữ các phương pháp được chọn, nên cho
         `model_spec_version` khác với cấu hình chính."""
-        config = self.config
-        if analyzers is not None:
-            known = [item.id for item in config.analyzers]
-            unknown = sorted(set(analyzers) - set(known))
-            if unknown:
-                raise ConfigError(
-                    f"Không có phương pháp {', '.join(unknown)} trong cấu hình. "
-                    f"Các phương pháp hợp lệ: {', '.join(known)}"
-                )
-            config = config.model_copy(
-                update={
-                    "analyzers": tuple(
-                        item.model_copy(update={"enabled": item.id in analyzers})
-                        for item in config.analyzers
-                    )
-                }
-            )
+        config = self._structure(analyzers)
         model = build_forecast_model(config, self.plugins_dir)
         code = read_code_version(self.base_dir)
         return AnalysisSetup(
@@ -521,17 +562,79 @@ class AppContext:
             directions |= reason_codes_of(entry.factory)
         return explain_templates(load_locales(), directions)
 
-    def backtest_setup(self) -> BacktestSetup:
-        """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày."""
+    def _structure(self, analyzers: Sequence[str] | None) -> AppConfig:
+        """Cấu hình chỉ bật các phương pháp `analyzers` (kể cả phương pháp đang tắt).
+
+        `None` giữ nguyên cấu hình. Mã lạ là `ConfigError`, nêu các mã hợp lệ.
+        """
+        config = self.config
+        if analyzers is None:
+            return config
+        known = [item.id for item in config.analyzers]
+        unknown = sorted(set(analyzers) - set(known))
+        if unknown:
+            raise ConfigError(
+                f"Không có phương pháp {', '.join(unknown)} trong cấu hình. "
+                f"Các phương pháp hợp lệ: {', '.join(known)}"
+            )
+        return config.model_copy(
+            update={
+                "analyzers": tuple(
+                    item.model_copy(update={"enabled": item.id in analyzers})
+                    for item in config.analyzers
+                )
+            }
+        )
+
+    def _with_params(self, config: AppConfig, analyzer: str, point: dict[str, Any]) -> AppConfig:
+        """Ghi đè tham số của một phương pháp. Giá trị trùng giá trị đang dùng thì không ghi, để
+        cấu trúc không đổi mã chỉ vì viết rõ một giá trị mặc định."""
+        items = []
+        for item in config.analyzers:
+            if item.id != analyzer:
+                items.append(item)
+                continue
+            params_type = registry.default_registry.get("analyzer", item.id).factory.Params
+            current = params_type.model_validate(item.params).model_dump(mode="json")
+            changes = {key: value for key, value in point.items() if current[key] != value}
+            items.append(item.model_copy(update={"params": {**item.params, **changes}}))
+        return config.model_copy(update={"analyzers": tuple(items)})
+
+    def variant_spec(
+        self,
+        analyzers: Sequence[str],
+        overrides: tuple[str, dict[str, Any]] | None = None,
+    ) -> str:
+        """`model_spec_version` của cấu trúc chỉ bật các phương pháp `analyzers`; `overrides` là
+        (phương pháp, tham số ghi đè) của một điểm lưới."""
+        config = self._structure(analyzers)
+        if overrides is not None:
+            config = self._with_params(config, *overrides)
+        return model_spec_version(config, self.component_versions(config))
+
+    def _grid_factory(self, analyzer: str, point: dict[str, Any]) -> Callable[[], ForecastModel]:
+        """Mô hình chỉ có phương pháp `analyzer` với tham số của một điểm lưới."""
+        config = self._with_params(self._structure([analyzer]), analyzer, point)
+        return forecast_model_factory(config, self.plugins_dir)
+
+    def backtest_setup(self, analyzers: Sequence[str] | None = None) -> BacktestSetup:
+        """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày.
+
+        `analyzers` chỉ giữ các phương pháp được chọn (giống `analysis_setup`), nên cho
+        `model_spec_version` khác với cấu hình chính.
+        """
         load_plugins(self.plugins_dir)
+        config = self._structure(analyzers)
         code = read_code_version(self.base_dir)
         return BacktestSetup(
-            config=self.config,
-            version=self._version_of(self.config),
-            model_factory=forecast_model_factory(self.config, self.plugins_dir),
+            config=config,
+            version=self._version_of(config),
+            model_factory=forecast_model_factory(config, self.plugins_dir),
             code_commit=code.commit,
             code_dirty=code.dirty,
-            index_code=self.config.universe.indices[0],
+            index_code=config.universe.indices[0],
+            variant_spec=self.variant_spec,
+            grid_factory=self._grid_factory,
         )
 
     def _version_of(self, config: AppConfig) -> ConfigVersion:

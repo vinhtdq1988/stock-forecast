@@ -1,4 +1,5 @@
-"""Bước `report`: dựng và ghi báo cáo hằng ngày song ngữ (FR-013, FR-014).
+"""Bước `report`: dựng và ghi báo cáo hằng ngày song ngữ (FR-013, FR-014); báo cáo tuần và gói xem
+xét tháng do người dùng gọi (FR-038).
 
 Thứ tự: bù giải thích còn thiếu, dựng `DailyReportData` một lần, vẽ biểu đồ từng mã, rồi đưa cho
 mọi exporter. Mọi thứ được ghi vào thư mục tạm rồi đổi tên một lần, nên người đọc không bao giờ
@@ -8,18 +9,36 @@ làm mất báo cáo của các exporter khác; lỗi được trả về để 
 
 import logging
 import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any, Protocol
 
 from stock_analysis.config.schema import AppConfig
+from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.explain import ExplainTemplates
-from stock_analysis.core.models import LANGUAGES, Forecast, Language
-from stock_analysis.core.ports import Clock, Exporter, ReportRepository
+from stock_analysis.core.learned import state_statuses
+from stock_analysis.core.models import (
+    EXPLORATION,
+    LANGUAGES,
+    Forecast,
+    Language,
+    ScorecardSnapshot,
+)
+from stock_analysis.core.ports import Clock, ExperimentRepository, Exporter, ReportRepository
 from stock_analysis.pipeline.explain import ensure_explanations
+from stock_analysis.pipeline.monitor import waiting_approvals
+from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
 from stock_analysis.reporting.daily_report import DailyReportData, build_daily_report
 from stock_analysis.reporting.locales import Locales
+from stock_analysis.reporting.periodic_report import (
+    ReviewData,
+    WeeklyData,
+    removal_findings,
+    render_review,
+    render_weekly,
+)
 from stock_analysis.reporting.price_chart import (
     RenderedChart,
     chart_data,
@@ -30,6 +49,8 @@ from stock_analysis.reporting.price_chart import (
 logger = logging.getLogger(__name__)
 
 DAILY_DIR = "daily"
+WEEKLY_DIR = "weekly"
+REVIEW_DIR = "review"
 FIGURES_DIR = "figures"
 # Số mức hỗ trợ và kháng cự gần giá nhất được kẻ lên biểu đồ.
 LEVELS_PER_SIDE = 2
@@ -146,3 +167,169 @@ def run_report(
         shutil.rmtree(temporary, ignore_errors=True)
     result.files = sorted(path for path in final.rglob("*") if path.is_file())
     return result
+
+
+# --- báo cáo tuần và gói tháng ----------------------------------------------------------------
+
+
+class PeriodicRepository(ReportRepository, ExperimentRepository, Protocol):
+    """Những gì báo cáo tuần và gói tháng cần đọc; hai báo cáo này không ghi gì vào kho."""
+
+
+@dataclass(frozen=True)
+class PeriodicResult:
+    """`period` là tuần ISO (`2024-W26`) hoặc tháng (`2024-06`); `files` theo ngôn ngữ."""
+
+    period: str
+    files: dict[Language, Path]
+
+
+def _write_periodic(folder: Path, period: str, texts: dict[Language, str]) -> PeriodicResult:
+    """Ghi `folder/<kỳ>/<ngôn ngữ>/report.md`, thay bản cũ của cùng kỳ trong một lần đổi tên."""
+    final = folder / period
+    temporary = folder / f"{period}.tmp"
+    shutil.rmtree(temporary, ignore_errors=True)
+    try:
+        for lang, text in texts.items():
+            (temporary / lang).mkdir(parents=True)
+            (temporary / lang / "report.md").write_text(text, encoding="utf-8")
+        _replace(temporary, final)
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+    return PeriodicResult(period, {lang: final / lang / "report.md" for lang in texts})
+
+
+def _spec_in_use(repository: ReportRepository, session: date, current: str) -> str:
+    """Model spec của dự báo thật tạo muộn nhất đến `session`; chưa có thì lấy cấu hình hiện tại."""
+    found = [
+        item
+        for item in repository.scoring_forecasts()
+        if item.as_of_date <= session and item.created_at is not None
+    ]
+    latest = max(found, key=lambda item: (item.as_of_date, item.created_at), default=None)
+    return (latest.model_spec_version if latest else None) or current
+
+
+def _snapshot(repository: ReportRepository, spec: str, session: date) -> ScorecardSnapshot | None:
+    found = [
+        item
+        for item in repository.list_snapshots(model_spec_version=spec)
+        if item.data_day <= session
+    ]
+    return found[-1] if found else None
+
+
+def run_weekly(
+    *,
+    repository: PeriodicRepository,
+    config: AppConfig,
+    session: date,
+    clock: Clock,
+    locales: Locales,
+    reports_dir: Path,
+    current_version: str,
+) -> PeriodicResult:
+    """Ghi báo cáo của tuần chứa `session` (từ thứ Hai đến `session`) vào `reports_dir/weekly/`."""
+    start = session - timedelta(days=session.weekday())
+    zone = clock.now().tzinfo
+    spec = _spec_in_use(repository, session, current_version)
+
+    def within(moment: datetime) -> bool:
+        return start <= moment.astimezone(zone).date() <= session
+
+    data = WeeklyData(
+        start=start,
+        end=session,
+        model_spec_version=spec,
+        snapshot=_snapshot(repository, spec, session),
+        scored=tuple(
+            row
+            for row in repository.scoring_rows(model_spec_version=spec)
+            if row.outcome.target_date is not None and row.outcome.target_date <= session
+        ),
+        states=tuple(
+            item
+            for item in repository.load_learned_states(model_spec_version=spec)
+            if item.cutoff <= session
+        ),
+        statuses=state_statuses(repository.load_state_events()),
+        alerts=tuple(
+            item
+            for item in repository.list_alerts(include_resolved=True)
+            if item.first_seen_at.astimezone(zone).date() <= session
+            and item.last_seen_at.astimezone(zone).date() >= start
+        ),
+        revisions=tuple(
+            item
+            for item in repository.load_monitor_events("data_revised")
+            if start <= item.session <= session
+        ),
+        safe_mode=tuple(item for item in repository.load_safe_mode_events() if within(item.at)),
+    )
+    year, week, _ = session.isocalendar()
+    return _write_periodic(
+        reports_dir / WEEKLY_DIR,
+        f"{year}-W{week:02d}",
+        {lang: render_weekly(data, lang=lang, locales=locales) for lang in LANGUAGES},
+    )
+
+
+def _latest_ablation(
+    repository: PeriodicRepository, spec: str
+) -> tuple[str, Mapping[str, Any]] | None:
+    for run in reversed(repository.list_backtest_runs()):
+        if run.model_spec_version == spec and run.status == "ok" and "ablation" in run.metrics:
+            return run.run_id, run.metrics["ablation"]
+    return None
+
+
+def run_review(
+    *,
+    repository: PeriodicRepository,
+    config: AppConfig,
+    session: date,
+    clock: Clock,
+    calendar: TradingCalendar,
+    locales: Locales,
+    reports_dir: Path,
+    current_version: str,
+) -> PeriodicResult:
+    """Ghi gói xem xét của tháng chứa `session` vào `reports_dir/review/`. Chỉ đọc kho và cấu hình:
+    đề xuất loại phương pháp không tự có hiệu lực."""
+    now = clock.now()
+    spec = _spec_in_use(repository, session, current_version)
+    states = repository.load_learned_states(model_spec_version=spec)
+    events = repository.load_state_events()
+    waiting = waiting_approvals(states, events, now=now, calendar=calendar)
+    ablation = _latest_ablation(repository, spec)
+    data = ReviewData(
+        month=f"{session:%Y-%m}",
+        model_spec_version=spec,
+        snapshot=_snapshot(repository, spec, session),
+        states=tuple(states),
+        statuses=state_statuses(events),
+        removals=removal_findings(
+            states,
+            ablation[1] if ablation else None,
+            floor=config.learning.weight_bounds[0],
+        ),
+        ablation_run_id=ablation[0] if ablation else None,
+        pending=tuple(
+            (item.state_id, item.cutoff, waiting[item.state_id])
+            for item in states
+            if item.state_id in waiting
+        ),
+        experiments=tuple(
+            item
+            for item in repository.list_experiments()
+            if item.status != "closed" and item.experiment_id != EXPLORATION
+        ),
+        safe_mode=in_safe_mode(repository.load_safe_mode_events())
+        if safe_mode_enabled(config)
+        else None,
+    )
+    return _write_periodic(
+        reports_dir / REVIEW_DIR,
+        data.month,
+        {lang: render_review(data, lang=lang, locales=locales) for lang in LANGUAGES},
+    )

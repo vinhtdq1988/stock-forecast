@@ -3,15 +3,30 @@
 {% block content %}
 <h1>{{ t('approvals.title') }}</h1>
 <p class="muted">{{ t('approvals.read_only') }}</p>
-{% if view.items %}
-<ul>
 {% for item in view.items %}
-<li>{{ item.get('id', '—') }}{% if item.get('summary') %}: {{ item['summary'] }}{% endif %}</li>
+<h2>{{ t('approvals.state') }} <code>{{ item.state_id }}</code></h2>
+<p>{{ t('approvals.cutoff') }}: {{ item.cutoff|day }}. {{ t('approvals.waited', count=item.waiting_sessions) }}</p>
+<p>{{ t('approvals.command') }}: <code>{{ item.command }}</code></p>
+<h3>{{ t('approvals.weights') }}</h3>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('approvals.horizon') }}</th><th>{{ t('approvals.method') }}</th><th>{{ t('approvals.before') }}</th><th>{{ t('approvals.after') }}</th><th>{{ t('approvals.change') }}</th></tr></thead>
+<tbody>
+{% for row in item.weights %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.analyzer_id }}</td><td>{{ '%.3f'|format(row.before) }}</td><td>{{ '%.3f'|format(row.after) }}</td><td>{{ '%+.3f'|format(row.change) }}</td></tr>
 {% endfor %}
-</ul>
-<p>{{ t('approvals.how_to') }}</p>
+</tbody>
+</table></div>
+<h3>{{ t('approvals.guards') }}</h3>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('approvals.horizon') }}</th><th>{{ t('approvals.guard') }}</th><th>{{ t('approvals.result') }}</th><th>{{ t('approvals.value') }}</th><th>{{ t('approvals.limit') }}</th></tr></thead>
+<tbody>
+{% for row in item.guards %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.name }}</td><td>{% if row.status == 'passed' %}{{ t('approvals.guard_passed') }}{% elif row.status == 'failed' %}{{ t('approvals.guard_failed') }}{% else %}{{ t('approvals.guard_insufficient') }}{% endif %}</td><td>{{ '—' if row.value is none else '%.4f'|format(row.value) }}</td><td>{{ '—' if row.limit is none else '%.4f'|format(row.limit) }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
 {% else %}
 <p>{{ t('approvals.empty') }}</p>
+{% endfor %}
 <p>{{ t('approvals.how_to') }}</p>
-{% endif %}
 {% endblock %}

@@ -44,7 +44,7 @@ def test_empty_database_gets_every_table(connection: sqlite3.Connection) -> None
 def test_the_schema_has_the_outcome_tables_and_views(connection: sqlite3.Connection) -> None:
     version = migrator.migrate(connection)
 
-    assert version == migrator.latest_version() == 9
+    assert version == migrator.latest_version() == 11
     assert {"forecast_outcomes", "signal_outcomes", "baseline_outcomes"} <= tables(connection)
     views = {
         row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'view'")

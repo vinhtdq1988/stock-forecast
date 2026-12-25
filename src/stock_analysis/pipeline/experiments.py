@@ -18,6 +18,30 @@ from stock_analysis.core.ports import ExperimentRepository
 
 # `seed` được chụp lại nhưng đổi nó không làm backtest bị từ chối.
 SEED_KEY = "backtest.seed"
+# Khóa thêm sau khi có thí nghiệm đăng ký. Thí nghiệm cũ không có khóa này nên vắng mặt ở bản
+# đã đăng ký không phải là thay đổi (đã xảy ra với `quality.gate` ở đợt US4).
+LATE_KEYS: tuple[str, ...] = (
+    "significance.alpha",
+    "significance.correction",
+    "significance.min_occurrences",
+    "significance.permutations",
+    "sensitivity.oos_windows",
+    "sensitivity.max_is_oos_gap",
+    "sensitivity.stable_band",
+    "sensitivity.min_stable_share",
+    "sensitivity.max_param_ratio",
+    "learning.refit_every",
+    "learning.min_samples",
+    "learning.min_effective_samples",
+    "learning.shrinkage",
+    "learning.weight_bounds",
+    "learning.max_weight_delta",
+    "learning.noninferiority_window",
+    "learning.noninferiority_margin",
+    "learning.calibration",
+)
+# Cách vận hành, không phải ngưỡng: bật tự học đã làm đổi cấu trúc mô hình đã đăng ký.
+_LEARNING_OPERATION = ("enabled", "auto_apply", "approval_reminder_sessions")
 
 
 @dataclass(frozen=True)
@@ -45,15 +69,28 @@ def thresholds_snapshot(config: AppConfig) -> dict[str, Any]:
     found |= {
         f"backtest.{key}": value for key, value in data["backtest"].items() if key != "workers"
     }
+    found |= {f"significance.{key}": value for key, value in data["significance"].items()}
+    found |= {f"sensitivity.{key}": value for key, value in data["sensitivity"].items()}
+    found |= {
+        f"learning.{key}": value
+        for key, value in data["learning"].items()
+        if key not in _LEARNING_OPERATION
+    }
     found["phase_rule"] = dict(PHASE_RULE)
     return found
+
+
+def _differs(key: str, current: Mapping[str, Any], registered: Mapping[str, Any]) -> bool:
+    if key not in registered and key in LATE_KEYS:
+        return False
+    return key not in current or key not in registered or current[key] != registered[key]
 
 
 def compare_thresholds(current: Mapping[str, Any], registered: Mapping[str, Any]) -> ThresholdDiff:
     keys = sorted(
         key
         for key in (set(current) | set(registered)) - {SEED_KEY}
-        if key not in current or key not in registered or current[key] != registered[key]
+        if _differs(key, current, registered)
     )
     seeds = (registered.get(SEED_KEY), current.get(SEED_KEY))
     return ThresholdDiff(tuple(keys), seeds if seeds[0] != seeds[1] else None)
@@ -65,6 +102,17 @@ def require_experiment(repository: ExperimentRepository, experiment_id: str) -> 
         known = ", ".join(item.experiment_id for item in repository.list_experiments())
         raise ConfigError(f"Không có thí nghiệm “{experiment_id}”. Đang có: {known}")
     return found
+
+
+def require_same_structure(experiment: Experiment, spec_version: str) -> None:
+    """Cấu trúc đang dùng phải là cấu trúc đã đăng ký; thí nghiệm cũ không có thì không kiểm."""
+    registered = experiment.registered_spec
+    if registered is not None and registered != spec_version:
+        raise ConfigError(
+            f"Cấu trúc mô hình đã đăng ký của “{experiment.experiment_id}” là {registered}, "
+            f"cấu trúc đang dùng là {spec_version}. Hãy dùng đúng cấu trúc đó (`--analyzers`), "
+            "hoặc đăng ký thí nghiệm mới bằng `sa experiment new`."
+        )
 
 
 def latest_registered(repository: ExperimentRepository) -> Experiment | None:
@@ -122,7 +170,9 @@ def register_experiment(
     now: datetime,
     spec_diff: str = "",
     data_region: Sequence[str] | None = None,
+    spec_version: str | None = None,
 ) -> Experiment:
+    """`spec_version` là `model_spec_version` của cấu trúc sẽ được đo (FR-030)."""
     name = _text(experiment_id, "--id")
     if repository.get_experiment(name) is not None:
         raise ConfigError(f"Thí nghiệm “{name}” đã có; hãy chọn --id khác")
@@ -134,6 +184,7 @@ def register_experiment(
         success_criteria=_text(criteria, "--criteria"),
         data_region=_region(repository, config, calendar, data_region),
         registered_thresholds=thresholds_snapshot(config),
+        registered_spec=spec_version,
     )
     repository.create_experiment(experiment)
     return experiment

@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, time
+from functools import partial
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,13 @@ from stock_analysis.backtest.holdout import (
     cut_table,
     next_locked_window,
     open_holdout,
+)
+from stock_analysis.backtest.sensitivity import (
+    METRICS,
+    Grid,
+    grid_specs,
+    parse_grid,
+    split_windows,
 )
 from stock_analysis.backtest.verdict import next_step
 from stock_analysis.backtest.windows import EvaluationWindow, evaluation_windows, select_windows
@@ -56,12 +64,28 @@ from stock_analysis.core.ports import (
 )
 from stock_analysis.core.quality.eligibility import StepRun, freshness_skip_reasons
 from stock_analysis.pipeline.actions import current_actions_hashes
+from stock_analysis.pipeline.backtest_extras import (
+    GRID_REPORT_NAME,
+    LEARNING_REPORT_NAME,
+    REPORT_NAME,
+    AblationArtifacts,
+    GridArtifacts,
+    LearningArtifacts,
+    conclusion,
+    current_params,
+    enabled_ids,
+    run_ablation,
+    run_grid,
+    run_learning,
+    structure_specs,
+)
 from stock_analysis.pipeline.experiments import (
     ThresholdDiff,
     compare_thresholds,
     latest_registered,
     lock_experiment,
     require_experiment,
+    require_same_structure,
     thresholds_snapshot,
 )
 from stock_analysis.reporting import disclaimer
@@ -93,16 +117,29 @@ class BacktestSetup:
     code_commit: str
     code_dirty: bool
     index_code: str
+    # `model_spec_version` của cấu trúc chỉ bật các phương pháp được chọn (để đếm biến thể).
+    variant_spec: Callable[..., str] | None = None
+    # Mô hình chỉ có một phương pháp với tham số của một điểm lưới.
+    grid_factory: Callable[[str, dict[str, Any]], Callable[[], ForecastModel]] | None = None
 
 
 @dataclass(frozen=True)
 class BacktestRequest:
-    """Yêu cầu chạy backtest: thí nghiệm, khoảng ngày và có mở cửa sổ khóa hay không."""
+    """Yêu cầu chạy backtest: thí nghiệm, khoảng ngày và có mở cửa sổ khóa hay không.
+
+    `ablation` bật phép đo bỏ-từng-phương-pháp. `analyzers` là các phương pháp được chọn để đo;
+    nơi gọi đã dựng `BacktestSetup` theo đúng các phương pháp đó (`backtest_setup(analyzers)`).
+    """
 
     experiment_id: str = EXPLORATION
     start: date | None = None
     end: date | None = None
     open_holdout: bool = False
+    ablation: bool = False
+    analyzers: tuple[str, ...] | None = None
+    # Lưới độ nhạy đọc từ file (`sa sensitivity`), chưa kiểm; `metric` chọn điểm tốt nhất.
+    grid: Any = None
+    metric: str = "balanced_accuracy"
 
 
 @dataclass(frozen=True)
@@ -146,6 +183,24 @@ def _threshold_difference(
 
 
 def _check_request(experiment: Experiment, request: BacktestRequest) -> None:
+    if request.analyzers is not None and not request.ablation and request.grid is None:
+        raise ConfigError("--analyzers chỉ dùng cùng --ablation")
+    if request.grid is not None:
+        if experiment.experiment_id == EXPLORATION:
+            raise ConfigError(
+                f"Độ nhạy cần một thí nghiệm đã đăng ký, không dùng với `{EXPLORATION}`"
+            )
+        if request.open_holdout or request.ablation:
+            raise ConfigError("Độ nhạy không dùng cùng --open-holdout hay --ablation")
+        if request.metric not in METRICS:
+            raise ConfigError(f"--metric phải là một trong: {', '.join(METRICS)}")
+    if request.ablation:
+        if experiment.experiment_id == EXPLORATION:
+            raise ConfigError(
+                f"--ablation cần một thí nghiệm đã đăng ký, không dùng với `{EXPLORATION}`"
+            )
+        if request.open_holdout:
+            raise ConfigError("--ablation không dùng cùng --open-holdout")
     if not request.open_holdout:
         return
     if experiment.experiment_id == EXPLORATION:
@@ -301,6 +356,12 @@ def _missing_symbols(
     return missing
 
 
+def _point_spec(
+    variant_spec: Callable[..., str], analyzers: list[str], analyzer: str, point: dict[str, Any]
+) -> str:
+    return variant_spec(analyzers, (analyzer, point))
+
+
 def _summary(metrics: dict[str, Any], windows: Sequence[EvaluationWindow]) -> str:
     """Một dòng kết quả ghi vào thí nghiệm."""
     verdicts = ", ".join(
@@ -308,7 +369,10 @@ def _summary(metrics: dict[str, Any], windows: Sequence[EvaluationWindow]) -> st
     )
     step = metrics["next_step"] or "chưa có bước tiếp theo"
     span = f"{windows[0].window_id}–{windows[-1].window_id}"
-    return f"{span}; {verdicts}; {step}; result_hash {metrics['result_hash'][:12]}"
+    text = f"{span}; {verdicts}; {step}; result_hash {metrics['result_hash'][:12]}"
+    if "ablation" in metrics:
+        text += f"; {conclusion(metrics['ablation'])}"
+    return text
 
 
 def run_backtest(
@@ -333,6 +397,7 @@ def run_backtest(
     experiment = require_experiment(repository, request.experiment_id)
     _check_request(experiment, request)
     difference = _threshold_difference(repository, experiment, config)
+    require_same_structure(experiment, setup.version.model_spec_version)
 
     usage = repository.list_holdout_usage()
     windows = evaluation_windows(
@@ -349,6 +414,11 @@ def run_backtest(
         chosen = _select(windows, experiment, request, opened_here)
     if not chosen:
         raise ConfigError("Không có cửa sổ kiểm tra nào để chạy")
+    grid: Grid | None = None
+    if request.grid is not None:
+        model = setup.model_factory()
+        grid = parse_grid(request.grid, analyzers=current_params(config, model))
+        split_windows([w.window_id for w in chosen], config.sensitivity.oos_windows)
 
     raw_files = repository.load_raw_files()
     if not raw_files:
@@ -429,13 +499,16 @@ def run_backtest(
         for w in chosen
     ]
 
+    settings = engine_settings(config, chosen)
+    workers = resolve_workers(config.backtest.workers, len(data))
     result = run_engine(
         setup.model_factory,
         data,
         index_bars=index_bars,
         calendar=calendar,
-        settings=engine_settings(config, chosen),
-        workers=resolve_workers(config.backtest.workers, len(data)),
+        settings=settings,
+        workers=workers,
+        record_signals=request.ablation or grid is not None or config.learning.enabled,
     )
     forecasts = result.forecasts.copy()
     forecasts.insert(0, "run_id", run_id)
@@ -458,7 +531,20 @@ def run_backtest(
         ],
     )
     spec = setup.version.model_spec_version
-    n_variants, n_total = repository.count_variants(experiment.experiment_id, adding=spec)
+    specs = [spec]
+    if request.ablation:
+        if setup.variant_spec is None:
+            raise ConfigError("Thiếu cách tính phiên bản cấu trúc cho --ablation")
+        specs = structure_specs(spec, enabled_ids(config), setup.variant_spec)
+    if grid is not None:
+        if setup.variant_spec is None or setup.grid_factory is None:
+            raise ConfigError("Thiếu cách dựng mô hình cho lưới độ nhạy")
+        specs = grid_specs(
+            spec,
+            grid,
+            partial(_point_spec, setup.variant_spec, enabled_ids(config), grid.analyzer),
+        )
+    n_variants, n_total = repository.count_variants(experiment.experiment_id, adding=specs)
     facts = [
         _symbol_facts(
             item,
@@ -509,11 +595,89 @@ def run_backtest(
     status: BacktestStatus = "partial" if missing else "ok"
     if forecasts.empty:
         status = "failed"
+    ablation: AblationArtifacts | None = None
+    if request.ablation and status != "failed" and result.signals is not None:
+        ablation = run_ablation(
+            config,
+            setup.model_factory(),
+            forecasts,
+            result.signals,
+            result.outcomes,
+            run_id=run_id,
+            experiment_id=experiment.experiment_id,
+            symbols=len(data),
+            n_variants=n_variants,
+            n_variants_total=n_total,
+            warnings=warnings,
+        )
+        # Hai khóa này nằm ngoài `_HASHED_KEYS` nên không đổi `result_hash`.
+        metrics["ablation"] = ablation.metrics
+        metrics["variant_specs"] = specs
+        if ablation.patterns is not None:
+            metrics["pattern_stats"] = ablation.patterns
+    sensitivity: GridArtifacts | None = None
+    if grid is not None and status != "failed" and result.signals is not None:
+        assert setup.grid_factory is not None  # đã kiểm khi đếm biến thể
+        sensitivity = run_grid(
+            config,
+            setup.model_factory(),
+            grid,
+            factory=setup.grid_factory,
+            data=data,
+            index_bars=index_bars,
+            calendar=calendar,
+            settings=settings,
+            workers=workers,
+            forecasts=forecasts,
+            signals=result.signals,
+            metric=request.metric,
+            window_ids=[w.window_id for w in chosen],
+            run_id=run_id,
+            experiment_id=experiment.experiment_id,
+            n_variants=n_variants,
+            n_variants_total=n_total,
+            warnings=warnings,
+        )
+        metrics["sensitivity"] = sensitivity.metrics
+        metrics["variant_specs"] = specs
+    learned: LearningArtifacts | None = None
+    # Độ nhạy chạy lại riêng một phương pháp nhiều lần, nên không kèm phần tự học.
+    if (
+        config.learning.enabled
+        and grid is None
+        and status != "failed"
+        and result.signals is not None
+    ):
+        learned = run_learning(
+            config,
+            setup.model_factory(),
+            forecasts,
+            result.signals,
+            calendar=calendar,
+            settings=settings,
+            windows=windows,
+            model_spec_version=spec,
+            code_version=setup.code_commit,
+            created_at=clock.now(),
+            run_id=run_id,
+            experiment_id=experiment.experiment_id,
+            warnings=warnings,
+        )
+        metrics["learning"] = learned.metrics  # cũng nằm ngoài `_HASHED_KEYS`
     raw_files_until = max(pd.Timestamp(file.fetched_at) for file in raw_files).to_pydatetime()
     report, artifacts_path = "", None
     if status != "failed":
         metrics["result_hash"] = artifacts.result_hash(forecasts, metrics)
         figures = backtest_figures(horizons)
+        extra_reports: dict[str, str] = {}
+        if ablation is not None:
+            figures |= ablation.figures
+            extra_reports[REPORT_NAME] = ablation.report
+        if sensitivity is not None:
+            figures |= sensitivity.figures
+            extra_reports[GRID_REPORT_NAME] = sensitivity.report
+        if learned is not None:
+            extra_reports[LEARNING_REPORT_NAME] = learned.report
         report = render_report(
             ReportData(
                 run_id=run_id,
@@ -549,6 +713,8 @@ def run_backtest(
             config_yaml=config_yaml(config),
             report=report,
             figures=figures,
+            signals=result.signals if extra_reports else None,
+            extra_reports=extra_reports,
         )
 
     run = BacktestRun(

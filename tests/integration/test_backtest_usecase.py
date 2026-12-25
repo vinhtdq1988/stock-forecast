@@ -1,8 +1,10 @@
 """Một lần backtest trọn vẹn trên dữ liệu giả (US4)."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -316,3 +318,147 @@ def test_a_refused_request_leaves_no_trace(
 
     assert world.repository.list_backtest_runs() == []
     assert world.repository.list_holdout_usage() == []
+
+
+# --- Ablation (US5, lát B) ------------------------------------------------------------------
+
+
+def ablate(world: BacktestWorld, **request: Any) -> BacktestOutcome:
+    """Một lần chạy `--ablation`; `analyzers` (nếu có) chọn cả mô hình lẫn yêu cầu."""
+    context = world.context()
+    return run_backtest(
+        context.backtest_setup(request.get("analyzers")),
+        repository=context.repository,
+        artifacts=context.artifact_store(),
+        calendar=context.calendar,
+        clock=context.clock,
+        manual=context.manual_actions(),
+        request=BacktestRequest(ablation=True, **request),
+    )
+
+
+@dataclass
+class Ablated:
+    world: BacktestWorld
+    plain: BacktestOutcome
+    outcome: BacktestOutcome
+
+
+@pytest.fixture(scope="module")
+def ablated(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ablated]:
+    """Một thế giới đã chạy lần thường rồi `--ablation`, dùng chung cho các test chỉ đọc."""
+    found = create_backtest_world(tmp_path_factory.mktemp("ablation_usecase") / "world")
+    register(found)
+    plain = backtest(found, experiment_id="phase1")
+    yield Ablated(found, plain, ablate(found, experiment_id="phase1"))
+    found.repository.close()
+
+
+def test_an_ablation_run_records_the_ablation_and_the_variant_specs(ablated: Ablated) -> None:
+    metrics = ablated.outcome.metrics
+
+    assert set(metrics["ablation"]["horizons"]) == {"h5", "h20"}
+    assert metrics["ablation"]["m"] > 0
+    specs = metrics["variant_specs"]
+    assert ablated.outcome.run.model_spec_version in specs
+    assert len(specs) == len(set(specs)) == 4  # đủ bộ và ba biến thể bỏ một phương pháp
+    saved = ablated.world.repository.get_backtest_run(ablated.outcome.run.run_id)
+    assert saved is not None
+    assert saved.metrics["variant_specs"] == specs
+
+
+def test_an_ablation_run_counts_every_variant_it_measured(ablated: Ablated) -> None:
+    # Lần chạy thường trước đó đã đo đủ bộ; ablation thêm ba biến thể bỏ một phương pháp.
+    assert ablated.plain.metrics["n_variants"] == 1
+    assert ablated.outcome.metrics["n_variants"] == 4
+    assert ablated.world.repository.count_variants("phase1") == (4, 4)
+
+
+def test_an_ablation_run_writes_the_extra_files_next_to_the_report(ablated: Ablated) -> None:
+    directory = Path(ablated.outcome.run.artifacts_path or "")
+
+    assert "chỉ là đề xuất" in (directory / "ablation.md").read_text(encoding="utf-8")
+    signals = pd.read_parquet(directory / "signals.parquet")
+    assert {"analyzer_id", "fwd_return", "tags"} <= set(signals.columns)
+    assert (directory / "forecasts.parquet").is_file()
+
+
+def test_the_result_hash_does_not_change_when_ablation_is_added(ablated: Ablated) -> None:
+    assert ablated.outcome.run.result_hash == ablated.plain.run.result_hash
+    assert ablated.world.repository.list_holdout_usage() == []
+
+
+def test_a_plain_run_has_no_ablation_keys_and_no_extra_files(world: BacktestWorld) -> None:
+    outcome = backtest(world, experiment_id="phase1")
+    directory = Path(outcome.run.artifacts_path or "")
+
+    assert "ablation" not in outcome.metrics
+    assert "variant_specs" not in outcome.metrics
+    assert not (directory / "ablation.md").exists()
+    assert not (directory / "signals.parquet").exists()
+
+
+@pytest.mark.parametrize(
+    "request_fields",
+    [
+        {},  # exploration
+        {"experiment_id": "phase1", "open_holdout": True},
+        {"experiment_id": "phase1", "analyzers": ("khong-co",)},
+    ],
+)
+def test_a_refused_ablation_leaves_no_trace(
+    world: BacktestWorld, request_fields: dict[str, Any]
+) -> None:
+    with pytest.raises(ConfigError):
+        ablate(world, **request_fields)
+
+    assert world.repository.list_backtest_runs() == []
+    assert world.repository.list_holdout_usage() == []
+
+
+# --- Tự học (US6, lát C) ---------------------------------------------------------------------
+
+# Hai tháng dữ liệu chỉ đủ học khi các mức tối thiểu được hạ xuống.
+SMALL_LEARNING = {
+    "enabled": True,
+    "refit_every": 1,
+    "min_samples": 5,
+    "min_effective_samples": 1,
+    "noninferiority_window": 1,
+    "calibration": {"method": "bias_temperature", "min_samples": 10},
+}
+
+
+def test_learning_adds_its_metrics_and_report_without_touching_the_result(
+    tmp_path: Path, first: BacktestOutcome
+) -> None:
+    world = create_backtest_world(tmp_path / "learning")
+    world.reload(learning=SMALL_LEARNING)
+    register(world)
+
+    outcome = backtest(world, experiment_id="phase1")
+
+    learned = outcome.metrics["learning"]
+    assert set(learned["horizons"]) == {"h5", "h20"}
+    assert {step["outcome"] for step in learned["steps"]} & {"candidate", "rejected"}
+    directory = Path(outcome.run.artifacts_path or "")
+    report = (directory / "learning_report.md").read_text(encoding="utf-8")
+    assert "backtest không có người duyệt" in report
+    # Dự báo chính vẫn dùng trọng số cấu hình, nên `result_hash` giống lần chạy tắt tự học.
+    assert outcome.run.result_hash == first.run.result_hash
+    assert outcome.run.model_spec_version != first.run.model_spec_version
+    assert outcome.run.windows == ALL_OPEN
+    assert world.repository.list_holdout_usage() == []
+    world.repository.close()
+
+
+def test_without_learning_there_are_no_learning_keys_or_files(first: BacktestOutcome) -> None:
+    assert "learning" not in first.metrics
+    assert not (Path(first.run.artifacts_path or "") / "learning_report.md").exists()
+
+
+def test_analyzers_without_ablation_are_refused(world: BacktestWorld) -> None:
+    with pytest.raises(ConfigError, match="--ablation"):
+        backtest(world, experiment_id="phase1", analyzers=("trend",))
+
+    assert world.repository.list_backtest_runs() == []

@@ -21,6 +21,24 @@ svg { max-width: 100%; height: auto; }
 <h1>{{ c.t('title') }} — {{ data.session }}</h1>
 <p class="muted">{{ c.t('model_spec') }}: <code>{{ data.model_spec_version or '—' }}</code> · {{ c.t('generated_at') }}: {{ data.generated_at.strftime('%Y-%m-%d %H:%M') }}</p>
 
+{% if data.learning %}
+<h2>{{ c.t('learning.title') }}</h2>
+<ul>
+{% if data.learning.safe_mode %}
+<li><strong>{{ c.t('learning.safe_mode') }} {{ data.learning.safe_mode.effective_from }}.</strong> {{ c.t('learning.reason') }}: {{ data.learning.safe_mode.reason }}. {{ c.t('learning.resume') }}: <code>{{ resume_command }}</code></li>
+{% endif %}
+{% if data.learning.active %}
+<li>{{ c.t('learning.active') }}: <code>{{ data.learning.active }}</code> ({{ c.t('learning.cutoff') }} {{ data.learning.cutoff }})</li>
+{% else %}
+<li>{{ c.t('learning.initial') }}</li>
+{% endif %}
+<li>{{ c.t('learning.pending') }}: {{ data.learning.pending|length }}</li>
+{% for state in data.learning.pending %}
+<li><code>{{ state.state_id }}</code> ({{ c.t('learning.cutoff') }} {{ state.cutoff }}). {{ c.t('learning.approve') }}: <code>{{ approve_command(state.state_id) }}</code></li>
+{% endfor %}
+</ul>
+
+{% endif %}
 <h2>{{ c.t('overview') }}</h2>
 {% if data.overview %}
 <div class="scroll"><table>
@@ -40,7 +58,7 @@ svg { max-width: 100%; height: auto; }
 <h3>{{ section.symbol }}</h3>
 <ul>
 {% for row in section.forecasts %}
-<li><strong>{{ row.horizon }}</strong>: {{ c.label(row.label) }}, {{ term }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}</li>
+<li><strong>{{ row.horizon }}</strong>: {{ c.label(row.label) }}, {{ c.term(row.calibrated) }} {{ row.score|pct }}, {{ c.t('col.agreement') }} {{ row.agreement|pct }}. {{ row.explanation.get(lang, c.t('no_explanation')) }}</li>
 {% endfor %}
 </ul>
 {% if charts.get(section.symbol) %}

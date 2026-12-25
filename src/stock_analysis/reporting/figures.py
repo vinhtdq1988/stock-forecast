@@ -172,6 +172,69 @@ def _grouped(horizon: str, by: str, groups: Mapping[str, Mapping[str, Any]]) -> 
     return _png(figure)
 
 
+def _correlation_heatmap(
+    horizon: str, ids: Sequence[str], matrix: Sequence[Sequence[Any]]
+) -> bytes:
+    """Tương quan giữa các phương pháp; ô không xác định (`None`) để trống."""
+    figure = Figure(figsize=(5.4, 4.8), layout="constrained")
+    axes = figure.subplots()
+    values = [
+        [float("nan") if value is None else float(value) for value in line] for line in matrix
+    ]
+    image = axes.imshow(values, vmin=-1, vmax=1, cmap="RdBu_r")
+    axes.set_xticks(range(len(ids)), labels=list(ids), rotation=45, ha="right")
+    axes.set_yticks(range(len(ids)), labels=list(ids))
+    axes.tick_params(colors=_SECONDARY, labelsize=8, length=0)
+    for row, line in enumerate(values):
+        for column, value in enumerate(line):
+            if value == value:  # không phải NaN
+                axes.text(column, row, f"{value:.2f}", ha="center", va="center", fontsize=8)
+    figure.colorbar(image, ax=axes, shrink=0.8)
+    _title(axes, f"{horizon}: tương quan giữa các phương pháp")
+    return _png(figure)
+
+
+def ablation_figures(ablation: Mapping[str, Any]) -> dict[str, bytes]:
+    """`{tên file: nội dung PNG}` của báo cáo ablation: một heatmap tương quan cho mỗi khung."""
+    figures: dict[str, bytes] = {}
+    for horizon, result in ablation["horizons"].items():
+        found = result.get("correlation")
+        if found and len(found["ids"]) > 1:
+            figures[f"correlation_{horizon}.png"] = _correlation_heatmap(
+                horizon, found["ids"], found["matrix"]
+            )
+    return figures
+
+
+def sensitivity_figures(sensitivity: Mapping[str, Any]) -> dict[str, bytes]:
+    """Heatmap chỉ số trong mẫu theo một hoặc hai tham số; lưới nhiều tham số hơn chỉ có bảng."""
+    names = list(sensitivity["grid"])
+    if len(names) > 2:
+        return {}
+    metric = sensitivity["metric"]
+    columns = sensitivity["grid"][names[-1]]
+    figures: dict[str, bytes] = {}
+    for horizon, result in sensitivity["horizons"].items():
+        found = [point["in_sample"][metric] for point in result["points"]]
+        values = [float("nan") if value is None else float(value) for value in found]
+        # Các điểm theo thứ tự tích Descartes: tham số cuối đổi nhanh nhất.
+        lines = [values[i : i + len(columns)] for i in range(0, len(values), len(columns))]
+        figure = Figure(figsize=(5.4, 4.2), layout="constrained")
+        axes = figure.subplots()
+        image = axes.imshow(lines, cmap="Blues", aspect="auto")
+        axes.set_xticks(range(len(columns)), labels=[str(v) for v in columns])
+        rows = sensitivity["grid"][names[0]] if len(names) == 2 else [""]
+        axes.set_yticks(range(len(rows)), labels=[str(v) for v in rows])
+        axes.set_xlabel(names[-1], fontsize=8, color=_SECONDARY)
+        if len(names) == 2:
+            axes.set_ylabel(names[0], fontsize=8, color=_SECONDARY)
+        axes.tick_params(colors=_SECONDARY, labelsize=8, length=0)
+        figure.colorbar(image, ax=axes, shrink=0.8)
+        _title(axes, f"{horizon}: {metric} trong mẫu")
+        figures[f"sensitivity_{horizon}.png"] = _png(figure)
+    return figures
+
+
 def backtest_figures(horizons: Mapping[str, Mapping[str, Any]]) -> dict[str, bytes]:
     """`{tên file: nội dung PNG}` của các khung có dự báo được chấm."""
     figures: dict[str, bytes] = {}

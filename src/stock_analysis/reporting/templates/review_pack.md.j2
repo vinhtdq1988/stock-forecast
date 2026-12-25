@@ -1,0 +1,41 @@
+# {{ t('review_title') }} {{ data.month }}
+
+Model spec: `{{ data.model_spec_version }}`
+
+{% if data.safe_mode %}
+**{{ t('safe_mode_since') }} {{ data.safe_mode.effective_from }}.** {{ data.safe_mode.reason }}. {{ t('resume') }}: `{{ resume_command }}`
+
+{% endif %}
+## {{ t('removals') }}
+
+{{ t('removals_note').replace('{count}', refits_needed|string) }}
+
+{% if data.ablation_run_id %}
+{{ t('ablation_source') }} `{{ data.ablation_run_id }}`.
+{% else %}
+{{ t('no_ablation') }}
+{% endif %}
+
+{{ removals or t('no_states') }}
+
+## {{ t('pending') }}
+
+{% for state_id, cutoff, waited in data.pending %}
+- `{{ state_id }}` ({{ t('cutoff') }} {{ cutoff }}), {{ t('waited').replace('{count}', waited|string) }}; {{ t('approve') }}: `{{ approve_command(state_id) }}`
+{% else %}
+{{ t('none') }}
+{% endfor %}
+
+## {{ t('experiments') }}
+
+{% for item in data.experiments %}
+- `{{ item.experiment_id }}` ({{ item.registered_at.date() }}): {{ item.hypothesis }}
+{% else %}
+{{ t('none') }}
+{% endfor %}
+
+## {{ t('weights') }}
+
+{{ weights or t('no_states') }}
+
+{{ scorecard }}

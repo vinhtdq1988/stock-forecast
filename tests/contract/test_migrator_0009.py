@@ -69,7 +69,7 @@ def test_upgrading_from_version_8_keeps_every_row(
         name: rows(connection, name) for name in ("pipeline_runs", "alerts", "daily_bars_history")
     }
 
-    assert migrator.migrate(connection) == migrator.latest_version() == 9
+    assert migrator.migrate(connection) == migrator.latest_version() == 11
 
     for name, expected in before.items():
         assert rows(connection, name) == expected

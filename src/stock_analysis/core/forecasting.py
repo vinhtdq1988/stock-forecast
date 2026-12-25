@@ -17,6 +17,7 @@ from stock_analysis.aggregators.key_levels import merge_key_levels
 from stock_analysis.config.schema import AggregatorConfig, LabelsConfig
 from stock_analysis.core.analyzer import run_analyzers
 from stock_analysis.core.context import AnalysisContext, IndicatorProvider
+from stock_analysis.core.learned import LearnedState
 from stock_analysis.core.models import CorporateAction, Forecast, Instrument, LabelRule, Signal
 from stock_analysis.core.ports import Aggregator, Analyzer
 from stock_analysis.core.quality.eligibility import data_skip_reasons
@@ -36,6 +37,8 @@ class ForecastModel:
     settings: AggregatorConfig
     labels: LabelsConfig
     indicators: IndicatorProvider
+    # Trạng thái học đang dùng; trống thì dùng `weights` và không hiệu chỉnh.
+    learned: LearnedState | None = None
 
 
 @dataclass(frozen=True)
@@ -115,14 +118,20 @@ def _forecast_day(model: ForecastModel, ctx: AnalysisContext) -> DayResult:
     forecasts = []
     for horizon in ctx.horizons:
         signals = [s for s in outcome.signals if s.horizon == horizon]
+        params = None if model.learned is None else model.learned.params.get(horizon)
+        weights = model.weights if params is None else params.weights
         forecasts.append(
             build_forecast(
                 signals,
-                model.aggregator.combine(signals, model.weights),
+                model.aggregator.combine(signals, weights),
                 symbol=ctx.symbol,
                 as_of=ctx.as_of,
                 horizon=horizon,
-                weights=model.weights,
+                weights=weights,
+                calibration=None if params is None else params.calibration,
+                learned_state_version=(
+                    None if params is None or model.learned is None else model.learned.state_id
+                ),
                 aggregator_id=model.aggregator.id,
                 label_rule=_label_rule(model.labels, horizon, atr / close),
                 ref_close=close,

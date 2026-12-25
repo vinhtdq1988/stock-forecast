@@ -78,13 +78,15 @@ class _Data:
         return adjust_series(bars, self.actions[symbol], as_of=AS_OF)
 
 
-def _model(data: _Data) -> ForecastModel:
+def _model(data: _Data, *, enabled_only: bool) -> ForecastModel:
+    """`enabled_only=False` để ghi bản lưu của cả phương pháp đang tắt."""
     config = data.config
+    chosen = [item for item in config.analyzers if item.enabled or not enabled_only]
     return ForecastModel(
         analyzers=tuple(
-            default_registry.create("analyzer", item.id, item.params) for item in config.analyzers
+            default_registry.create("analyzer", item.id, item.params) for item in chosen
         ),
-        weights={item.id: item.weight for item in config.analyzers},
+        weights={item.id: item.weight for item in chosen},
         aggregator=default_registry.create(
             "aggregator", config.aggregator.id, config.aggregator.params
         ),
@@ -146,7 +148,7 @@ def _signal(item: Signal) -> dict[str, Any]:
 
 
 def _analyzers(data: _Data) -> Snapshot:
-    model = _model(data)
+    model = _model(data, enabled_only=False)
     result: Snapshot = {
         f"analyzer:{a.id}": {"version": a.version, "values": {}} for a in model.analyzers
     }
@@ -166,7 +168,8 @@ def _analyzers(data: _Data) -> Snapshot:
             assert ctx.bars["date"].iloc[-1].date() == day, (symbol, day)
             outcome = run_analyzers(model.analyzers, ctx)
             assert not outcome.errors, outcome.errors
-            assert not outcome.skipped, outcome.skipped
+            # `quant` cần 250 phiên; mốc sớm nhất của dữ liệu mẫu chưa đủ nên được phép bỏ qua.
+            assert set(outcome.skipped) <= {"quant"}, outcome.skipped
             for item in outcome.signals:
                 values = result[f"analyzer:{item.analyzer_id}"]["values"]
                 values[f"{symbol} {day} {item.horizon}"] = _signal(item)
@@ -179,7 +182,7 @@ def _aggregator(data: _Data) -> Snapshot:
         signal("momentum", 0, 0.9, 1.0),
         signal("volatility_breakout", -1, 1.0, 0.5),
     ]
-    model = _model(data)
+    model = _model(data, enabled_only=True)
     combination = model.aggregator.combine(signals, model.weights)
     return {
         f"aggregator:{model.aggregator.id}": {
@@ -205,7 +208,7 @@ def _labels(data: _Data) -> dict[str, Any]:
 
 
 def _forecast(data: _Data, versions: str) -> dict[str, Any]:
-    model = _model(data)
+    model = _model(data, enabled_only=True)
     values: dict[str, Any] = {}
     for symbol in SYMBOLS:
         configured = next(i for i in data.config.universe.symbols if i.symbol == symbol)
@@ -296,6 +299,13 @@ def test_outputs_change_only_together_with_the_version(
             problems.append(f"{name}: kết quả đổi mà version không đổi; {'; '.join(found[:5])}")
 
     assert not problems, "\n".join(problems)
+
+
+def test_adding_components_does_not_change_the_recorded_forecast(
+    expected: Snapshot, actual: Snapshot
+) -> None:
+    """Thêm thành phần làm `forecast.version` đổi, nên giá trị phải được so riêng."""
+    assert differences(expected["forecast"]["values"], actual["forecast"]["values"]) == []
 
 
 def test_a_change_beyond_the_tolerance_is_reported() -> None:

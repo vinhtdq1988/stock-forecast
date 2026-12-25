@@ -29,6 +29,20 @@ def forecast(**changes: Any) -> Forecast:
     return Forecast.model_validate({**values, **changes})
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"calibrated": True, "learned_state_version": "state"},
+        {"learned_state_version": "state"},
+        {"safe_mode": True, "uncertain": True},
+    ],
+)
+def test_the_learning_fields_accept_real_values(changes: dict[str, Any]) -> None:
+    built = forecast(**changes)
+
+    assert {name: getattr(built, name) for name in changes} == changes
+
+
 def test_phase_1_values() -> None:
     built = forecast()
 
@@ -47,9 +61,9 @@ def test_phase_1_values() -> None:
         {"agreement": -0.1},
         {"label": "FLAT"},
         {"role": "challenger"},
-        {"calibrated": True},
-        {"safe_mode": True},
-        {"learned_state_version": "state@1"},
+        {"calibrated": True},  # hiệu chỉnh mà không nói dùng trạng thái học nào
+        {"safe_mode": True, "uncertain": False},
+        {"learned_state_version": ""},
         {"ref_close": 0.0},
     ],
 )

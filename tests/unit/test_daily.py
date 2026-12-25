@@ -11,6 +11,7 @@ from stock_analysis.core import run_context
 from stock_analysis.pipeline.daily import DailyResult, run_daily
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from tests.helpers.analysis_world import app_context
+from tests.helpers.learned import event, state
 from tests.helpers.pipeline_world import SYMBOLS, World, create_world
 from tests.helpers.scripted_source import ScriptedSource, with_source
 
@@ -304,6 +305,53 @@ def test_the_real_monitor_runs_as_a_post_step_and_writes_its_row(
     assert len(created.repository.list_runs(step="monitor")) == 1
 
 
+def test_the_real_learn_step_failing_keeps_the_state_and_the_report(
+    world: tuple[World, ScriptedSource], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created, source = world
+    source.publish(SESSION)
+    learning = created.config.learning.model_copy(update={"enabled": True})
+    storage = created.config.storage.model_copy(update={"artifacts_dir": tmp_path / "artifacts"})
+    # `monitor` chỉ xét các phiên từ `active_from`.
+    schedule = created.config.schedule.model_copy(update={"active_from": SESSION})
+    created.config = created.config.model_copy(
+        update={"learning": learning, "storage": storage, "schedule": schedule}
+    )
+    context = app_context(created)
+    repository = created.repository
+    repository.save_learned_state(
+        state("old", model_spec_version=context.model_spec_version),
+        [event("old", "created", 0), event("old", "approved", 1)],
+    )
+    before = (repository.load_learned_states(), repository.load_state_events())
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("tái học hỏng giả")
+
+    monkeypatch.setattr("stock_analysis.pipeline.learn.collect_signals", broken)
+
+    result = daily(created, post_steps=context.post_steps())
+
+    assert [(step.name, step.status) for step in result.post_steps] == [
+        ("monitor", "ok"),
+        ("learn", "failed"),
+        ("report", "ok"),
+    ]
+    assert result.status == "ok"
+    assert (repository.load_learned_states(), repository.load_state_events()) == before
+    assert {f.learned_state_version for f in repository.load_forecasts()} == {"old"}
+    [row] = repository.list_runs(run_id=result.run_id, step="learn")
+    assert row.status == "failed"
+    assert "tái học hỏng giả" in (row.message or "")
+
+    # Lần `monitor` kế tiếp mở cảnh báo cho bước lỗi.
+    context.monitor()
+    assert any(
+        alert.kind == "pipeline_failed" and "learn" in alert.message
+        for alert in repository.list_alerts()
+    )
+
+
 def test_a_step_without_a_registered_post_step_leaves_no_row(
     world: tuple[World, ScriptedSource],
 ) -> None:
@@ -349,6 +397,21 @@ def test_a_normal_run_lets_post_steps_notify_and_a_backfill_does_not(
     daily(created, post_steps=post, backfill=True)
 
     assert [call.notify for call in calls] == [True, False]
+
+
+def test_a_backfill_never_learns_and_says_so(world: tuple[World, ScriptedSource]) -> None:
+    created, source = world
+    source.publish(SESSION)
+    calls: list[StepContext] = []
+    post = [recording_step("learn", calls), recording_step("report", calls)]
+
+    result = daily(created, post_steps=post, steps=["learn"], backfill=True)
+
+    assert calls == []
+    [skipped] = result.post_steps
+    assert (skipped.name, skipped.status) == ("learn", "ok")
+    assert "chạy bù" in skipped.message
+    assert created.repository.list_runs(step="learn") == []
 
 
 def test_a_backfill_is_complete_when_every_horizon_has_a_forecast_in_this_run(

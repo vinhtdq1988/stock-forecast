@@ -1,7 +1,8 @@
-"""`sa report`: in báo cáo hằng ngày đã lưu, hoặc báo cáo của một lần backtest."""
+"""`sa report`: in báo cáo hằng ngày đã lưu, báo cáo của một lần backtest, hoặc lập báo cáo tuần và
+gói xem xét tháng."""
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -11,11 +12,12 @@ from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import LANGUAGES, Language
-from stock_analysis.pipeline.report import DAILY_DIR
+from stock_analysis.pipeline.report import DAILY_DIR, run_review, run_weekly
 from stock_analysis.reporting.daily_report import Format, build_daily_report, render_daily
 from stock_analysis.reporting.locales import load_locales
 
-TYPES = ("daily", "backtest")
+TYPES = ("daily", "backtest", "weekly", "review")
+PERIODIC = ("weekly", "review")
 FORMATS: tuple[Format, ...] = ("md", "html")
 
 
@@ -84,6 +86,30 @@ def _daily(
     result.lines.append(text.rstrip("\n"))
 
 
+def _periodic(
+    context: AppContext, result: CommandResult, *, kind: str, day: date | None, lang: Language
+) -> None:
+    """Dựng và ghi báo cáo tuần hoặc gói tháng (cả hai ngôn ngữ), in bản của `lang`."""
+    arguments: dict[str, Any] = {
+        "repository": context.repository,
+        "config": context.config,
+        "session": day or _latest_session(context),
+        "clock": context.clock,
+        "locales": load_locales(),
+        "reports_dir": context.reports_dir,
+        "current_version": context.model_spec_version,
+    }
+    if kind == "weekly":
+        found = run_weekly(**arguments)
+    else:
+        found = run_review(**arguments, calendar=context.calendar)
+    path = found.files[lang]
+    result.items.append(
+        {"type": kind, "period": found.period, "lang": lang, "format": "md", "path": str(path)}
+    )
+    result.lines.append(path.read_text(encoding="utf-8").rstrip("\n"))
+
+
 def report(
     run_id: Annotated[
         str | None,
@@ -100,8 +126,10 @@ def report(
         typer.Option(
             "--type",
             help=bilingual(
-                "Loại báo cáo: daily (mặc định) hoặc backtest. Có --run-id thì mặc định backtest.",
-                "Report type: daily (default) or backtest. With --run-id it defaults to backtest.",
+                "Loại báo cáo: daily (mặc định), weekly (tuần), review (gói xem xét tháng) hoặc "
+                "backtest. Có --run-id thì mặc định backtest.",
+                "Report type: daily (default), weekly, review (monthly pack) or backtest. "
+                "With --run-id it defaults to backtest.",
             ),
         ),
     ] = None,
@@ -111,8 +139,10 @@ def report(
             "--date",
             formats=["%Y-%m-%d"],
             help=bilingual(
-                "Phiên của báo cáo daily, mặc định gần nhất.",
-                "Session of the daily report, defaults to the latest.",
+                "Phiên của báo cáo daily, hoặc một ngày trong tuần, tháng cần lập; mặc định gần "
+                "nhất.",
+                "Session of the daily report, or a day of the wanted week or month; defaults to "
+                "the latest.",
             ),
         ),
     ] = None,
@@ -128,8 +158,8 @@ def report(
         typer.Option(
             "--lang",
             help=bilingual(
-                "Ngôn ngữ báo cáo daily: vi hoặc en, mặc định theo cấu hình.",
-                "Daily report language: vi or en, defaults to the configuration.",
+                "Ngôn ngữ báo cáo: vi hoặc en, mặc định theo cấu hình.",
+                "Report language: vi or en, defaults to the configuration.",
             ),
         ),
     ] = None,
@@ -145,19 +175,20 @@ def report(
         chosen = None if lang is None else _choice("--lang", lang, LANGUAGES)
         if kind == "backtest" and not run_id:
             raise ConfigError("Báo cáo backtest cần --run-id")
+        if kind in PERIODIC and report_format != "md":
+            raise ConfigError(f"Báo cáo {kind} chỉ có dạng md (--format md)")
         with open_app(config) as context:
             context.repository.migrate()
             if kind == "backtest":
                 assert run_id is not None
                 _backtest(context, run_id, result)
                 return
-            _daily(
-                context,
-                result,
-                day=None if date_ is None else date_.date(),
-                fmt=report_format,
-                lang=chosen or context.config.delivery.language,
-            )
+            day = None if date_ is None else date_.date()
+            language = chosen or context.config.delivery.language
+            if kind in PERIODIC:
+                _periodic(context, result, kind=kind, day=day, lang=language)
+                return
+            _daily(context, result, day=day, fmt=report_format, lang=language)
 
     # Báo cáo đã có tuyên bố miễn trừ; chỉ kết quả `--json` cần chèn thêm.
     if as_json:
@@ -169,7 +200,8 @@ def report(
 def register(app: typer.Typer) -> None:
     app.command(
         help=bilingual(
-            "In báo cáo hằng ngày (daily) đã lưu, hoặc báo cáo của một lần backtest.",
-            "Print the stored daily report, or the report of a backtest run.",
+            "In báo cáo hằng ngày đã lưu, báo cáo backtest, hoặc lập báo cáo tuần, gói tháng.",
+            "Print the stored daily report or a backtest report, or write the weekly or monthly "
+            "one.",
         )
     )(report)

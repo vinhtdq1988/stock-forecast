@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 
 DailyStatus = Literal["ok", "partial", "failed", "waiting"]
 STEP = "daily"
+# Học lại nói về hiện tại, nên chạy bù một ngày cũ không được tạo trạng thái học mới (FR-007).
+SKIPPED_IN_BACKFILL = "Bỏ qua: không tái học khi chạy bù; dùng `sa refit` để học ngay"
 
 
 @dataclass
@@ -147,7 +149,12 @@ def run_daily(
         total_row("ok", result.message)
     context = StepContext(session, run_id, trigger, notify=not backfill, symbols=tuple(selected))
     wanted = [step for step in ordered(post_steps) if step.name in steps]
-    result.post_steps = [_run_post_step(step, context, repository, clock) for step in wanted]
+    result.post_steps = [
+        PostStepResult(step.name, "ok", SKIPPED_IN_BACKFILL)
+        if backfill and step.name == "learn"
+        else _run_post_step(step, context, repository, clock)
+        for step in wanted
+    ]
     return result
 
 

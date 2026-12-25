@@ -132,6 +132,26 @@ def test_a_saved_forecast_is_read_back_unchanged(repository: SqliteRepository) -
     assert loaded == saved
 
 
+def test_the_learning_fields_are_saved_and_read_back(repository: SqliteRepository) -> None:
+    prepare(repository)
+    plain = save(repository, "1")
+    learned = plain.model_copy(
+        update={
+            "forecast_id": "forecast-2",
+            "signals_ref": (),
+            "calibrated": True,
+            "safe_mode": True,
+            "learned_state_version": "state-1",
+        }
+    )
+
+    repository.save_forecasts(run_of("2"), [], [learned])
+
+    assert repository.load_forecasts(forecast_id="forecast-2") == [learned]
+    [first] = repository.load_forecasts(forecast_id="forecast-1")
+    assert (first.calibrated, first.safe_mode, first.learned_state_version) == (False, False, None)
+
+
 @pytest.mark.parametrize("table", ["forecasts", "signals", "forecast_signals"])
 @pytest.mark.parametrize(
     "statement",

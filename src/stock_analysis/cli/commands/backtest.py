@@ -46,7 +46,40 @@ def _item(outcome: BacktestOutcome) -> dict[str, Any]:
         "n_variants_total": metrics["n_variants_total"],
         "holdout_remaining": outcome.holdout_remaining,
         "report_path": None if directory is None else str(Path(directory) / "report.md"),
+        "ablation_path": _ablation_path(outcome),
     }
+
+
+def _ablation_path(outcome: BacktestOutcome) -> str | None:
+    directory = outcome.run.artifacts_path
+    if directory is None or "ablation" not in outcome.metrics:
+        return None
+    return str(Path(directory) / "ablation.md")
+
+
+def _ablation_lines(outcome: BacktestOutcome) -> list[str]:
+    """Tóm tắt ablation: phương pháp nào âm, phương pháp nào có ý nghĩa, và nơi đọc báo cáo."""
+    ablation = outcome.metrics.get("ablation")
+    if ablation is None:
+        return []
+    lines = [f"Ablation: {ablation['m']} kiểm định có p, mức alpha {ablation['alpha']}"]
+    for name, found in ablation["horizons"].items():
+        negative = ", ".join(found["negative"]) or "không có"
+        clearly = ", ".join(found["clearly_negative"]) or "không có"
+        useful = (
+            ", ".join(id_ for id_, entry in found["drop"].items() if entry["significant"])
+            or "không có"
+        )
+        lines.append(
+            f"  {name}: đóng góp âm: {negative}; âm rõ: {clearly}; có ích và có ý nghĩa: {useful}"
+        )
+    for name, why in sorted(ablation["skipped"].items()):
+        lines.append(f"  Bỏ qua {name}: {why}")
+    lines.append("Kết quả chỉ là đề xuất, không tự tắt phương pháp nào.")
+    path = _ablation_path(outcome)
+    if path is not None:
+        lines.append(f"Báo cáo ablation: {path}")
+    return lines
 
 
 def _lines(outcome: BacktestOutcome) -> list[str]:
@@ -73,7 +106,7 @@ def _lines(outcome: BacktestOutcome) -> list[str]:
         lines.append(f"result_hash: {run.result_hash}")
     if run.artifacts_path is not None:
         lines.append(f"Báo cáo: {Path(run.artifacts_path) / 'report.md'}")
-    return lines
+    return lines + _ablation_lines(outcome)
 
 
 def fill_result(result: CommandResult, outcome: BacktestOutcome) -> None:
@@ -128,16 +161,44 @@ def backtest(
             ),
         ),
     ] = False,
+    ablation: Annotated[
+        bool,
+        typer.Option(
+            "--ablation",
+            help=bilingual(
+                "Bỏ từng phương pháp rồi đo; cần thí nghiệm đã đăng ký, không dùng với "
+                "--open-holdout.",
+                "Drop each method in turn and measure; needs a registered experiment, not "
+                "usable with --open-holdout.",
+            ),
+        ),
+    ] = False,
+    analyzers: Annotated[
+        str | None,
+        typer.Option(
+            "--analyzers",
+            help=bilingual(
+                "Các phương pháp cần đo, cách nhau bằng dấu phẩy (kể cả phương pháp đang tắt); "
+                "chỉ dùng cùng --ablation.",
+                "Comma-separated methods to measure (disabled ones allowed); only with --ablation.",
+            ),
+        ),
+    ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
     """Chạy kiểm định trên quá khứ và ghi báo cáo."""
+    chosen = (
+        None
+        if analyzers is None
+        else tuple(name.strip() for name in analyzers.split(",") if name.strip())
+    )
 
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
             context.repository.migrate()
             outcome = run_backtest(
-                context.backtest_setup(),
+                context.backtest_setup(chosen),
                 repository=context.repository,
                 artifacts=context.artifact_store(),
                 calendar=context.calendar,
@@ -148,6 +209,8 @@ def backtest(
                     start=None if from_ is None else from_.date(),
                     end=None if to is None else to.date(),
                     open_holdout=open_holdout,
+                    ablation=ablation,
+                    analyzers=chosen,
                 ),
                 confirm=None if yes else _confirm,
                 run_id=result.run_id,

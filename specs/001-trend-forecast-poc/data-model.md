@@ -163,13 +163,16 @@ Các trường ở F0.07 (d), cộng `forecast_id` (khóa), `input_hash` và `ra
 | `p_up`, `p_side`, `p_down` | Tổng bằng 1. Hiển thị là “điểm tin cậy”, không gọi là “xác suất” |
 | `label` | Lớp có điểm cao nhất. Bằng điểm thì là `SIDEWAYS` và `uncertain` = đúng |
 | `confidence` | Bằng điểm của lớp cao nhất. Khi `uncertain` đúng thì lấy số nhỏ hơn giữa điểm đó và `aggregator.p_min` |
-| `calibrated`, `safe_mode` | Luôn sai |
+| `calibrated` | Sai ở Phase 1. Từ US6: đúng khi xác suất đã qua bộ hiệu chỉnh của trạng thái học; chỉ khi đó mới gọi là “xác suất” |
+| `safe_mode` | Sai ở Phase 1. Từ US6: đúng khi dự báo được tạo trong safe mode; khi đó `uncertain` cũng đúng |
 | `role` | Luôn là `champion` |
-| `learned_state_version` | Trống |
+| `learned_state_version` | Trống ở Phase 1. Từ US6: mã trạng thái học đã dùng; trống khi dùng trọng số khởi tạo |
 | `data_cutoff` | Ngày mới nhất thực có trong dữ liệu đầu vào |
 | `live_eligible` | Tính khi lưu, xem bên dưới |
 | `input_hash` | Bắt buộc. Mã băm dữ liệu đầu vào, xem “Dấu vân tay dữ liệu” |
 | `raw_files_until` | Bắt buộc. `raw_files.fetched_at` lớn nhất tại lúc phân tích. Mọi file có `fetched_at` ≤ mốc này là nguồn của dự báo |
+
+Ba trường `calibrated`, `safe_mode`, `learned_state_version` và năm loại cảnh báo của US6 (`refit_rejected`, `approval_overdue`, `data_revised`, `drift`, `safe_mode`) được mở bằng migration `0011`; xem [data-model.md của spec 002](../002-daily-evaluation-dashboard/data-model.md#tự-học-và-giám-sát-us6).
 
 **Dự báo thật:** `live_eligible` đúng khi cả hai điều kiện cùng đạt:
 

@@ -1,0 +1,6 @@
+# Lưới mẫu cho `sa sensitivity --experiment <id> --grid config/sensitivity.example.yaml`.
+# Mỗi file chỉ đổi tham số của một phương pháp. Không đưa `k` hay mục `labels` vào lưới.
+analyzer: trend
+params:
+  fast: [10, 20, 30]
+  slow: [50, 100]

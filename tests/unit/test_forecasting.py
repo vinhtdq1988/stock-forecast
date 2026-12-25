@@ -1,5 +1,6 @@
 """Đường tính toán chung từ giá đến dự báo, cho một ngày hoặc một khoảng ngày."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -12,6 +13,7 @@ from stock_analysis.registry import default_registry as registry
 from tests.helpers.analysis import price_table
 from tests.helpers.bars import sideways
 from tests.helpers.indicators import load_builtin_plugins
+from tests.helpers.learned import state
 from tests.helpers.pipeline_world import ROOT
 
 load_builtin_plugins()
@@ -120,6 +122,30 @@ def test_an_event_after_the_day_changes_nothing() -> None:
     [without] = run([day], actions=[])
 
     assert with_future == without
+
+
+def test_each_horizon_uses_its_own_learned_weights() -> None:
+    learned = state("learned")
+    [plain] = run([DATES[350]])
+    [result] = forecast_days(
+        replace(model(), learned=learned),
+        instrument=MBB,
+        bars=BARS,
+        actions=ACTIONS,
+        index_bars=BARS,
+        days=[DATES[350]],
+        min_history_sessions=250,
+        history_start=HISTORY_START,
+    )
+
+    assert result.signals == plain.signals
+    for item in result.forecasts:
+        expected = learned.params[item.horizon].weights
+        assert {c.analyzer_id: c.weight for c in item.contributions} == expected
+        assert item.learned_state_version == "learned"
+        assert item.calibrated == (item.horizon == "h5")
+    assert all(c.weight == 1.0 for f in plain.forecasts for c in f.contributions)
+    assert all(f.learned_state_version is None and not f.calibrated for f in plain.forecasts)
 
 
 def test_a_fixed_threshold_comes_from_the_configuration() -> None:

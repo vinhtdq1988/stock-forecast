@@ -1,4 +1,4 @@
-"""Bước `monitor`: phát hiện năm loại tình huống và giữ đúng một cảnh báo mở cho mỗi tình huống
+"""Bước `monitor`: phát hiện các tình huống cần báo và giữ đúng một cảnh báo mở cho mỗi tình huống
 (FR-011).
 
 `find_conditions` là hàm thuần. `run_monitor` đọc cơ sở dữ liệu, mở hoặc cập nhật cảnh báo, rồi
@@ -14,6 +14,12 @@ from datetime import date, datetime, timedelta
 from stock_analysis.config.schema import AppConfig, MonitoringConfig
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.learned import (
+    LearnedState,
+    SafeModeEvent,
+    StateEvent,
+    state_statuses,
+)
 from stock_analysis.core.models import (
     ALL_SYMBOLS,
     Alert,
@@ -26,7 +32,9 @@ from stock_analysis.core.models import (
 )
 from stock_analysis.core.ports import Clock, DailyRepository, DiskProbe
 from stock_analysis.pipeline.auto_decision import target_session
+from stock_analysis.pipeline.drift import Streak, drift_streaks
 from stock_analysis.pipeline.health import HealthReport, collect_health
+from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +42,8 @@ STEP = "monitor"
 BACKUP_STEP = "backup"
 # Bước phụ mà lần chạy lỗi của phiên gần nhất được báo.
 WATCHED_STEPS = ("evaluate", "monitor", "learn", "report")
-# Loại cảnh báo tự đóng khi hết điều kiện. `pipeline_missed` không có trong danh sách này.
+# Loại cảnh báo tự đóng khi hết điều kiện. `pipeline_missed` không có trong danh sách này, cũng như
+# `data_revised`: việc nguồn sửa giá do bước kiểm drift và bước chấm điểm mở, chờ người đóng.
 AUTO_CLOSE_KINDS: tuple[AlertKind, ...] = (
     "pipeline_failed",
     "data_stale",
@@ -43,6 +52,9 @@ AUTO_CLOSE_KINDS: tuple[AlertKind, ...] = (
     "quality_blocked",
     "source_fallback",
     "reconcile_failed",
+    "approval_overdue",
+    "drift",
+    "safe_mode",
 )
 
 
@@ -243,6 +255,61 @@ def _backup_condition(
     ]
 
 
+def waiting_approvals(
+    states: Sequence[LearnedState],
+    events: Sequence[StateEvent],
+    *,
+    now: datetime,
+    calendar: TradingCalendar,
+) -> dict[str, int]:
+    """Số phiên mỗi bản chờ duyệt đã chờ, không tính ngày tạo (FR-035)."""
+    statuses = state_statuses(events)
+    today = now.date()
+    return {
+        state.state_id: len(calendar.trading_days(first, today)) if first <= today else 0
+        for state in states
+        if statuses.get(state.state_id) == "pending"
+        for first in (state.created_at.astimezone(now.tzinfo).date() + timedelta(days=1),)
+    }
+
+
+def _approval_conditions(waiting: Mapping[str, int], limit: int) -> list[Condition]:
+    return [
+        Condition(
+            "approval_overdue",
+            state_id,
+            f"Trạng thái học {state_id} đã chờ duyệt {count} phiên (nhắc sau {limit} phiên). "
+            f"Duyệt bằng: sa state approve {state_id} --note <lý do>",
+        )
+        for state_id, count in waiting.items()
+        if count > limit
+    ]
+
+
+def _drift_conditions(streaks: Mapping[str, Streak], limit: int) -> list[Condition]:
+    """Mỗi số đo vượt ngưỡng đủ `limit` phiên liên tiếp được một cảnh báo (FR-036)."""
+    return [
+        Condition(
+            "drift",
+            name,
+            f"Số đo {name} vượt ngưỡng {streak.count} phiên liên tiếp, từ {streak.start}: "
+            f"{streak.value:.3f} (ngưỡng {streak.limit:.3f})",
+        )
+        for name, streak in sorted(streaks.items())
+        if streak.count >= limit and streak.value is not None and streak.limit is not None
+    ]
+
+
+def safe_mode_condition(entered: SafeModeEvent) -> Condition:
+    """Cảnh báo của lần bật safe mode chưa được thoát (bước `monitor` và banner dùng chung)."""
+    return Condition(
+        "safe_mode",
+        "safe_mode",
+        f"Đang ở safe mode từ phiên {entered.effective_from}: {entered.reason}. "
+        "Thoát bằng: sa monitor resume --reason <lý do>",
+    )
+
+
 def find_conditions(
     *,
     health: HealthReport,
@@ -256,13 +323,19 @@ def find_conditions(
     reconciliations: Mapping[str, Sequence[ReconcileResult]] | None = None,
     raw_files: Sequence[RawFile] = (),
     primary_source: str | None = None,
+    waiting_approvals: Mapping[str, int] | None = None,
+    approval_limit: int = 0,
+    drift: Mapping[str, Streak] | None = None,
+    safe_mode: SafeModeEvent | None = None,
 ) -> list[Condition]:
     """Mọi tình huống đang đúng lúc `now`.
 
     `target` là phiên đích hiện tại. `backup_max_age_hours` là `None` khi sao lưu bị tắt.
     `runs` là mọi dòng `pipeline_runs`, cũ nhất trước. `reconciliations` là kết quả đối chiếu mới
     nhất theo mã; `raw_files` và `primary_source` để phát hiện phiên chỉ có file của nguồn dự
-    phòng (không có `primary_source` thì bỏ qua điều kiện này).
+    phòng (không có `primary_source` thì bỏ qua điều kiện này). `waiting_approvals` là số phiên đã
+    chờ của từng trạng thái học chờ duyệt; quá `approval_limit` phiên thì nhắc. `drift` là chuỗi
+    vượt ngưỡng của từng số đo; `safe_mode` là lần bật safe mode chưa được thoát.
     """
     found = _session_conditions(health, runs)
     found += _post_step_conditions(health, runs)
@@ -283,6 +356,10 @@ def find_conditions(
             )
         )
     found += _backup_condition(runs, now=now, max_age_hours=backup_max_age_hours)
+    found += _approval_conditions(waiting_approvals or {}, approval_limit)
+    found += _drift_conditions(drift or {}, monitoring.drift.consecutive_sessions)
+    if safe_mode is not None:
+        found.append(safe_mode_condition(safe_mode))
     return found
 
 
@@ -381,6 +458,19 @@ def _monitor(
         },
         raw_files=repository.load_raw_files(),
         primary_source=config.data_source.primary,
+        waiting_approvals=waiting_approvals(
+            repository.load_learned_states(model_spec_version=current_version),
+            repository.load_state_events(),
+            now=now,
+            calendar=calendar,
+        )
+        if config.learning.enabled
+        else None,
+        approval_limit=config.learning.approval_reminder_sessions,
+        drift=drift_streaks(repository.load_monitor_events("measure")),
+        safe_mode=in_safe_mode(repository.load_safe_mode_events())
+        if safe_mode_enabled(config)
+        else None,
     )
     alerts = [repository.raise_alert(c.kind, c.subject, c.message, at=now) for c in found]
     resolved: list[Alert] = []

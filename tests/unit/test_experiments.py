@@ -12,18 +12,33 @@ from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import EXPLORATION, PHASE_RULE, HoldoutUsage
+from stock_analysis.pipeline.backtest import BacktestRequest, _check_request
 from stock_analysis.pipeline.experiments import (
+    LATE_KEYS,
     close_experiment,
     compare_thresholds,
     edit_experiment,
     latest_registered,
     lock_experiment,
     register_experiment,
+    require_same_structure,
     thresholds_snapshot,
 )
 from tests.helpers.pipeline_world import create_world
 
 NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
+# Các số của rào chắn tự học (US6). `enabled`, `auto_apply`, số phiên nhắc duyệt không phải ngưỡng.
+LEARNING_KEYS = {
+    "learning.refit_every",
+    "learning.min_samples",
+    "learning.min_effective_samples",
+    "learning.shrinkage",
+    "learning.weight_bounds",
+    "learning.max_weight_delta",
+    "learning.noninferiority_window",
+    "learning.noninferiority_margin",
+    "learning.calibration",
+}
 
 
 class Ledger:
@@ -104,6 +119,16 @@ def test_the_snapshot_holds_every_threshold_and_the_phase_rule(ledger: Ledger) -
         "backtest.random_baseline_draws",
         "backtest.bootstrap",
         "backtest.seed",
+        "significance.alpha",
+        "significance.correction",
+        "significance.min_occurrences",
+        "significance.permutations",
+        "sensitivity.oos_windows",
+        "sensitivity.max_is_oos_gap",
+        "sensitivity.stable_band",
+        "sensitivity.min_stable_share",
+        "sensitivity.max_param_ratio",
+        *LEARNING_KEYS,
         "phase_rule",
     }
     assert set(found) == expected
@@ -262,6 +287,106 @@ def test_workers_is_not_a_difference_and_seed_is_reported_apart(ledger: Ledger) 
     assert compare_thresholds(thresholds_snapshot(workers), registered).keys == ()
     diff = compare_thresholds(thresholds_snapshot(seed), registered)
     assert (diff.keys, diff.seed) == ((), (20261219, 1))
+
+
+def test_a_changed_significance_alpha_is_reported_as_changed(ledger: Ledger) -> None:
+    registered = thresholds_snapshot(ledger.config)
+
+    changed = thresholds_snapshot(with_section(ledger.config, "significance", alpha=0.2))
+
+    assert compare_thresholds(changed, registered).keys == ("significance.alpha",)
+
+
+def test_an_experiment_registered_before_significance_existed_is_not_refused(
+    ledger: Ledger,
+) -> None:
+    old = {
+        key: value
+        for key, value in thresholds_snapshot(ledger.config).items()
+        if not key.startswith("significance.")
+    }
+
+    diff = compare_thresholds(thresholds_snapshot(ledger.config), old)
+
+    assert diff.keys == ()
+    assert {"significance.alpha", "significance.permutations"} <= set(LATE_KEYS)
+
+
+def test_a_late_key_that_was_registered_and_changed_still_counts(ledger: Ledger) -> None:
+    old = thresholds_snapshot(ledger.config)
+
+    changed = thresholds_snapshot(with_section(ledger.config, "significance", permutations=500))
+
+    assert compare_thresholds(changed, old).keys == ("significance.permutations",)
+
+
+def test_a_changed_sensitivity_threshold_is_reported_as_changed(ledger: Ledger) -> None:
+    registered = thresholds_snapshot(ledger.config)
+
+    changed = thresholds_snapshot(with_section(ledger.config, "sensitivity", stable_band=0.5))
+
+    assert compare_thresholds(changed, registered).keys == ("sensitivity.stable_band",)
+
+
+def test_an_experiment_registered_before_sensitivity_existed_is_not_refused(
+    ledger: Ledger,
+) -> None:
+    old = {
+        key: value
+        for key, value in thresholds_snapshot(ledger.config).items()
+        if not key.startswith("sensitivity.")
+    }
+
+    assert compare_thresholds(thresholds_snapshot(ledger.config), old).keys == ()
+    assert {"sensitivity.oos_windows", "sensitivity.max_param_ratio"} <= set(LATE_KEYS)
+
+
+def test_a_changed_learning_guard_is_reported_as_changed(ledger: Ledger) -> None:
+    registered = thresholds_snapshot(ledger.config)
+
+    changed = with_section(ledger.config, "learning", noninferiority_margin=0.02)
+    operational = with_section(
+        ledger.config, "learning", enabled=True, auto_apply=True, approval_reminder_sessions=9
+    )
+
+    assert compare_thresholds(thresholds_snapshot(changed), registered).keys == (
+        "learning.noninferiority_margin",
+    )
+    assert compare_thresholds(thresholds_snapshot(operational), registered).keys == ()
+
+
+def test_an_experiment_registered_before_learning_existed_is_not_refused(ledger: Ledger) -> None:
+    current = thresholds_snapshot(ledger.config)
+    old = {key: value for key, value in current.items() if not key.startswith("learning.")}
+
+    assert compare_thresholds(current, old).keys == ()
+    assert set(LATE_KEYS) >= LEARNING_KEYS
+
+
+def test_a_structure_other_than_the_registered_one_is_refused(ledger: Ledger) -> None:
+    experiment = ledger.register(spec_version="aaaaaaaaaaaa")
+
+    require_same_structure(experiment, "aaaaaaaaaaaa")
+    with pytest.raises(ConfigError, match=r"aaaaaaaaaaaa.*bbbbbbbbbbbb"):
+        require_same_structure(experiment, "bbbbbbbbbbbb")
+
+
+def test_an_experiment_without_a_registered_spec_is_not_checked(ledger: Ledger) -> None:
+    experiment = ledger.register()
+
+    assert experiment.registered_spec is None
+    require_same_structure(experiment, "bbbbbbbbbbbb")
+
+
+@pytest.mark.parametrize("request_", [{"ablation": True}, {"grid": {}}])
+def test_ablation_and_sensitivity_refuse_exploration(
+    ledger: Ledger, request_: dict[str, Any]
+) -> None:
+    exploration = ledger.repository.get_experiment(EXPLORATION)
+    assert exploration is not None
+
+    with pytest.raises(ConfigError, match="đăng ký"):
+        _check_request(exploration, BacktestRequest(**request_))
 
 
 def test_the_dead_zone_of_the_trend_analyzer_is_a_threshold(ledger: Ledger) -> None:

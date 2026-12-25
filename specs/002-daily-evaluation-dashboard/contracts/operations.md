@@ -41,7 +41,15 @@ Trong `sa run loop`: chu kỳ có phần lỗi (`failures` không rỗng) thì `
 
 `ingest`, `quality`, `adjust`, `analyze`, `evaluate`, `monitor`, `learn`, `report`
 
-`learn` và `report` là chỗ cắm cho US6 và US3; chưa có nội dung nên chọn chúng không ghi dòng `ok` giả. Khi chạy bù, `monitor` chỉ chạy với phiên gần nhất.
+| Bước | Việc làm | Khi chạy bù |
+|---|---|---|
+| `monitor` | Ba phần độc lập: kiểm drift và nguồn sửa giá, cập nhật cảnh báo, chụp bảng điểm. Một phần lỗi không chặn phần sau | Chỉ với phiên gần nhất, và bỏ phần kiểm drift |
+| `learn` | Đến mốc học thì tái học và tạo bản chờ duyệt. Chỉ có khi `learning.enabled: true`; xem [learning.md](./learning.md) | Không chạy |
+| `report` | Viết báo cáo ngày | Chạy |
+
+Các loại cảnh báo thêm ở đợt US6: `refit_rejected`, `approval_overdue`, `data_revised`, `drift`, `safe_mode`. Đối tượng và cách đóng ở [monitoring.md](./monitoring.md#cảnh-báo).
+
+Các lệnh `sa refit`, `sa state` và báo cáo `sa report --type weekly|review` nằm ở [learning.md](./learning.md#lệnh-và-mã-thoát); `sa monitor` nằm ở [monitoring.md](./monitoring.md#lệnh-và-mã-thoát).
 
 ## `scripts/deploy.py`
 

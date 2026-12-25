@@ -44,6 +44,53 @@ def test_the_commands_of_this_phase_are_in_the_tree() -> None:
     assert {"sa explain", "sa scorecard", "sa report", "sa run loop"} <= names
 
 
+def test_ablation_options_of_backtest_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    for name in ("sa backtest --ablation", "sa backtest --analyzers"):
+        assert name in items
+        assert ENGLISH_MARK in (items[name] or ""), name
+
+
+def test_sensitivity_and_its_options_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    wanted = ["sa sensitivity"]
+    wanted += [f"sa sensitivity {o}" for o in ("--experiment", "--grid", "--metric", "--analyzers")]
+    for name in wanted:
+        assert name in items
+        assert ENGLISH_MARK in (items[name] or ""), name
+
+
+def test_the_analyzers_option_of_experiment_new_has_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    assert "sa experiment new --analyzers" in items
+    assert ENGLISH_MARK in (items["sa experiment new --analyzers"] or "")
+
+
+def test_the_learning_commands_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    wanted = {"sa refit", "sa refit --dry-run", "sa state", "sa state list"}
+    wanted |= {"sa state approve --note", "sa state reject --note"}
+    wanted |= {"sa state rollback --to", "sa state rollback --by"}
+    assert wanted <= set(items)
+    for name in items:
+        if name.startswith(("sa refit", "sa state")):
+            assert ENGLISH_MARK in (items[name] or ""), name
+
+
+def test_the_monitor_commands_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    assert {"sa monitor", "sa monitor status", "sa monitor calibrate"} <= set(items)
+    assert {"sa monitor resume --reason", "sa monitor resume --by"} <= set(items)
+    for name in items:
+        if name.startswith("sa monitor"):
+            assert ENGLISH_MARK in (items[name] or ""), name
+
+
 def test_reconcile_and_its_options_have_an_english_part() -> None:
     items = dict(walk(typer.main.get_command(app), ("sa",)))
 

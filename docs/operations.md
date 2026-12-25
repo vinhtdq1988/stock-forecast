@@ -90,6 +90,83 @@ Sau bước này không cần `STOCK_PASS` nữa. Cần khóa riêng nằm cạn
 - **Cập nhật phần mềm của hệ thống:** chạy lại `scripts/deploy.py` (không cần `--install-docker`). Công cụ thay `release/`, dựng lại image, giữ nguyên `data/` và `config/`, rồi chạy `sa db migrate`.
 - **Bản vá hệ điều hành:** đăng nhập và chạy `sudo apt-get update && sudo apt-get upgrade -y`; khởi động lại máy khi bản vá kernel yêu cầu. Container tự chạy lại (`restart: unless-stopped`).
 
+## Triển khai bản đổi model spec (US5)
+
+Bản thêm 7 chỉ báo thống kê đổi `model_spec_version`, dù ba phương pháp mới đều tắt. Chủ dự án phải chấp nhận việc tách này trước khi đưa bản đó lên máy chủ.
+
+1. Triển khai vào **ngày nghỉ**, trước giờ mở cửa của phiên kế tiếp.
+2. Chạy `sa run auto` một lần rồi kiểm tra kết quả.
+3. Chạy `sa backtest` dưới model spec mới để scorecard có dải kỳ vọng.
+
+Nếu triển khai giữa phiên, `sa run auto` có thể tạo thêm một bộ dự báo thứ hai cho cùng phiên, hoặc ghi “Bị lỡ” oan khi đã quá hạn.
+
+## Đánh giá phương pháp (US5)
+
+Làm trên máy có dữ liệu thật, trước khi bật phương pháp mới. Ngưỡng và cảnh báo xem [hợp đồng đo phương pháp](../specs/002-daily-evaluation-dashboard/contracts/validation.md).
+
+1. Đăng ký thí nghiệm, viết giả thuyết và tiêu chí **trước khi** xem kết quả:
+   `sa experiment new --id us5 --hypothesis "..." --criteria "..." --analyzers trend,momentum,volatility_breakout,volume_wyckoff,quant,patterns`
+2. Đo đóng góp, dùng đúng danh sách `--analyzers` đã đăng ký:
+   `sa backtest --experiment us5 --ablation --analyzers <danh sách>`
+3. Đọc `ablation.md`: Δ, khoảng tin cậy, `p` đã hiệu chỉnh và số biến thể đã thử.
+4. Đo độ nhạy nếu cần: `sa sensitivity --experiment us5 --grid config/sensitivity.example.yaml --analyzers <danh sách>`.
+5. Đóng thí nghiệm: `sa experiment close us5 --decision accepted|rejected|inconclusive`.
+6. Chỉ khi `accepted` mới bật phương pháp trong `config/local.yaml`. Bật phương pháp đổi `model_spec_version`; dự báo cũ vẫn được chấm riêng.
+
+“Chưa đủ bằng chứng” là kết quả hợp lệ. Không nới `alpha` để có kết quả đẹp.
+
+## Tự học (US6)
+
+Hệ thống có thể học lại trọng số và bộ hiệu chỉnh xác suất theo lịch, nhưng **chỉ dùng bản đã được bạn duyệt**. Mặc định tự học đang tắt.
+
+### Bật tự học
+
+Bật làm `model_spec_version` đổi một lần: bảng điểm tách làm hai và dải kỳ vọng phải tính lại. Làm vào **ngày nghỉ**, trước giờ mở cửa của phiên kế tiếp.
+
+1. Sao lưu: `sa backup run`. Bản này đưa schema lên phiên bản 11 và **không đảo ngược được**.
+2. Triển khai bản mới, rồi thêm vào `config/local.yaml`: `learning: {enabled: true}`.
+3. Chạy `sa refit --dry-run`. Lệnh tạo sẵn bộ đệm tín hiệu nên lần tái học thật sẽ nhanh hơn, và cho biết ứng viên có đạt rào chắn không.
+4. Chạy `sa monitor calibrate` để đặt ngưỡng drift. Chưa có ngưỡng thì hệ thống chỉ ghi số đo, không cảnh báo.
+5. Chạy `sa backtest` để có dải kỳ vọng cho model spec mới.
+6. Khởi động lại container.
+
+Giữ `learning.auto_apply: false`, trừ khi bạn chấp nhận bản mới được dùng mà không ai xem.
+
+### Duyệt, từ chối, khôi phục
+
+Báo cáo ngày, `sa alerts list` và `sa state list` cho biết có bản đang chờ. Trước khi duyệt, hãy xem trọng số thay đổi bao nhiêu và kết quả rào chắn.
+
+| Việc | Lệnh |
+|---|---|
+| Duyệt | `sa state approve <mã> --note "..."` |
+| Từ chối | `sa state reject <mã> --note "..."` |
+| Quay về bản cũ | `sa state rollback --to <mã> --note "..."` |
+
+Sau khi duyệt hoặc khôi phục, chạy lại `sa monitor calibrate`, vì ngưỡng của số đo dự báo phụ thuộc bản đang dùng. Bản chờ bị bỏ quên sẽ được nhắc sau `learning.approval_reminder_sessions` phiên (mặc định 5) và bị thay khi có bản mới hơn.
+
+### Safe mode
+
+Safe mode (chế độ an toàn) bật khi nguồn sửa giá quá khứ, hoặc khi drift kéo dài kèm dự báo bất thường. Từ phiên kế tiếp, hệ thống dùng trạng thái học đã duyệt trước đó và đánh dấu mọi dự báo là bất định.
+
+Hệ thống **không tự thoát**. Khi đã kiểm tra xong:
+
+1. Xem lý do: `sa monitor status`.
+2. Sửa dữ liệu nếu cần, ví dụ `sa quality` rồi `sa evaluate --rescore`.
+3. Thoát: `sa monitor resume --reason "..."`.
+
+### Báo cáo tuần và gói tháng
+
+Chạy tay `sa report --type weekly` cuối tuần và `sa report --type review` cuối tháng. Gói tháng có thể đề xuất loại một phương pháp; muốn làm theo thì tự sửa cấu hình.
+
+### Cách tính phiên cho SC-004
+
+SC-004 đòi ít nhất một lần tái học tự chạy qua rào chắn, được duyệt, được áp dụng, và đã thử khôi phục.
+
+- Mốc bắt đầu là phiên đầu tiên có `learning.enabled: true`. Đếm **phiên giao dịch**, không đếm ngày lịch.
+- Mốc học cách nhau 20 phiên, và dự báo sau khi duyệt chỉ có ở phiên kế tiếp, nên cần khoảng 21 phiên.
+- Dữ liệu học có sẵn từ Phase 1 giúp lần đầu có thể đến sớm hơn. Báo cáo nghiệm thu phải ghi ngày bật, ngày tái học, ngày duyệt và phiên đầu tiên dùng bản mới.
+- `sa refit` chạy tay **không** tính là “tự chạy”.
+
 ## Xem log
 
 Chạy trong `/opt/stock-analysis/release`:
@@ -136,8 +213,13 @@ Dự báo chạy bù **không phải dự báo thật** và không gửi thông 
 | `data_stale` | Dữ liệu mới nhất cũ hơn `monitoring.data_stale_sessions` phiên | Kiểm tra nguồn CafeF, chạy `sa ingest` |
 | `disk_high` | Đĩa chứa `data/` đã dùng quá `monitoring.disk_percent_max` (80%) | Dọn đĩa hoặc mở rộng ổ; tự đóng khi xuống dưới ngưỡng |
 | `backup_failed` | Sao lưu lỗi, hoặc quá `backup.max_age_hours` giờ chưa có bản mới | Xem “Sao lưu và khôi phục”; tự đóng khi có bản `ok` mới |
+| `refit_rejected` | Ứng viên tái học không đạt rào chắn; vẫn dùng bản cũ | Đọc lý do trong thông báo; thường không phải làm gì |
+| `approval_overdue` | Có trạng thái học chờ duyệt quá lâu | Duyệt hoặc từ chối, xem “Tự học” |
+| `data_revised` | Nguồn đã sửa giá quá khứ của một mã | Kiểm tra giá, rồi `sa alerts ack <số>` |
+| `drift` | Một số đo vượt ngưỡng nhiều phiên liên tiếp | Theo dõi; riêng drift không bật safe mode |
+| `safe_mode` | Hệ thống đang ở safe mode | Xem “Safe mode” |
 
-Chỉ `pipeline_missed` không tự đóng, vì phiên lỡ không tự lành.
+`pipeline_missed` và `data_revised` không tự đóng: phiên lỡ không tự lành, còn giá bị sửa cần có người xem.
 
 ## Nguồn dữ liệu
 
@@ -181,7 +263,7 @@ Mã thoát 0 khi mọi cặp đạt, 1 khi có cặp `FAIL`. Chi tiết ở [con
 
 ### Trước khi nâng cấp bản chạy thật
 
-Schema cơ sở dữ liệu lên phiên bản 9 (dựng lại ba bảng, thêm bảng `reconciliation_results`). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
+Schema cơ sở dữ liệu nay ở phiên bản 11 (US4 lên 9, US5 lên 10, US6 lên 11). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
 
 ## Sao lưu và khôi phục
 
@@ -256,4 +338,5 @@ Các mục dưới đây cần máy chủ thật nên không có test tự độ
 - [ ] **Sau `--harden`:** đăng nhập bằng mật khẩu bị từ chối, đăng nhập bằng khóa vẫn vào được, `ufw status` chỉ có cổng 22.
 - [ ] **Tiêu chí 3 (SC-007):** khôi phục từ kho restic thật lên VPS sạch; báo cáo cũ cho đúng kết quả cũ.
 - [ ] **SC-002:** 14 phiên liên tiếp tự chạy không can thiệp, đếm bằng `sa health` và `sa alerts list --all`.
+- [ ] **SC-004:** một lần tái học tự chạy qua rào chắn, được duyệt, được áp dụng; đã thử khôi phục. Cách đếm phiên ở mục “Tự học”.
 - [ ] **Dựng lại image:** dữ liệu còn nguyên sau khi dựng lại container; job `docker` ở CI xanh.

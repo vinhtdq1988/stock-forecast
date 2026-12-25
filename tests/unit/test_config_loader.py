@@ -38,6 +38,27 @@ def test_default_yaml_is_valid_and_matches_the_contract() -> None:
 
     assert default == yaml.safe_load(contract_block())
     assert load_config(base_dir=ROOT, env={}).labels.k == 0.5
+    assert set(default["significance"]) == {
+        "alpha",
+        "correction",
+        "min_occurrences",
+        "permutations",
+    }
+    assert default["significance"] == {
+        "alpha": 0.05,
+        "correction": "holm",
+        "min_occurrences": 30,
+        "permutations": 2000,
+    }
+    assert default["learning"]["enabled"] is False
+    assert len(default["learning"]) == 12
+    assert set(default["monitoring"]["drift"]) == {
+        "window",
+        "quantile",
+        "consecutive_sessions",
+        "revision_lookback",
+    }
+    assert default["monitoring"]["safe_mode"] == {"enabled": True, "fallback": "previous_state"}
 
 
 def test_default_only(project: Path) -> None:

@@ -137,6 +137,40 @@ def test_disabled_analyzer_is_not_part_of_the_model() -> None:
     )
 
 
+def learning(**changes: Any) -> AppConfig:
+    data = defaults()
+    data["learning"] = {**data.get("learning", {}), **changes}
+    return config(data)
+
+
+def test_learning_is_not_part_of_the_model_while_it_is_off() -> None:
+    without = defaults()
+    without.pop("learning", None)
+    expected = model_spec_version(config(without), COMPONENTS)
+
+    assert model_spec_version(learning(enabled=False), COMPONENTS) == expected
+    assert model_spec_version(learning(enabled=False, shrinkage=0.9), COMPONENTS) == expected
+
+
+def test_turning_learning_on_makes_a_new_model() -> None:
+    on = model_spec_version(learning(enabled=True), COMPONENTS)
+
+    assert on != model_spec_version(config(), COMPONENTS)
+    assert on != model_spec_version(learning(enabled=True, shrinkage=0.9), COMPONENTS)
+
+
+def test_reminders_and_monitoring_never_change_the_learning_model() -> None:
+    on = model_spec_version(learning(enabled=True), COMPONENTS)
+    data = defaults()
+    data["learning"] = {"enabled": True}
+    data["monitoring"] = {"drift": {"window": 90}, "safe_mode": {"enabled": False}}
+
+    assert (
+        model_spec_version(learning(enabled=True, approval_reminder_sessions=9), COMPONENTS) == on
+    )
+    assert model_spec_version(config(data), COMPONENTS) == on
+
+
 @pytest.mark.parametrize("name", ["calendar", "corporate_actions"])
 def test_file_content_is_part_of_config_version_only(name: str) -> None:
     changed = {**FILES, name: "changed: true\n"}

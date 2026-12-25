@@ -8,18 +8,44 @@ import pytest
 
 from stock_analysis.backtest.engine import (
     COLUMNS,
+    SIGNAL_COLUMNS,
     EngineResult,
     engine_settings,
     run_engine,
+    run_signals,
 )
 from stock_analysis.backtest.holdout import SymbolData, cut_data, cut_table
 from stock_analysis.backtest.windows import evaluation_windows
-from stock_analysis.cli.composition import forecast_model_factory
-from stock_analysis.core.models import Instrument
+from stock_analysis.cli.composition import build_forecast_model, forecast_model_factory
+from stock_analysis.core.models import Instrument, Reason, Signal
 from stock_analysis.pipeline.analyze import run_analyze
+from tests.helpers.ablation_world import BrokenAnalyzer, DoubleAnalyzer, model_with
 from tests.helpers.backtest_world import SYMBOLS, BacktestWorld, calendar, create_backtest_world
 
 ONE_DAY = date(2020, 2, 12)
+
+
+class EventAnalyzer(DoubleAnalyzer):
+    """Luôn nghiêng tăng và khai báo hai sự kiện, để kiểm cột `tags`."""
+
+    id = "events"
+
+    def analyze(self, ctx):
+        return [
+            Signal(
+                symbol=ctx.symbol,
+                as_of_date=ctx.as_of,
+                analyzer_id=self.id,
+                analyzer_version=self.version,
+                horizon=horizon,
+                direction=1,
+                strength=0.5,
+                confidence=0.5,
+                rationale=(Reason(code="EV", text="sự kiện giả"),),
+                metadata={"events": ["hammer", "doji"]},
+            )
+            for horizon in ctx.horizons
+        ]
 
 
 @pytest.fixture(scope="module")
@@ -147,6 +173,85 @@ def test_one_broken_symbol_does_not_stop_the_others(
     assert set(partial.forecasts["symbol"]) == {"AAA"}
     expected = result.forecasts[result.forecasts["symbol"] == "AAA"].reset_index(drop=True)
     pd.testing.assert_frame_equal(partial.forecasts, expected)
+
+
+def run_with(world: BacktestWorld, model, *, signals: bool = True, only: bool = False):
+    windows = evaluation_windows(world.config.backtest.test_windows, calendar=calendar())
+    chosen = [w for w in windows if w.status != "locked"]
+    settings = engine_settings(world.config, chosen)
+    jobs = [cut_data(symbol_data(world, s), settings.cutoff) for s in SYMBOLS]
+    arguments = {
+        "index_bars": cut_table(world.repository.load_index_bars("VNINDEX"), settings.cutoff),
+        "calendar": calendar(),
+        "settings": settings,
+    }
+    if only:
+        return run_signals(lambda: model, jobs, **arguments)
+    return run_engine(lambda: model, jobs, record_signals=signals, **arguments)
+
+
+def test_recorded_signals_have_every_column_and_the_events_as_tags(world: BacktestWorld) -> None:
+    model = model_with(world.config, [EventAnalyzer()])
+
+    found = run_with(world, model)
+
+    signals = found.signals
+    assert signals is not None
+    assert list(signals.columns) == list(SIGNAL_COLUMNS)
+    assert {"trend", "momentum", "volatility_breakout", "events"} <= set(signals["analyzer_id"])
+    events = signals[signals["analyzer_id"] == "events"]
+    assert set(events["tags"]) == {"hammer,doji"}
+    other = signals[signals["analyzer_id"] != "events"]
+    assert (other["tags"] == "").all()
+    # Lợi suất tương lai chỉ có khi đã có phiên đích: h5 thiếu năm ngày cuối.
+    h5 = events[(events["symbol"] == "AAA") & (events["horizon"] == "h5")]
+    assert h5["fwd_return"].iloc[-5:].isna().all()
+    assert h5["fwd_return"].iloc[:-5].notna().all()
+
+
+def test_recording_signals_is_off_by_default_and_does_not_change_the_forecasts(
+    world: BacktestWorld, result: EngineResult
+) -> None:
+    assert result.signals is None
+
+    recorded = run_with(world, build_forecast_model(world.config))
+
+    assert recorded.signals is not None
+    pd.testing.assert_frame_equal(recorded.forecasts, result.forecasts)
+
+
+def test_run_signals_skips_labels_and_baselines(world: BacktestWorld) -> None:
+    broken = symbol_data(world, "BBB")
+    short = broken.bars[broken.bars["date"] >= "2019-01-01"].copy()
+    short["close"] = short["close"].where(short["date"] >= "2019-11-01", -1.0)
+    model = build_forecast_model(world.config)
+    windows = evaluation_windows(world.config.backtest.test_windows, calendar=calendar())
+    settings = engine_settings(world.config, [w for w in windows if w.status != "locked"])
+
+    found = run_signals(
+        lambda: model,
+        [symbol_data(world, "AAA"), SymbolData(broken.instrument, short, ())],
+        index_bars=cut_table(world.repository.load_index_bars("VNINDEX"), settings.cutoff),
+        calendar=calendar(),
+        settings=settings,
+    )
+
+    assert not hasattr(found, "forecasts")
+    assert list(found.signals.columns) == list(SIGNAL_COLUMNS)
+    # Chưa đủ nhãn để học chỉ làm hỏng `run_engine`; `run_signals` không cần nhãn học.
+    assert [o.error for o in found.outcomes] == [None, None]
+    assert set(found.signals["symbol"]) == {"AAA", "BBB"}
+
+
+def test_a_broken_analyzer_is_isolated_and_reported(world: BacktestWorld) -> None:
+    model = model_with(world.config, [BrokenAnalyzer()])
+
+    found = run_with(world, model)
+
+    assert found.signals is not None
+    assert "broken" not in set(found.signals["analyzer_id"])
+    assert {"trend", "momentum", "volatility_breakout"} <= set(found.signals["analyzer_id"])
+    assert all(o.error is not None and "phương pháp broken lỗi" in o.error for o in found.outcomes)
 
 
 def test_a_symbol_that_can_never_be_analyzed_is_skipped_with_a_reason(

@@ -24,7 +24,7 @@ Các mục dưới đây mô tả hợp đồng đích. Phần “chưa làm” 
 | `GET /` | Phiên | Tổng quan 5 mã × 2 khung |
 | `GET /symbols/{mã}` | Phiên | Giải thích, lý do ngược chiều, vùng giá, đóng góp từng phương pháp, biểu đồ |
 | `GET /performance` | Phiên | Bảng điểm, baseline, dải kỳ vọng |
-| `GET /approvals` | Phiên | Rỗng cho đến khi có học tự động |
+| `GET /approvals` | Phiên | Trạng thái học chờ duyệt; chỉ xem, không có nút hay form duyệt |
 | `GET /figures/{ngày}/{mã}.svg` | Phiên | Hình đã vẽ sẵn; kiểm ngày và mã theo danh sách cấu hình |
 | `GET /api/...` | Phiên hoặc khóa API | JSON, xem dưới |
 
@@ -41,11 +41,23 @@ Tiền tố `/api`. Mọi phản hồi có `lang` và `disclaimer` (cả hai ng�
 | `GET /api/forecasts`, `/api/forecasts/latest` | Dự báo thật, mới nhất trước, chia trang. Có `page`, `page_size`, `total`, `items` |
 | `GET /api/forecasts/{id}` | Một dự báo kèm `explanation` (`vi`, `en`) |
 | `GET /api/scorecard` | Snapshot mới nhất của từng model spec |
-| `GET /api/monitor` | `safe_mode` (là `null` cho đến khi có chế độ an toàn, **không** trả `false` giả), `alerts`, `missed_sessions` |
-| `GET /api/approvals` | `items`, rỗng cho đến khi có học tự động |
+| `GET /api/monitor` | `safe_mode`, `alerts`, `missed_sessions`. `safe_mode` là `null` khi không ở safe mode, ngược lại là `{"effective_from", "reason", "entered_at"}` |
+| `GET /api/approvals` | `items`: các trạng thái học chờ duyệt, xem khung bên dưới |
 | `GET /api/experiments` | Sổ thí nghiệm |
 | `GET /api/backtests`, `/api/backtests/{run_id}` | Các lần backtest |
 | `GET /api/data-status` | Tình trạng dữ liệu từng mã: `last_bar`, `quality_checked`, `adjusted`, `stale` |
+
+Một mục của `/api/approvals`:
+
+| Trường | Nội dung |
+|---|---|
+| `state_id`, `cutoff`, `created_at` | Mã trạng thái, mốc học `T`, lúc tạo |
+| `waiting_sessions` | Số phiên đã chờ, không tính ngày tạo |
+| `weights` | Danh sách `{"horizon", "analyzer_id", "before", "after", "change"}`. `before` là bản đang dùng; chưa có bản nào thì là trọng số trong cấu hình, chia cho tổng |
+| `guards` | Kết quả rào chắn, khung ở [learning.md](./learning.md) |
+| `command` | Lệnh `sa state approve` để chép |
+
+Chỉ có bản chờ của `model_spec_version` hiện hành. Tự học đang tắt thì `items` rỗng, `pending_approvals` là 0 và `safe_mode` là `null`.
 
 Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chuỗi ISO khi trả JSON. Mã hoặc id không có thì trả 404.
 
@@ -88,11 +100,11 @@ Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến. Không có
 
 | Trang | Quy tắc hiển thị |
 |---|---|
-| Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ |
+| Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ. Đang ở safe mode thì banner luôn có cảnh báo `safe_mode` và `healthy` là sai, kể cả khi bước `monitor` chưa ghi cảnh báo |
 | Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất |
 | Chi tiết mã | Thiếu hình thì ghi “chưa có biểu đồ”, trang vẫn hiện |
 | Hiệu quả thực tế | Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy, **không có lớp CSS tốt hay xấu** |
-| Chờ duyệt | Trạng thái rỗng kèm nhắc duyệt bằng dòng lệnh |
+| Chờ duyệt | Mỗi bản chờ: mốc `T`, số phiên đã chờ, thay đổi trọng số, kết quả rào chắn và lệnh duyệt. Không có bản nào thì ghi rõ. Luôn nhắc duyệt bằng dòng lệnh |
 
 ## Khung `payload` của snapshot bảng điểm
 

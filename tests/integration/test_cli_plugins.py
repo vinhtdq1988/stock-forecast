@@ -64,8 +64,13 @@ def test_plugins_list_shows_every_plugin_with_its_columns(temp_config: Path) -> 
         "trend",
         "momentum",
         "volatility_breakout",
+        "volume_wyckoff",
+        "patterns",
+        "quant",
     }
-    assert all(item["enabled"] for item in found)
+    off = {item["id"] for item in found if not item["enabled"]}
+    # Chỉ ba phương pháp mới đang tắt.
+    assert off == {"volume_wyckoff", "patterns", "quant"}
 
 
 def test_plugins_list_filters_by_kind(temp_config: Path) -> None:
@@ -101,6 +106,9 @@ def test_plugins_that_are_not_used_are_listed_as_off(temp_config: Path, plugins_
         "momentum": False,
         "trend": True,
         "volatility_breakout": False,
+        "volume_wyckoff": False,
+        "patterns": False,
+        "quant": False,
     }
     assert found["dummy"]["source"] == module.as_posix()
 

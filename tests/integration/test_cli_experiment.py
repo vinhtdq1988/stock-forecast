@@ -50,6 +50,28 @@ def test_new_fills_in_the_unlocked_windows(config: Path) -> None:
     assert item["registered_thresholds"]["aggregator.p_min"] == 0.4
 
 
+def test_new_registers_a_candidate_structure_without_editing_the_config(config: Path) -> None:
+    before = config.read_text(encoding="utf-8")
+    _, plain = sa_json(config, *NEW)
+    other = [part if part != "phase1" else "phase2" for part in NEW]
+    code, payload = sa_json(config, *other, "--analyzers", "trend,momentum,volume_wyckoff")
+
+    assert code == 0, payload
+    spec = payload["items"][0]["registered_spec"]
+    assert spec
+    assert spec != plain["items"][0]["registered_spec"]
+    assert config.read_text(encoding="utf-8") == before
+    shown = sa(config, "experiment", "show", "phase2")
+    assert spec in shown.stdout
+    assert "biến thể đã thử: 0" in shown.stdout
+
+
+def test_new_with_an_unknown_analyzer_exits_with_code_2(config: Path) -> None:
+    assert sa(config, *NEW, "--analyzers", "khong-co").exit_code == 2
+    _, listed = sa_json(config, "experiment", "list")
+    assert [i["experiment_id"] for i in listed["items"]] == ["exploration"]
+
+
 def test_list_and_show(config: Path) -> None:
     assert sa(config, *NEW).exit_code == 0
 

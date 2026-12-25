@@ -194,3 +194,62 @@ sa analyze --symbols VNM
 Cảnh báo `quality_blocked` tự đóng khi mã hết bị chặn.
 
 Lưu ý: `sa analyze` hiện **chưa in** lý do bị chặn ra màn hình; xem lý do ở ba chỗ trên.
+
+---
+
+## Đo phương pháp (US5)
+
+```
+sa experiment new --id us5 --hypothesis "..." --criteria "..."
+sa backtest --experiment us5 --ablation
+sa sensitivity --experiment us5 --grid config/sensitivity.example.yaml
+```
+
+Đo cả phương pháp đang tắt thì thêm cùng một `--analyzers` vào cả lệnh đăng ký và lệnh đo. Cách đọc báo cáo: [docs/operations.md](../../docs/operations.md), mục “Đánh giá phương pháp”.
+
+---
+
+## Tự học và safe mode (US6)
+
+Tự học mặc định tắt. Trước khi bật trên máy chạy thật, đọc mục “Bật tự học” ở [docs/operations.md](../../docs/operations.md).
+
+### Một vòng đầy đủ
+
+1. **Tái học.** Bước `learn` tự chạy khi đến mốc. Muốn học ngay:
+   ```
+   sa refit --dry-run        # xem thử, không ghi trạng thái
+   sa refit                  # tạo bản chờ duyệt
+   ```
+2. **Xem bản chờ.** Bản mới chưa được dùng.
+   ```
+   sa state list
+   sa report --type daily    # mục “Tự học” có sẵn lệnh duyệt
+   ```
+3. **Duyệt.**
+   ```
+   sa state approve <mã trạng thái> --note "đã xem rào chắn"
+   ```
+4. **Xem dự báo kế tiếp.** Sau lần `sa run daily` tiếp theo, báo cáo ngày ghi bản đang dùng. Dự báo đã hiệu chỉnh được gọi là “xác suất”.
+5. **Khôi phục bản trước** nếu cần. Dự báo cũ không đổi.
+   ```
+   sa state rollback --to <mã trạng thái cũ> --note "bản mới kém hơn"
+   ```
+
+### Thoát safe mode
+
+Hệ thống không tự thoát. Xem lý do, kiểm tra dữ liệu, rồi xác nhận:
+
+```
+sa monitor status
+sa alerts list
+sa monitor resume --reason "đã kiểm giá MBB, nguồn sửa đúng"
+```
+
+### Báo cáo định kỳ
+
+```
+sa report --type weekly      # tuần của phiên gần nhất
+sa report --type review      # gói xem xét tháng, có đề xuất loại phương pháp
+```
+
+Đề xuất trong gói tháng không tự có hiệu lực.

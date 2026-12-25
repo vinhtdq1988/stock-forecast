@@ -394,8 +394,8 @@ class Forecast(Model):
     """Dự báo của một mã, một ngày và một khung (F0.07 (d)).
 
     Phần tính toán điền các trường đầu; phần nguồn gốc (lần chạy, phiên bản, dấu vân tay dữ
-    liệu) do `pipeline/analyze.py` điền trước khi lưu. `p_up`, `p_side`, `p_down` là “điểm tin
-    cậy”, chưa phải xác suất đã hiệu chỉnh.
+    liệu) do `pipeline/analyze.py` điền trước khi lưu. `p_up`, `p_side`, `p_down` chỉ là “điểm tin
+    cậy” khi `calibrated` sai; đúng thì là xác suất đã hiệu chỉnh.
     """
 
     symbol: str = Field(min_length=1)
@@ -414,11 +414,11 @@ class Forecast(Model):
     label_rule: LabelRule
     ref_close: _Price
     data_cutoff: date
-    # Phase 1 chưa hiệu chỉnh xác suất, chưa có challenger và chưa có chế độ an toàn.
-    calibrated: Literal[False] = False
-    safe_mode: Literal[False] = False
+    # Ba trường của tự học (US6): mặc định như khi tự học tắt. Chưa có challenger.
+    calibrated: bool = False
+    safe_mode: bool = False
     role: Literal["champion"] = "champion"
-    learned_state_version: None = None
+    learned_state_version: str | None = Field(default=None, min_length=1)
 
     forecast_id: str | None = None
     run_id: str | None = None
@@ -435,6 +435,14 @@ class Forecast(Model):
     @model_validator(mode="after")
     def _total(self) -> Self:
         _require_total_of_one((self.p_up, self.p_side, self.p_down))
+        return self
+
+    @model_validator(mode="after")
+    def _learning_fields_are_consistent(self) -> Self:
+        if self.calibrated and self.learned_state_version is None:
+            raise ValueError("dự báo đã hiệu chỉnh phải ghi trạng thái học đã dùng")
+        if self.safe_mode and not self.uncertain:
+            raise ValueError("dự báo ở safe mode luôn là không chắc chắn")
         return self
 
 
@@ -471,6 +479,8 @@ class Experiment(Model):
     success_criteria: str = Field(min_length=1)
     data_region: tuple[str, ...] = ()
     registered_thresholds: dict[str, Any] | None = None
+    # `model_spec_version` của cấu trúc được đăng ký; trống với thí nghiệm đăng ký trước đây.
+    registered_spec: str | None = None
     status: ExperimentStatus = "registered"
     result: str | None = None
     decision: Decision | None = None
@@ -644,6 +654,11 @@ AlertKind = Literal[
     "quality_blocked",
     "source_fallback",
     "reconcile_failed",
+    "refit_rejected",
+    "approval_overdue",
+    "data_revised",
+    "drift",
+    "safe_mode",
 ]
 AlertStatus = Literal["open", "resolved"]
 # `auto`: hết điều kiện; `ack`: người dùng xác nhận.

@@ -65,6 +65,21 @@ def label_codes(labels: pd.Series, days: Sequence[date], sessions: Sequence[date
     return codes
 
 
+def outside_locked(
+    days: Sequence[date], targets: Sequence[date], locked: Sequence[tuple[date, date]]
+) -> np.ndarray:
+    """Mẫu nào có khoảng `[ngày dự báo, ngày đáo hạn]` không chạm cửa sổ khóa nào.
+
+    `locked` là ngày đầu và ngày cuối (gồm cả hai) của từng cửa sổ còn khóa.
+    """
+    starts = np.array(days, dtype="datetime64[D]")
+    ends = np.array(targets, dtype="datetime64[D]")
+    kept = np.ones(len(starts), dtype=bool)
+    for first, last in locked:
+        kept &= (ends < np.datetime64(first)) | (starts > np.datetime64(last))
+    return kept
+
+
 def require_training(
     counts: np.ndarray, minimum: int, *, symbol: str, refit_day: date, horizon: str
 ) -> None:

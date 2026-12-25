@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +12,12 @@ from stock_analysis.analyzers.momentum import MomentumAnalyzer
 from stock_analysis.core import run_context
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.fingerprint import data_fingerprint
+from stock_analysis.core.learned import LearnedState, StateEvent
 from stock_analysis.core.models import CorporateAction
 from stock_analysis.pipeline.analyze import AnalyzeResult, SymbolAnalysis, run_analyze
 from tests.helpers.analysis_world import app_context, build_template, copy_world
+from tests.helpers.clock import VIETNAM
+from tests.helpers.learned import state
 from tests.helpers.pipeline_world import SYMBOLS, World
 
 AS_OF = date(2024, 6, 28)
@@ -160,6 +163,57 @@ def test_only_the_requested_horizons_are_saved(world: World) -> None:
     analyze(world, horizons=["h20"])
 
     assert {f.horizon for f in world.repository.load_forecasts()} == {"h20"}
+
+
+def learn(world: World, name: str, approved_at: datetime, *, enabled: bool = True) -> LearnedState:
+    """Bật tự học rồi lưu một trạng thái đã duyệt lúc `approved_at`."""
+    learning = world.config.learning.model_copy(update={"enabled": enabled})
+    world.config = world.config.model_copy(update={"learning": learning})
+    spec = app_context(world).model_spec_version
+    saved = state(name, model_spec_version=spec)
+    world.repository.save_learned_state(
+        saved,
+        [
+            StateEvent(state_id=name, kind="created", actor="system", at=approved_at),
+            StateEvent(state_id=name, kind="approved", actor="vinh", at=approved_at),
+        ],
+    )
+    return saved
+
+
+IN_TIME = datetime(2024, 6, 28, 22, tzinfo=VIETNAM)
+
+
+def test_the_approved_state_is_used_and_recorded(world: World) -> None:
+    saved = learn(world, "good", IN_TIME)
+
+    analyze(world)
+    analyze(world, horizons=["h20"])
+
+    forecasts = world.repository.load_forecasts()
+    assert len(forecasts) == 15
+    for forecast in forecasts:
+        assert forecast.learned_state_version == "good"
+        weights = {c.analyzer_id: c.weight for c in forecast.contributions}
+        assert weights == saved.params[forecast.horizon].weights
+        assert forecast.calibrated == (forecast.horizon == "h5")
+
+
+def test_the_stored_state_is_ignored_while_learning_is_off(world: World) -> None:
+    learn(world, "good", IN_TIME, enabled=False)
+
+    analyze(world)
+
+    assert {f.learned_state_version for f in world.repository.load_forecasts()} == {None}
+
+
+def test_a_backfill_ignores_a_state_approved_after_the_next_open(world: World) -> None:
+    learn(world, "good", IN_TIME)
+    learn(world, "late", datetime(2024, 7, 1, 9, 0, 1, tzinfo=VIETNAM))  # phiên kế tiếp đã mở cửa
+
+    analyze(world)
+
+    assert {f.learned_state_version for f in world.repository.load_forecasts()} == {"good"}
 
 
 def test_short_history_and_suspension_are_skipped_with_a_reason(world: World) -> None:

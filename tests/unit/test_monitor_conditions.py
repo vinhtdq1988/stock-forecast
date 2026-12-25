@@ -10,9 +10,15 @@ from stock_analysis.config.schema import MonitoringConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.models import RunRecord, RunStatus
 from stock_analysis.pipeline.health import HealthReport, SessionHealth, SessionStatus
-from stock_analysis.pipeline.monitor import Condition, find_conditions
+from stock_analysis.pipeline.monitor import (
+    AUTO_CLOSE_KINDS,
+    Condition,
+    find_conditions,
+    waiting_approvals,
+)
 from stock_analysis.pipeline.session_state import daily_message
 from tests.helpers.clock import VIETNAM
+from tests.helpers.learned import event, state
 from tests.helpers.pipeline_world import ROOT
 
 CALENDAR = TradingCalendar.from_yaml(ROOT / "config" / "holidays_vn.yaml")
@@ -278,6 +284,35 @@ def test_no_backup_row_yet_waits_until_the_max_age_has_passed_since_the_first_ac
 
     assert conditions(health(), young, backup_max_age_hours=36) == []
     assert keys(conditions(health(), old, backup_max_age_hours=36)) == {("backup_failed", "backup")}
+
+
+# --- approval_overdue (US6) --------------------------------------------------------------------
+
+
+def test_a_candidate_waiting_longer_than_the_limit_is_reported_once() -> None:
+    waiting = {"new": 5, "old": 6}
+
+    found = conditions(health(), waiting_approvals=waiting, approval_limit=5)
+
+    assert keys(found) == {("approval_overdue", "old")}
+    assert "sa state approve old" in found[0].message
+    assert conditions(health()) == []
+
+
+def test_only_the_overdue_reminder_is_closed_by_the_monitor() -> None:
+    assert "approval_overdue" in AUTO_CLOSE_KINDS
+    # `refit_rejected` do bước `learn` mở và đóng; `monitor` không được đóng nhầm.
+    assert "refit_rejected" not in AUTO_CLOSE_KINDS
+
+
+def test_waiting_sessions_are_counted_from_the_creation_day() -> None:
+    events = [event("a", "created", 0), event("b", "created", 0), event("b", "approved", 1)]
+
+    # Tạo thứ Bảy 2024-06-01; đến hết thứ Sáu 2024-06-07 là năm phiên.
+    now = datetime(2024, 6, 7, 22, tzinfo=VIETNAM)
+    found = waiting_approvals([state("a"), state("b")], events, now=now, calendar=CALENDAR)
+
+    assert found == {"a": 5}
 
 
 def test_several_conditions_can_hold_at_once() -> None:

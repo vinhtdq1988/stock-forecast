@@ -1,6 +1,7 @@
 """View-model của dashboard (FR-015…FR-019): chỉ đọc, từ dữ liệu đã lưu, không biết FastAPI."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -9,12 +10,15 @@ import pytest
 
 from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
+from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.learned import GuardResult, SafeModeEvent
 from stock_analysis.core.models import Contribution, KeyLevels, Reason, Signal
 from stock_analysis.pipeline.scorecard import run_scorecard
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from stock_analysis.reporting.locales import load_locales
 from stock_analysis.web.banner import Banner, OpenAlert
 from stock_analysis.web.views import (
+    ApprovalView,
     NotFoundError,
     approvals_payload,
     approvals_view,
@@ -35,10 +39,13 @@ from stock_analysis.web.views import (
 )
 from tests.helpers.backtest_frames import forecasts as scoring_frame
 from tests.helpers.clock import FakeClock
+from tests.helpers.learned import event, params, state
+from tests.helpers.pipeline_world import ROOT
 from tests.helpers.report_world import (
     GENERATED_AT,
     PREVIOUS,
     SESSION,
+    SPEC,
     config,
     default_forecasts,
     forecast,
@@ -49,6 +56,7 @@ from tests.helpers.report_world import (
 from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
 
 LOCALES = load_locales()
+CALENDAR = TradingCalendar.from_yaml(ROOT / "config" / "holidays_vn.yaml")
 
 
 @pytest.fixture
@@ -340,10 +348,79 @@ def test_a_cell_without_enough_samples_is_flagged_and_has_no_good_or_bad_label(
 # --- chờ duyệt và API -------------------------------------------------------------------------
 
 
-def test_the_approval_view_is_empty_until_the_learning_phase() -> None:
-    view = approvals_view()
+def learning_config(*, enabled: bool = True) -> Any:
+    settings = config()
+    learning = settings.learning.model_copy(update={"enabled": enabled})
+    return settings.model_copy(update={"learning": learning})
+
+
+def approvals(repository: SqliteRepository, *, enabled: bool = True) -> ApprovalView:
+    return approvals_view(
+        repository=repository,
+        config=learning_config(enabled=enabled),
+        calendar=CALENDAR,
+        now=GENERATED_AT,
+        current_version=SPEC,
+    )
+
+
+def store_states(repository: SqliteRepository) -> None:
+    """Một bản đang dùng và một bản chờ duyệt có trọng số khác."""
+    waiting = state(
+        "waiting",
+        model_spec_version=SPEC,
+        params={"h5": params(0.5, 0.3, 0.2)},
+        guards=(
+            GuardResult(horizon="h5", name="noninferiority", status="passed", value=0.6, limit=0.7),
+        ),
+    )
+    repository.save_learned_state(
+        state("used", model_spec_version=SPEC), [event("used", "created", 0)]
+    )
+    repository.save_state_events([event("used", "approved", 1)])
+    repository.save_learned_state(waiting, [event("waiting", "created", 2)])
+
+
+def test_the_approval_view_is_empty_without_a_waiting_state(repository: SqliteRepository) -> None:
+    view = approvals(repository)
 
     assert (view.items, view.pending) == ((), 0)
+
+
+def test_a_waiting_state_shows_its_cutoff_weight_changes_guards_and_waiting_time(
+    repository: SqliteRepository,
+) -> None:
+    store_states(repository)
+
+    view = approvals(repository)
+
+    [item] = view.items
+    assert (item["state_id"], item["cutoff"]) == ("waiting", date(2024, 5, 31))
+    assert item["waiting_sessions"] == 20  # 03/06 đến 28/06/2024, không tính ngày tạo
+    trend = next(row for row in item["weights"] if row["analyzer_id"] == "trend")
+    assert (trend["horizon"], trend["before"], trend["after"]) == ("h5", 0.6, 0.5)
+    assert trend["change"] == pytest.approx(-0.1)
+    assert [(row["name"], row["status"]) for row in item["guards"]] == [
+        ("noninferiority", "passed")
+    ]
+    assert item["command"].startswith("sa state approve waiting")
+    assert approvals(repository, enabled=False).items == ()
+
+
+def test_without_a_state_in_use_the_weights_are_compared_with_the_configuration(
+    repository: SqliteRepository,
+) -> None:
+    repository.save_learned_state(
+        state("first", model_spec_version=SPEC), [event("first", "created", 0)]
+    )
+
+    [item] = approvals(repository).items
+
+    entries = [entry for entry in config().analyzers if entry.enabled]
+    total = sum(entry.weight for entry in entries)
+    trend = next(entry.weight for entry in entries if entry.id == "trend")
+    row = next(row for row in item["weights"] if row["analyzer_id"] == "trend")
+    assert row["before"] == pytest.approx(trend / total)
 
 
 def banner() -> Banner:
@@ -369,7 +446,7 @@ def every_payload(repository: SqliteRepository, lang: Any) -> dict[str, dict[str
         "forecast": forecast_payload(repository=repository, forecast_id=one, lang=lang),
         "scorecard": scorecard_payload(repository=repository, lang=lang),
         "monitor": monitor_payload(banner(), lang),
-        "approvals": approvals_payload(lang),
+        "approvals": approvals_payload(approvals(repository), lang),
         "experiments": experiments_payload(repository=repository, lang=lang),
         "backtests": backtests_payload(repository=repository, lang=lang),
         "data-status": data_status_payload(
@@ -387,15 +464,26 @@ def test_every_api_payload_has_the_disclaimer_and_the_language(
         assert payload["disclaimer"] == {"vi": VIETNAMESE, "en": ENGLISH}, name
 
 
-def test_the_monitor_payload_has_no_safe_mode_yet(repository: SqliteRepository) -> None:
+def test_the_monitor_payload_has_the_open_safe_mode_or_null(repository: SqliteRepository) -> None:
     payload = every_payload(repository, "vi")["monitor"]
 
     assert payload["safe_mode"] is None
     assert [alert["kind"] for alert in payload["alerts"]] == ["disk_high"]
 
+    entered = SafeModeEvent(
+        kind="enter", actor="system", reason="giá sửa", effective_from=SESSION, at=GENERATED_AT
+    )
+    found = monitor_payload(replace(banner(), safe_mode=entered), "vi")["safe_mode"]
+    assert found == {"effective_from": SESSION, "reason": "giá sửa", "entered_at": GENERATED_AT}
 
-def test_the_approvals_payload_is_empty(repository: SqliteRepository) -> None:
+
+def test_the_approvals_payload_has_the_waiting_states(repository: SqliteRepository) -> None:
     assert every_payload(repository, "vi")["approvals"]["items"] == []
+
+    store_states(repository)
+
+    [item] = approvals_payload(approvals(repository), "en")["items"]
+    assert item["state_id"] == "waiting"
 
 
 def test_forecasts_are_paged_by_the_configured_page_size(repository: SqliteRepository) -> None:

@@ -113,6 +113,13 @@ analyzers:
       min_strength: 0.5, overextension_penalty: 0.5, divergence_confidence: 0.5}}
   - {id: volatility_breakout, enabled: true, weight: 1.0, params: {squeeze_percentile: 0.2, squeeze_window: 120, squeeze_lookback: 5, breakout_atr_mult: 0.25, swing_window: 5,
       min_strength: 0.5, base_confidence: 0.5, squeeze_confidence: 0.75}}
+  # Ba phương pháp dưới đây đang tắt. Chỉ bật sau khi thí nghiệm ablation kết luận `accepted`.
+  - {id: volume_wyckoff, enabled: false, weight: 1.0, params: {volume_avg_window: 20, spike_ratio: 2.0, donchian_window: 20, range_adx_max: 20.0, range_width_max: 0.1, range_window: 40,
+      flow_sessions: 20, swing_window: 5, divergence_window: 60, mfi_low: 20.0, mfi_high: 80.0, min_strength: 0.5, base_confidence: 0.5, spike_confidence: 0.75, mfi_penalty: 0.5, min_sessions: 120}}
+  - {id: patterns, enabled: false, weight: 1.0, params: {body_small: 0.3, doji_body: 0.1, shadow_long: 2.0, shadow_short: 0.3, context_sessions: 10, context_move: 0.03, swing_window: 5,
+      peak_tolerance: 0.03, pattern_lookback: 120, strength: 0.6, confidence: 0.5, min_sessions: 120}}
+  - {id: quant, enabled: false, weight: 1.0, params: {hurst_window: 120, hurst_trend: 0.55, hurst_revert: 0.45, regression_window: 60, zscore_window: 20, z_entry: 2.0, adf_window: 120,
+      adf_lags: 1, vol_halflife: 20, vol_ratio_high: 1.5, vol_penalty: 0.7, base_confidence: 0.5, benchmark: VNINDEX, rs_sessions: 60, min_sessions: 250}}
 
 aggregator:
   id: weighted_vote
@@ -147,11 +154,34 @@ schedule:
   wake_to_run: false
 
 evaluation: {revision_tolerance: 0.005}   # dung sai khi chấm lại sau điều chỉnh giá (chấm điểm hằng ngày)
-monitoring: {disk_percent_max: 80, data_stale_sessions: 1, scorecard_windows: [60, 120, 250], scorecard_band: [0.05, 0.95], min_effective_samples: 30}   # đĩa đầy (%), dữ liệu cũ (số phiên); scorecard: cửa sổ (số phiên có kết quả), dải kỳ vọng (phân vị), số mẫu hiệu dụng tối thiểu
+# Tự học trọng số và bộ hiệu chỉnh (US6). Bật là đổi model_spec_version. Giá trị khởi điểm, chưa hiệu chỉnh.
+learning:
+  enabled: false
+  refit_every: 20                # phiên
+  auto_apply: false              # true = tự duyệt ứng viên đạt mọi rào chắn
+  approval_reminder_sessions: 5
+  min_samples: 250               # số cặp dự báo–nhãn
+  min_effective_samples: 30
+  shrinkage: 0.5                 # 0 = giữ trọng số học, 1 = trọng số đều
+  weight_bounds: [0.02, 0.6]
+  max_weight_delta: 0.10
+  noninferiority_window: 60      # phiên
+  noninferiority_margin: 0.005   # Brier
+  calibration: {method: bias_temperature, min_samples: 500}
+monitoring:
+  disk_percent_max: 80           # đĩa đầy (%)
+  data_stale_sessions: 1         # dữ liệu cũ (số phiên)
+  scorecard_windows: [60, 120, 250]   # số phiên có kết quả
+  scorecard_band: [0.05, 0.95]   # dải kỳ vọng (phân vị)
+  min_effective_samples: 30
+  drift: {window: 60, quantile: 0.99, consecutive_sessions: 5, revision_lookback: 5}   # giá trị khởi điểm
+  safe_mode: {enabled: true, fallback: previous_state}   # previous_state | equal_weights; chỉ có tác dụng khi learning.enabled
 explanation: {max_same_direction: 3, max_opposing: 2}   # số lý do cùng hướng và ngược hướng trong câu giải thích
 delivery: {language: vi, dashboard: {session_hours: 12, cookie_secure: true, login_max_attempts: 5, login_window_minutes: 10, page_size: 50}}   # ngôn ngữ mặc định: vi | en; dashboard: hạn phiên (giờ), cookie Secure, giới hạn đăng nhập sai (số lần, số phút), cỡ trang API. Mật khẩu và khóa nằm ở biến môi trường
 # Sao lưu ra ngoài máy chủ. Địa chỉ và mật khẩu kho nằm ở biến môi trường, không nằm ở đây.
 backup: {enabled: false, every_hours: 24, max_age_hours: 36, keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
+significance: {alpha: 0.05, correction: holm, min_occurrences: 30, permutations: 2000}   # kiểm định ý nghĩa (ablation, mô hình nến): mức sai toàn nhóm, cách hiệu chỉnh, số lần xuất hiện tối thiểu, số lần hoán vị khối
+sensitivity: {oos_windows: 2, max_is_oos_gap: 0.05, stable_band: 0.01, min_stable_share: 0.25, max_param_ratio: 0.01}   # độ nhạy tham số: giá trị khởi điểm, chưa hiệu chỉnh
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 ```
 
@@ -172,7 +202,13 @@ logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 
 ## Ngưỡng phải đăng ký trước backtest
 
-`quality.*`, `analysis.history_start`, `aggregator.min_signals`, `aggregator.p_min`, `aggregator.agreement_min`, `dead_zone` của phương pháp `trend`, `labels.*`, và mọi khóa của `backtest` trừ `workers`, `seed`.
+`quality.*`, `analysis.history_start`, `aggregator.min_signals`, `aggregator.p_min`, `aggregator.agreement_min`, `dead_zone` của phương pháp `trend`, `labels.*`, và mọi khóa của `backtest` trừ `workers`, `seed`. Từ đợt US5 thêm `significance.*` (`alpha`, `correction`, `min_occurrences`, `permutations`); thí nghiệm đăng ký trước đợt này không có các khóa đó và không bị từ chối vì thiếu chúng.
+
+`significance`: `alpha` nằm trong (0, 1); `correction` hiện chỉ có `holm`; `min_occurrences` và `permutations` > 0. Mục này không nằm trong dữ liệu được băm thành `model_spec_version`.
+
+Từ đợt US6 thêm các số của rào chắn tự học: `learning.*` trừ `enabled`, `auto_apply` và `approval_reminder_sessions`. Thí nghiệm cũ không bị từ chối vì thiếu chúng.
+
+`learning`: `shrinkage` từ 0 đến 1; `weight_bounds` có dạng `[thấp, cao]` với 0 ≤ thấp < cao ≤ 1; các số còn lại không âm. Mục này chỉ được băm vào `model_spec_version` khi `enabled: true`, trừ `approval_reminder_sessions`. Đổi mục `monitoring` không đổi `model_spec_version`. Mọi số trong `learning` và `monitoring.drift` là giá trị khởi điểm, **chưa hiệu chỉnh** trên dữ liệu thật.
 
 `seed` cũng được chụp lại. Đổi `seed` không bị từ chối, nhưng báo cáo phải nêu, vì thử nhiều seed có thể làm đổi một kết luận sát ngưỡng.
 

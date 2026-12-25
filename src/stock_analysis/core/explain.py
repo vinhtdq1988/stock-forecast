@@ -86,7 +86,10 @@ def explain(
     zone = _price_zone(forecast, text)
     if zone:
         sentences.append(zone)
-    if forecast.uncertain:
+    # Ở safe mode mọi dự báo đều mang cờ bất định, dù các phương pháp có thể vẫn thống nhất.
+    if forecast.safe_mode:
+        sentences.append(text["safe_mode"])
+    elif forecast.uncertain:
         sentences.append(text["uncertain"])
     return " ".join(sentences)
 

@@ -202,6 +202,83 @@ def test_only_datasource_adapters_import_the_http_library() -> None:
     assert [name for name in users if not is_inside(name, SOURCE_LIBRARY_HOME)] == []
 
 
+US5_PURE_BACKTEST = ("significance", "ablation", "sensitivity", "pattern_stats")
+US5_FORBIDDEN = (*FORBIDDEN, "stock_analysis.pipeline")
+# Mỗi phương pháp là một plugin: không import phương pháp khác (chỉ module trợ giúp).
+ANALYZER_METHODS = (
+    "trend",
+    "momentum",
+    "volatility_breakout",
+    "volume_wyckoff",
+    "quant",
+    "patterns",
+)
+
+
+def test_significance_is_pure_and_the_other_validation_modules_stay_clear_of_the_outer_layers() -> (
+    None
+):
+    """`significance.py` bắt buộc có; ablation, độ nhạy, thống kê mô hình kiểm khi đã được thêm."""
+    assert (PACKAGE / "backtest" / "significance.py").exists()
+    found = {}
+    for name in US5_PURE_BACKTEST:
+        path = PACKAGE / "backtest" / f"{name}.py"
+        if not path.exists():
+            continue
+        found[name] = sorted(
+            module
+            for module in imports_of(path)
+            if any(is_inside(module, bad) for bad in US5_FORBIDDEN)
+        )
+
+    assert found["significance"] == []
+    assert {name: bad for name, bad in found.items() if bad} == {}
+
+
+US6_PURE_FILES = (
+    "core/learned.py",
+    "backtest/learning.py",
+    "backtest/calibration.py",
+    "backtest/refit.py",
+    "backtest/drift.py",
+    "backtest/walk_forward_learning.py",
+)
+
+
+def test_learning_and_drift_are_pure_functions() -> None:
+    """Hàm học và hàm đo drift không biết kho, báo cáo hay pipeline (file chưa có thì bỏ qua)."""
+    paths = [PACKAGE / name for name in US6_PURE_FILES if (PACKAGE / name).exists()]
+    found = {
+        module_of(path): sorted(
+            module
+            for module in imports_of(path)
+            if any(is_inside(module, bad) for bad in US5_FORBIDDEN)
+        )
+        for path in paths
+    }
+
+    assert {name: bad for name, bad in found.items() if bad} == {}
+
+
+def test_analyzer_methods_do_not_import_each_other() -> None:
+    found = {}
+    for name in ANALYZER_METHODS:
+        path = PACKAGE / "analyzers" / f"{name}.py"
+        if not path.exists():
+            continue
+        others = [
+            f"stock_analysis.analyzers.{other}" for other in ANALYZER_METHODS if other != name
+        ]
+        found[name] = sorted(
+            module
+            for module in imports_of(path)
+            if any(is_inside(module, other) for other in others)
+        )
+
+    assert found
+    assert {name: bad for name, bad in found.items() if bad} == {}
+
+
 def test_the_check_catches_every_form_of_forbidden_import() -> None:
     sample = """
 import sqlite3

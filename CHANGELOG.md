@@ -4,6 +4,29 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Tự học có người duyệt, drift và safe mode (Phase 2, US6)
+
+- **Tự học mặc định tắt** (`learning.enabled: false`). Khi tắt, dự báo và `model_spec_version` không đổi. Bật lên thì `model_spec_version` đổi một lần.
+- **Tái học theo lịch:** học trọng số và bộ hiệu chỉnh xác suất mỗi 20 phiên, qua sáu rào chắn, rồi **chờ người duyệt**. Lệnh mới: `sa refit`, `sa state list|approve|reject|rollback`. Backtest dùng cùng cách học và viết `learning_report.md`.
+- **Nguồn sửa giá quá khứ:** có cảnh báo, và kết quả chấm liên quan được thay bằng bản “nghi vấn”.
+- **Drift:** mỗi phiên đo dữ liệu, tín hiệu và nhãn dự báo so với giai đoạn phát triển. Đặt ngưỡng bằng `sa monitor calibrate`.
+- **Safe mode:** tạm quay về trạng thái học đã duyệt trước đó khi dữ liệu bất thường; chỉ thoát bằng `sa monitor resume`.
+- **Báo cáo:** thêm `sa report --type weekly` và `--type review`; báo cáo ngày và trang chờ duyệt nêu bản đang dùng, bản chờ và safe mode.
+- **Cảnh báo mới:** `refit_rejected`, `approval_overdue`, `data_revised`, `drift`, `safe_mode`.
+- **Cấu hình mới:** `learning.*`, `monitoring.drift.*`, `monitoring.safe_mode.*`.
+- **Schema cơ sở dữ liệu lên phiên bản 11:** sao lưu trước khi nâng cấp bản chạy thật.
+- Chi tiết: [contracts/learning.md](specs/002-daily-evaluation-dashboard/contracts/learning.md), [contracts/monitoring.md](specs/002-daily-evaluation-dashboard/contracts/monitoring.md), mục “Tự học” trong [docs/operations.md](docs/operations.md).
+
+### Thêm phương pháp phân tích (Phase 2, US5)
+
+- Thêm ba phương pháp `volume_wyckoff`, `patterns`, `quant`, đều **đang tắt**.
+- **Đo phương pháp:** `sa backtest --ablation` (bỏ từng phương pháp, kiểm định có hiệu chỉnh Holm, thống kê từng mô hình nến) và `sa sensitivity` (lưới tham số, cảnh báo overfitting). Không lệnh nào dùng cửa sổ khóa.
+- **Thí nghiệm gắn với cấu trúc:** `sa experiment new` ghi `registered_spec`; `--analyzers` đăng ký cấu trúc ứng viên. Chạy backtest bằng cấu trúc khác bản đăng ký thì bị từ chối.
+- **Schema cơ sở dữ liệu lên phiên bản 10:** sao lưu trước khi nâng cấp bản chạy thật.
+- **Cấu hình mới:** `significance.*`, `sensitivity.*`.
+- **`model_spec_version` của cấu hình mặc định đổi một lần, có chủ đích**, vì đăng ký 7 chỉ báo thống kê mới. Dự báo thật trước đó vẫn được chấm riêng; scorecard tách làm hai, không gộp thống kê. Model spec mới chưa có dải kỳ vọng cho đến lần `sa backtest` đầu.
+- Trước khi đưa lên máy chủ, đọc mục “Triển khai bản đổi model spec” trong `docs/operations.md`.
+
 ### Nguồn dữ liệu thứ hai và cổng chất lượng (Phase 2, US4)
 
 - **Cổng chất lượng chặn phân tích:** mã có lỗi mức `ERROR` hoặc tỷ lệ phiên thiếu vượt ngưỡng trong 20 phiên cuối thì **không có dự báo**; dòng `analyze` là `blocked` kèm lý do, các mã khác vẫn chạy. Tắt bằng `quality.gate.enabled: false`. Cổng không áp cho backtest.
