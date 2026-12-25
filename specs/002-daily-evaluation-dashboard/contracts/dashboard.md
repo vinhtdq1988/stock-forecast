@@ -11,9 +11,9 @@ Dashboard cho người dùng xem dự báo, giải thích và hiệu quả thự
 | View, banner sức khỏe, payload của API | Xong, có test | `web/views.py`, `web/banner.py` |
 | Trang HTML (template) | Xong, có test | `web/render.py`, `web/templates/` |
 | Kho mở chỉ đọc | Xong, có test | `adapters/storage/sqlite/connection.py` |
-| Route HTTP, `sa serve`, `sa auth`, service `web` và `proxy` | **Chưa làm** | Chờ chủ dự án chạy `uv add fastapi uvicorn` và `uv lock` |
-
-Các mục dưới đây mô tả hợp đồng đích. Phần “chưa làm” sẽ được cài theo đúng hợp đồng này.
+| Route HTTP, API | Xong, có test | `web/app.py`, `web/api.py` |
+| `sa serve`, `sa auth` | Xong, có test | `cli/commands/serve.py`, `cli/commands/auth.py` |
+| Service `web` và `proxy`, công cụ triển khai | Xong, có test; chưa nghiệm thu trên máy chủ thật | `docker-compose.yml`, `deploy/Caddyfile`, `ops/deploy/` |
 
 ## Route
 
@@ -28,7 +28,7 @@ Các mục dưới đây mô tả hợp đồng đích. Phần “chưa làm” 
 | `GET /figures/{ngày}/{mã}.svg` | Phiên | Hình đã vẽ sẵn; kiểm ngày và mã theo danh sách cấu hình |
 | `GET /api/...` | Phiên hoặc khóa API | JSON, xem dưới |
 
-Mọi route khác ngoài `/healthz` và `/login` yêu cầu đăng nhập; `/docs` và `/openapi.json` bị tắt. Trang chưa đăng nhập vẫn có chân trang miễn trừ.
+Mọi route khác ngoài `/healthz` và `/login` yêu cầu đăng nhập; chưa đăng nhập thì trang trả màn hình đăng nhập và API trả JSON, đều với mã 401. `/docs` và `/openapi.json` bị tắt. Trang chưa đăng nhập vẫn có chân trang miễn trừ.
 
 ## API
 
@@ -59,7 +59,7 @@ Một mục của `/api/approvals`:
 
 Chỉ có bản chờ của `model_spec_version` hiện hành. Tự học đang tắt thì `items` rỗng, `pending_approvals` là 0 và `safe_mode` là `null`.
 
-Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chuỗi ISO khi trả JSON. Mã hoặc id không có thì trả 404.
+Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chuỗi ISO khi trả JSON. Mã hoặc id không có thì trả 404, tham số sai thì 422. Phản hồi lỗi là `{"lang", "error", "disclaimer"}`.
 
 ## Phiên và cookie
 
@@ -70,7 +70,8 @@ Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chu
 | Hạn | `delivery.dashboard.session_hours` (mặc định 12) |
 | Đăng nhập sai | Quá `login_max_attempts` (5) lần trong `login_window_minutes` (10) thì bị chặn; đăng nhập đúng không bị tính. Thông báo không nói sai tên hay sai mật khẩu |
 | Mật khẩu | Băm `scrypt`, định dạng `scrypt$n$r$p$muối$băm`, so sánh hằng thời gian |
-| Khóa API | Gửi trong tiêu đề của yêu cầu; máy chủ chỉ giữ bản băm |
+| Khóa API | Gửi trong tiêu đề `X-API-Key`; máy chủ chỉ giữ bản băm. Khóa chỉ mở `/api`, không mở trang. Khóa sai cũng tính vào giới hạn đăng nhập sai |
+| Địa chỉ khách | Giới hạn tính theo địa chỉ máy gửi. Sau proxy thì dùng `sa serve --behind-proxy` để lấy địa chỉ do proxy báo |
 
 ## Tiêu đề bảo mật
 
@@ -90,11 +91,18 @@ Chỉ nằm trong `.env` mode 600 trên máy chủ. Không bao giờ vào mã, c
 | Biến | Ghi chú |
 |---|---|
 | `DASHBOARD_USER`, `DASHBOARD_PASSWORD_HASH` | Bản băm `scrypt` do `sa auth hash-password` in ra |
-| `DASHBOARD_SESSION_SECRET` | Khóa ký phiên; deploy tạo một lần và giữ khi cài lại |
+| `DASHBOARD_SESSION_SECRET` | Khóa ký phiên; ít nhất 32 ký tự; deploy tạo một lần và giữ khi cài lại |
 | `API_KEY_HASH` | Bản băm của khóa API do `sa auth new-api-key` tạo |
-| `DASHBOARD_DOMAIN`, `DASHBOARD_PORT` | Tùy chọn, cho service `proxy` |
+| `DASHBOARD_DOMAIN`, `DASHBOARD_PORT` | Tùy chọn. Có `DASHBOARD_PORT` thì service `proxy` mới chạy; `DASHBOARD_DOMAIN` cần `DASHBOARD_PORT=443` |
+| `DASHBOARD_NO_LOGIN` | Tùy chọn, `0` hoặc `1`. `1`: không cần đăng nhập và không cần các biến trên |
 
-Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến. Không có chế độ chạy không xác thực.
+Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
+
+**Chạy không cần đăng nhập** (`DASHBOARD_NO_LOGIN=1`) chỉ dành cho lúc xem qua đường hầm SSH:
+
+- Chỉ trả lời yêu cầu có `Host` là `localhost`, `127.0.0.1` hoặc `::1`; tên khác bị trả 403.
+- `scripts/deploy.py` từ chối khi có `DASHBOARD_PORT` hoặc `DASHBOARD_DOMAIN`.
+- Mọi người đăng nhập được vào máy chủ đều xem được dashboard.
 
 ## Trang
 

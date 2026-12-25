@@ -22,7 +22,7 @@ Yêu cầu nằm trong [deploy/requirements.yaml](../deploy/requirements.yaml); 
 | CPU | 2 vCPU |
 | RAM | 2 GB (máy báo từ 1,9 GiB trở lên vẫn đạt). Máy ít RAM có thể hết bộ nhớ khi dựng image; nếu gặp, thêm swap |
 | Đĩa | còn trống 8 GiB |
-| Cổng | Không đòi cổng nào còn trống (hệ thống chưa mở cổng ra ngoài; dashboard ở đợt sau sẽ thêm yêu cầu); SSH ở cổng 22 |
+| Cổng | SSH ở cổng 22. Khi bật dashboard: cổng 8000 (chỉ nội bộ máy chủ) và cổng `DASHBOARD_PORT` nếu mở ra ngoài |
 | Phần mềm | Docker và `docker compose` (có thể để công cụ tự cài) |
 
 Người dùng đăng nhập phải là `root`, hoặc có `sudo` không hỏi mật khẩu.
@@ -40,7 +40,7 @@ Làm trên **máy của bạn**, trong thư mục dự án, sau khi đã commit 
    ```
 
 2. Nếu muốn bật sao lưu, đặt thêm các biến ở [deploy/server.env.example](../deploy/server.env.example) (`RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, và khóa truy cập kho nếu là S3). Công cụ ghi chúng vào `/opt/stock-analysis/.env` trên máy chủ với quyền 600.
-3. Công cụ cần thư viện SSH `paramiko`. Nhóm phụ thuộc `deploy` chưa được khóa trong `uv.lock` (xem “Việc chờ chủ dự án” trong [tasks.md](../specs/002-daily-evaluation-dashboard/tasks.md)); trong lúc chờ, cài tạm bằng `uv pip install paramiko`.
+3. Cài thư viện SSH cho công cụ: `uv sync --group deploy`.
 4. Kiểm tra máy chủ mà chưa cài gì:
 
    ```
@@ -79,7 +79,7 @@ Sau bước này không cần `STOCK_PASS` nữa. Cần khóa riêng nằm cạn
 /opt/stock-analysis/
 ├── data/      dữ liệu: cơ sở dữ liệu, kho thô, báo cáo, log. Không bao giờ bị xóa khi cài lại
 ├── config/    cấu hình của máy chủ. Cài lại chỉ chép thêm file còn thiếu, không ghi đè
-├── .env       bí mật của kho sao lưu, quyền 600
+├── .env       bí mật của kho sao lưu và dashboard, quyền 600. Cài lại chỉ thay biến bạn đặt lần đó
 └── release/   mã nguồn của lần cài gần nhất (thay mới mỗi lần), chứa docker-compose.yml
 ```
 
@@ -166,6 +166,61 @@ SC-004 đòi ít nhất một lần tái học tự chạy qua rào chắn, đư
 - Mốc học cách nhau 20 phiên, và dự báo sau khi duyệt chỉ có ở phiên kế tiếp, nên cần khoảng 21 phiên.
 - Dữ liệu học có sẵn từ Phase 1 giúp lần đầu có thể đến sớm hơn. Báo cáo nghiệm thu phải ghi ngày bật, ngày tái học, ngày duyệt và phiên đầu tiên dùng bản mới.
 - `sa refit` chạy tay **không** tính là “tự chạy”.
+
+## Dashboard
+
+Dashboard là trang web **chỉ đọc**: xem dự báo, giải thích, hiệu quả thực tế và bản chờ duyệt. Duyệt vẫn làm bằng dòng lệnh. Mặc định dashboard tắt. Route, API và quy tắc bảo mật xem [contracts/dashboard.md](../specs/002-daily-evaluation-dashboard/contracts/dashboard.md).
+
+### Bật dashboard
+
+Làm trên máy của bạn, trong cùng cửa sổ PowerShell đã đặt ba biến `STOCK_*`.
+
+1. Tạo bản băm mật khẩu (ít nhất 12 ký tự, gõ ẩn): `uv run sa auth hash-password`.
+2. Tạo khóa API: `uv run sa auth new-api-key`. Khóa chỉ hiện một lần, hãy cất vào trình quản lý mật khẩu.
+3. Đặt ba biến. Dùng **nháy đơn**, vì bản băm có ký tự `$`:
+
+   ```powershell
+   $env:DASHBOARD_USER = '<tên đăng nhập>'
+   $env:DASHBOARD_PASSWORD_HASH = '<bản băm ở bước 1>'
+   $env:API_KEY_HASH = '<bản băm ở bước 2>'
+   ```
+
+4. Chọn cách truy cập ở bảng dưới, rồi chạy `uv run python scripts/deploy.py`.
+
+Công cụ tự tạo khóa ký phiên và giữ nó khi cài lại. Lần cài sau không cần đặt lại các biến này.
+
+### Bật không cần mật khẩu
+
+Khi chỉ xem qua đường hầm SSH, có thể bỏ qua ba biến trên:
+
+```powershell
+$env:DASHBOARD_NO_LOGIN = '1'
+uv run python scripts/deploy.py
+```
+
+Dashboard khi đó chỉ mở được ở `localhost`. Ai đăng nhập được vào máy chủ đều xem được. Trước khi mở ra ngoài, hãy đặt `DASHBOARD_NO_LOGIN = '0'` cùng ba biến đăng nhập; công cụ từ chối mở cổng khi chưa có đăng nhập.
+
+### Chọn cách truy cập
+
+| Cách | Đặt thêm | Mở bằng | Lưu ý |
+|---|---|---|---|
+| Đường hầm SSH (mặc định, kín nhất) | Không | `ssh -L 8000:127.0.0.1:8000 <người dùng>@<máy chủ>`, rồi `http://localhost:8000` | Không mở cổng nào. Dùng Chrome, Edge hoặc Firefox; Safari không gửi cookie bảo mật qua `http` |
+| HTTPS, chứng chỉ tự ký | `DASHBOARD_PORT=8443` | `https://<máy chủ>:8443` | Trình duyệt cảnh báo chứng chỉ ở lần đầu |
+| HTTPS, tên miền | `DASHBOARD_DOMAIN` và `DASHBOARD_PORT=443` | `https://<tên miền>` | Tên miền phải trỏ về máy chủ, cổng 443 phải trống |
+
+Hai cách sau cho **cả Internet** thấy trang đăng nhập. Tường lửa `ufw` không chặn được cổng do Docker mở; muốn giới hạn người vào thì dùng tường lửa của nhà cung cấp VPS.
+
+### Đổi mật khẩu, xoay khóa, tắt
+
+| Việc | Cách làm |
+|---|---|
+| Đổi mật khẩu | Làm lại bước 1, đặt `DASHBOARD_PASSWORD_HASH`, chạy lại `scripts/deploy.py` |
+| Xoay khóa API | Làm lại bước 2, đặt `API_KEY_HASH`, chạy lại `scripts/deploy.py`. Khóa cũ hết hiệu lực ngay |
+| Đăng xuất mọi thiết bị | Đặt `DASHBOARD_SESSION_SECRET` bằng một chuỗi ngẫu nhiên mới từ 32 ký tự, chạy lại `scripts/deploy.py`. Nên làm cả khi đổi mật khẩu vì lộ |
+| Đóng cổng ra ngoài | Trên máy chủ: `docker compose stop proxy`, rồi xóa `DASHBOARD_PORT`, `DASHBOARD_DOMAIN` và sửa `COMPOSE_PROFILES='dashboard'` trong `.env` |
+| Tắt hẳn | Trên máy chủ: `docker compose stop web proxy`, rồi xóa các dòng `DASHBOARD_*`, `API_KEY_HASH`, `COMPOSE_PROFILES` trong `.env` |
+
+Quên mật khẩu thì đặt mật khẩu mới; không có cách xem lại mật khẩu cũ. Log riêng của dashboard nằm ở `data/logs/web/`, có ghi địa chỉ của mỗi lần đăng nhập sai.
 
 ## Xem log
 
@@ -312,6 +367,9 @@ docker compose exec app sa backup verify    # kiểm kho toàn vẹn và giải 
 | Container `unhealthy` hoặc cứ khởi động lại | `docker compose logs app`; thường do `config/local.yaml` sai cú pháp |
 | `sa run loop` báo lỗi ở bước `analysis_setup` hoặc `git` | Image dựng thiếu commit; chạy lại `scripts/deploy.py` |
 | Sao lưu báo thiếu `RESTIC_REPOSITORY` hoặc `RESTIC_PASSWORD` | Đặt hai biến rồi chạy lại `scripts/deploy.py` để ghi `.env` |
+| Dashboard báo “đang bị chiếm” cổng khi cài | Phần mềm khác đang dùng cổng đó; chọn `DASHBOARD_PORT` khác |
+| Dashboard trả trang lỗi 500 | `docker compose logs web`; thường do cơ sở dữ liệu chưa nâng cấp, chạy `docker compose exec app sa db migrate` |
+| Đăng nhập đúng vẫn bị báo thử quá nhiều lần | Chờ `delivery.dashboard.login_window_minutes` phút (mặc định 10) |
 | Đĩa đầy | `docker system prune -f` (bỏ image cũ), kiểm `data/logs` và `data/artifacts` |
 | Mất quyền đăng nhập sau `--harden` | Dùng bảng điều khiển (console) của nhà cung cấp VPS, xóa `/etc/ssh/sshd_config.d/00-stock-analysis-hardening.conf`, chạy `systemctl reload ssh` |
 
@@ -340,3 +398,6 @@ Các mục dưới đây cần máy chủ thật nên không có test tự độ
 - [ ] **SC-002:** 14 phiên liên tiếp tự chạy không can thiệp, đếm bằng `sa health` và `sa alerts list --all`.
 - [ ] **SC-004:** một lần tái học tự chạy qua rào chắn, được duyệt, được áp dụng; đã thử khôi phục. Cách đếm phiên ở mục “Tự học”.
 - [ ] **Dựng lại image:** dữ liệu còn nguyên sau khi dựng lại container; job `docker` ở CI xanh.
+- [ ] **Dashboard:** đăng nhập được từ ngoài qua cách đã chọn; trang mở dưới 2 giây và đọc được trên điện thoại thật.
+- [ ] **SC-006:** dừng container `app`, sau một phiên banner báo dữ liệu cũ.
+- [ ] **RAM:** `docker stats` cho thấy `web` và `proxy` còn xa giới hạn (512 MB và 128 MB).

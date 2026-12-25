@@ -66,6 +66,7 @@ Không cần nhập cổ tức hay phát hành thêm trước. Chỗ nào chưa 
 | `sa experiment` | Đăng ký và xem thí nghiệm backtest |
 | `sa backtest` | Kiểm định trên quá khứ và ghi báo cáo |
 | `sa report --run-id <mã>` | In lại báo cáo của một lần backtest |
+| `sa serve` | Chạy dashboard chỉ đọc; cách bật xem [docs/operations.md](docs/operations.md#dashboard) |
 | `sa plugins list`, `sa indicators list` | Xem phương pháp, chỉ báo và nguồn dữ liệu đang có |
 | `sa config show` | Xem cấu hình đang dùng |
 

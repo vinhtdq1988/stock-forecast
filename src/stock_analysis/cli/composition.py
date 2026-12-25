@@ -34,7 +34,7 @@ from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.adapters.storage.raw_store import FileRawStore
 from stock_analysis.adapters.storage.run_lock import FileRunLock
 from stock_analysis.adapters.storage.signal_cache import FileSignalCache
-from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
+from stock_analysis.adapters.storage.sqlite.repository import RequestRepository, SqliteRepository
 from stock_analysis.adapters.system_clock import SystemClock
 from stock_analysis.adapters.system_probe import SystemDiskProbe
 from stock_analysis.aggregators.frame import FRAME_VERSION
@@ -81,6 +81,8 @@ from stock_analysis.pipeline.scorecard import ScorecardResult, run_scorecard
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.plugin_discovery import discover_plugins
 from stock_analysis.reporting.locales import explain_templates, load_locales, reason_codes_of
+from stock_analysis.web.context import DashboardContext
+from stock_analysis.web.settings import DashboardCredentials
 
 # Module trong các gói này tự đăng ký plugin khi được import.
 BUILTIN_PLUGIN_PACKAGES = (
@@ -637,6 +639,29 @@ class AppContext:
             grid_factory=self._grid_factory,
         )
 
+    @contextmanager
+    def dashboard_repository(self) -> Iterator[SqliteRepository]:
+        """Một kết nối chỉ đọc cho một yêu cầu web. Mỗi yêu cầu chạy ở một luồng riêng, còn kết
+        nối SQLite chỉ dùng được trong luồng đã mở nó."""
+        repository = RequestRepository(self.repository.path)
+        try:
+            yield repository
+        finally:
+            repository.close()
+
+    def dashboard(self, credentials: DashboardCredentials | None) -> DashboardContext:
+        """Những thứ `create_app` cần để phục vụ dashboard."""
+        return DashboardContext(
+            open_repository=self.dashboard_repository,
+            config=self.config,
+            calendar=self.calendar,
+            clock=self.clock,
+            locales=load_locales(),
+            reports_dir=self.reports_dir,
+            current_version=self.model_spec_version,
+            credentials=credentials,
+        )
+
     def _version_of(self, config: AppConfig) -> ConfigVersion:
         return ConfigVersion(
             config_version=config_version(config, self.files),
@@ -647,17 +672,25 @@ class AppContext:
 
 
 @contextmanager
-def open_app(config_path: Path | None, *, base_dir: Path = Path(".")) -> Iterator[AppContext]:
+def open_app(
+    config_path: Path | None, *, base_dir: Path = Path("."), read_only: bool = False
+) -> Iterator[AppContext]:
     """Nạp cấu hình và mở mọi thứ cần thiết; đóng lại khi ra khỏi khối lệnh.
 
     Đường dẫn tương đối trong cấu hình được hiểu theo `base_dir`, thư mục gốc của dự án.
+
+    `read_only` dành cho dashboard: kho từ chối mọi lệnh ghi, và log nằm ở thư mục con `web` vì hai
+    tiến trình không được xoay vòng cùng một file log.
     """
     config = load_config(config_path, base_dir=base_dir)
+    log_dir = base_dir / config.logging.dir
+    if read_only:
+        log_dir /= "web"
     config = config.model_copy(
-        update={"logging": config.logging.model_copy(update={"dir": base_dir / config.logging.dir})}
+        update={"logging": config.logging.model_copy(update={"dir": log_dir})}
     )
     close_logging = setup_logging(config.logging, timezone=config.market_rules.timezone)
-    repository = SqliteRepository(base_dir / config.storage.db_path)
+    repository = SqliteRepository(base_dir / config.storage.db_path, read_only=read_only)
     try:
         load_plugins(base_dir / PLUGINS_DIR)
         check_plugins(config)

@@ -36,6 +36,7 @@ from stock_analysis.ops.deploy.preflight import (
     load_requirements,
 )
 from stock_analysis.ops.deploy.remote import SERVER, DeployError, Remote
+from stock_analysis.ops.deploy.server_env import PUBLIC_VARIABLES
 from stock_analysis.ops.deploy.settings import DeploySettings, read_settings
 
 CONFIRM_WORD = "GIA CO"
@@ -122,10 +123,11 @@ def read_env_names(example: Path) -> list[str]:
 
 
 def collect_env_values(names: Sequence[str], environ: Mapping[str, str]) -> dict[str, str]:
-    """Giá trị của các biến có đặt ở máy này; được đăng ký với bộ che bí mật."""
+    """Giá trị của các biến có đặt ở máy này; bí mật được đăng ký với bộ che."""
     values = {name: environ[name] for name in names if environ.get(name)}
-    for value in values.values():
-        register_secret_value(value)
+    for name, value in values.items():
+        if name not in PUBLIC_VARIABLES:
+            register_secret_value(value)
     return values
 
 

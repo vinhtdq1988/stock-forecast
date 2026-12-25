@@ -49,25 +49,49 @@ def hash_password(password: str) -> str:
     return f"{_SCHEME}${_N}${_R}${_P}${_b64(salt)}${_b64(digest)}"
 
 
-def verify_password(password: str, stored: str) -> bool:
-    """Mật khẩu có khớp bản băm không. Bản băm hỏng định dạng thì trả `False`, không ném lỗi."""
+def _parse(stored: str) -> tuple[int, int, int, bytes, bytes] | None:
+    """`(n, r, p, muối, băm)`, hoặc `None` khi bản băm hỏng định dạng hay đòi quá nhiều bộ nhớ."""
     try:
         scheme, n_text, r_text, p_text, salt_text, digest_text = stored.split("$")
         n, r, p = int(n_text), int(r_text), int(p_text)
         salt, expected = _unb64(salt_text), _unb64(digest_text)
-        if (
-            scheme != _SCHEME
-            or not (1 < n <= _MAX_N and n & (n - 1) == 0)
-            or not (1 <= r <= _MAX_R)
-            or not (1 <= p <= _MAX_P)
-            or not salt
-            or len(expected) != _KEY_BYTES
-        ):
-            return False
+    except (ValueError, binascii.Error):
+        return None
+    if (
+        scheme != _SCHEME
+        or not (1 < n <= _MAX_N and n & (n - 1) == 0)
+        or not (1 <= r <= _MAX_R)
+        or not (1 <= p <= _MAX_P)
+        or not salt
+        or len(expected) != _KEY_BYTES
+    ):
+        return None
+    return n, r, p, salt, expected
+
+
+def is_hash(stored: str) -> bool:
+    """`stored` có đúng dạng bản băm mà `hash_password` tạo ra không."""
+    return _parse(stored) is not None
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """Mật khẩu có khớp bản băm không. Bản băm hỏng định dạng thì trả `False`, không ném lỗi."""
+    parsed = _parse(stored)
+    if parsed is None:
+        return False
+    n, r, p, salt, expected = parsed
+    try:
         actual = _scrypt(password, salt, n, r, p)
-    except (ValueError, binascii.Error, MemoryError):
+    except (ValueError, MemoryError):
         return False
     return hmac.compare_digest(actual, expected)
+
+
+def verify_login(user: str, password: str, *, expected_user: str, stored: str) -> bool:
+    """Đúng cả tên và mật khẩu. Luôn băm mật khẩu, kể cả khi sai tên, để thời gian trả lời không
+    cho biết tên nào có thật."""
+    same_user = hmac.compare_digest(user.encode("utf-8"), expected_user.encode("utf-8"))
+    return verify_password(password, stored) and same_user
 
 
 def new_api_key() -> str:

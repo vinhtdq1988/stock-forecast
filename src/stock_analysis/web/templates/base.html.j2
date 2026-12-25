@@ -42,7 +42,7 @@ svg, img { max-width: 100%; height: auto; }
 {% endif %}
 <span class="spacer"></span>
 <a href="{{ path }}?lang={{ other_lang }}" hreflang="{{ other_lang }}">{% if other_lang == 'en' %}{{ t('lang.en') }}{% else %}{{ t('lang.vi') }}{% endif %}</a>
-{% if banner is not none %}
+{% if banner is not none and with_logout %}
 <form method="post" action="/logout"><button type="submit">{{ t('nav.logout') }}</button></form>
 {% endif %}
 </nav>

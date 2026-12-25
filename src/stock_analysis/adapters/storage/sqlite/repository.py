@@ -3,6 +3,8 @@
 import sqlite3
 from pathlib import Path
 
+import pandas as pd
+
 from stock_analysis.adapters.storage.sqlite import migrator
 from stock_analysis.adapters.storage.sqlite.actions import SqliteActions
 from stock_analysis.adapters.storage.sqlite.alerts import SqliteAlerts
@@ -68,3 +70,20 @@ class SqliteRepository(
             target.execute("PRAGMA journal_mode = DELETE")
         finally:
             target.close()
+
+
+class RequestRepository(SqliteRepository):
+    """Kho chỉ đọc sống trong **một** yêu cầu web: giá của mỗi mã chỉ đọc từ đĩa một lần.
+
+    Một trang hỏi cùng chuỗi giá nhiều lần (banner, tổng quan, tình trạng dữ liệu). Kho đóng ngay
+    sau yêu cầu nên bản nhớ không bao giờ cũ hơn trang đang xem.
+    """
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, read_only=True)
+        self._bars: dict[str, pd.DataFrame] = {}
+
+    def load_bars(self, symbol: str) -> pd.DataFrame:
+        if symbol not in self._bars:
+            self._bars[symbol] = super().load_bars(symbol)
+        return self._bars[symbol].copy()

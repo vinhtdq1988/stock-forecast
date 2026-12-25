@@ -14,7 +14,7 @@ from typing import Any, Literal
 import yaml
 
 from stock_analysis.core.errors import ConfigError
-from stock_analysis.ops.deploy.remote import CommandOutput, Remote
+from stock_analysis.ops.deploy.remote import CommandOutput, Remote, privilege_prefix
 
 KIB_PER_GIB = 1024 * 1024
 # Thư mục cài đặt nằm trên ổ nào thì đo ổ đó.
@@ -28,6 +28,9 @@ _KNOWN_KEYS = {
     "ports_free",
     "timezone",
 }
+# Nhãn Docker Compose gắn cho container chạy từ thư mục cài của hệ thống.
+OWN_CONTAINERS = "com.docker.compose.project.working_dir=/opt/stock-analysis/release"
+_PUBLISHED_PORT = re.compile(r":(\d+)->")
 _DOCKER_VERSION = re.compile(r"Docker version ([^\s,]+)")
 
 CheckStatus = Literal["ok", "fail", "warn"]
@@ -205,7 +208,8 @@ def collect_facts(remote: Remote) -> ServerFacts:
 
     done = remote.run("ss -ltnH")
     if done.ok:
-        values["listening_ports"] = frozenset(_listening_ports(done.stdout))
+        # Cài lại: cổng do chính hệ thống này đang mở không phải là bị chiếm.
+        values["listening_ports"] = frozenset(_listening_ports(done.stdout) - _own_ports(remote))
         values["ports_known"] = True
     else:
         problems["ports"] = _why(done)
@@ -215,6 +219,15 @@ def collect_facts(remote: Remote) -> ServerFacts:
         values["timezone"] = done.stdout.strip()
 
     return ServerFacts(**values, problems=problems)
+
+
+def _own_ports(remote: Remote) -> set[int]:
+    """Cổng mà các container của lần cài trước đang mở; rỗng khi chưa cài hoặc không hỏi được."""
+    done = remote.run(
+        f"{privilege_prefix(remote)}docker ps --filter label={OWN_CONTAINERS} "
+        "--format '{{.Ports}}'"
+    )
+    return {int(port) for port in _PUBLISHED_PORT.findall(done.stdout)} if done.ok else set()
 
 
 def _listening_ports(text: str) -> set[int]:

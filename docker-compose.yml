@@ -1,7 +1,12 @@
-# Một service chạy `sa run loop`. Thư mục gốc trên máy chủ là /opt/stock-analysis:
+# Thư mục gốc trên máy chủ là /opt/stock-analysis:
 #   data/    dữ liệu, giữ nguyên khi cài lại
 #   config/  cấu hình của máy chủ (config/local.yaml đặt backup.enabled: true)
 #   .env     bí mật (mode 600), do scripts/deploy.py ghi
+#
+# `app` luôn chạy. Hai service của dashboard chỉ chạy khi `.env` bật profile tương ứng
+# (COMPOSE_PROFILES, do scripts/deploy.py đặt theo các biến đã có):
+#   dashboard         `web`, chỉ máy chủ truy cập được (xem từ ngoài qua đường hầm SSH)
+#   dashboard-public  thêm `proxy`, mở một cổng HTTPS ra ngoài
 services:
   app:
     build:
@@ -16,3 +21,47 @@ services:
     volumes:
       - /opt/stock-analysis/data:/app/data
       - /opt/stock-analysis/config:/app/config
+
+  web:
+    profiles: ["dashboard"]
+    image: stock-analysis:latest
+    command: ["sa", "serve", "--host", "0.0.0.0", "--behind-proxy"]
+    restart: unless-stopped
+    # Chỉ các biến của dashboard, không phải cả `.env`: khóa của kho sao lưu không vào đây.
+    environment:
+      - DASHBOARD_NO_LOGIN
+      - DASHBOARD_USER
+      - DASHBOARD_PASSWORD_HASH
+      - DASHBOARD_SESSION_SECRET
+      - API_KEY_HASH
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Không gắn `:ro`: đọc SQLite ở chế độ WAL cần ghi file `-shm`. Kho được mở chỉ đọc trong mã.
+      - /opt/stock-analysis/data:/app/data
+      - /opt/stock-analysis/config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 1m
+      timeout: 10s
+      start_period: 1m
+      retries: 3
+
+  proxy:
+    profiles: ["dashboard-public"]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      DASHBOARD_HOST: ${DASHBOARD_DOMAIN:-dashboard.internal}
+      # Có tên miền thì xin chứng chỉ thật, không có thì dùng chứng chỉ tự ký.
+      DASHBOARD_TLS: ${DASHBOARD_DOMAIN:+public}
+    mem_limit: 128m
+    ports:
+      - "${DASHBOARD_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:

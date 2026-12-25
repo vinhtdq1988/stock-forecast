@@ -1,0 +1,35 @@
+# Cổng HTTPS duy nhất ra ngoài của dashboard; mọi yêu cầu chuyển cho service `web`.
+#
+# Hai chế độ, chọn theo DASHBOARD_DOMAIN (docker-compose.yml đặt hai biến bên dưới):
+#   không có tên miền  chứng chỉ tự ký, vào bằng https://<địa chỉ máy chủ>:8443
+#   có tên miền        chứng chỉ thật; cần DASHBOARD_PORT=443 vì nơi cấp chứng chỉ gọi vào cổng 443
+{
+	admin off
+	https_port 8443
+	# Không mở cổng 80: máy chủ dùng cổng đó cho phần mềm khác.
+	auto_https disable_redirects
+	# Không đụng tới kho chứng chỉ tin cậy của máy đang chạy.
+	skip_install_trust
+	# Vào bằng địa chỉ IP thì trình duyệt không gửi tên; dùng chứng chỉ của tên này.
+	default_sni {$DASHBOARD_HOST}
+}
+
+(tls_) {
+	tls internal
+}
+
+(tls_public) {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+}
+
+# Địa chỉ thứ hai nhận mọi tên còn lại, để vào được bằng IP. Chỉ có chứng chỉ cho tên thứ nhất,
+# nên người lạ không bắt máy chủ tạo thêm chứng chỉ được.
+https://{$DASHBOARD_HOST}, https:// {
+	import tls_{$DASHBOARD_TLS}
+	encode gzip
+	reverse_proxy web:8000
+}

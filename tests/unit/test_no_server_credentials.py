@@ -25,12 +25,22 @@ HOST = "203.0.113.77"
 USER = "tk-van-hanh-zq81"
 PASSWORD = "Mk-Ssh-Zq81-Rat-La"
 SECRETS = (HOST, USER, PASSWORD)
+PASSWORD_HASH = "scrypt$16384$8$1$TXVvaVpxODE=$QmFtWnE4MQ=="
+API_KEY_HASH = "scrypt$16384$8$1$TXVvaUtob2E=$QmFtS2hvYQ=="
+SESSION_SECRET = "Khoa-Ky-Phien-Zq81-Rat-La-Du-Ba-Muoi-Hai"
+OLD_SECRET = "Khoa-Nguon-Cu-Zq81-Rat-La"
+# Chỉ được có trong `.env` gửi lên máy chủ, không ở nơi nào người khác nhìn thấy.
+DASHBOARD_SECRETS = (PASSWORD_HASH, API_KEY_HASH, SESSION_SECRET, OLD_SECRET)
 ENVIRON = {
     "STOCK_IP": HOST,
     "STOCK_USER": USER,
     "STOCK_PASS": PASSWORD,
     "RESTIC_REPOSITORY": "s3:https://kho.example/bucket",
     "RESTIC_PASSWORD": "Mk-Kho-Zq81-Rat-La",
+    "DASHBOARD_USER": "nguoi-xem-zq81",
+    "DASHBOARD_PASSWORD_HASH": PASSWORD_HASH,
+    "API_KEY_HASH": API_KEY_HASH,
+    "DASHBOARD_SESSION_SECRET": SESSION_SECRET,
 }
 LEAKY = f"ssh: connect to host {HOST} port 22: refused; user {USER}; password {PASSWORD}"
 
@@ -202,6 +212,36 @@ def test_raw_command_output_is_what_hides_the_secret_not_the_fake() -> None:
     done: CommandOutput = remote.run("docker compose build")
 
     assert all(secret in done.stderr for secret in SECRETS)
+
+
+def test_dashboard_secrets_reach_only_the_env_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    remote = healthy_server()
+    remote.prepend("cat /opt/stock-analysis/.env", stdout=f"SA_X__API_KEY={OLD_SECRET}\n")
+    remote.prepend(
+        "docker compose build", stderr=" ".join(["lỗi", *DASHBOARD_SECRETS]), exit_code=1
+    )
+    session = Session(tmp_path, remote)
+
+    assert session.run() == 1
+
+    sent = {path: data.decode("utf-8", "replace") for path, (data, _) in remote.files.items()}
+    env = sent.pop("/tmp/stock-analysis-server.env")
+    captured = capsys.readouterr()
+    seen = "\n".join([captured.out, captured.err, caplog.text, *remote.commands, *sent.values()])
+    for value in DASHBOARD_SECRETS:
+        assert value in env
+        assert value not in seen
+
+
+def test_the_env_example_has_names_only() -> None:
+    text = (ROOT / "deploy" / "server.env.example").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+
+    assert "DASHBOARD_PASSWORD_HASH=" in lines
+    assert [line for line in lines if not line.endswith("=")] == []
 
 
 # --- (b) quét file được git theo dõi -----------------------------------------------------------

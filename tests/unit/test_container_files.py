@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from stock_analysis.web.settings import NO_LOGIN_VARIABLE, REQUIRED_VARIABLES
 from tests.helpers.pipeline_world import ROOT
 
 GIB = 1024**3
@@ -167,6 +168,63 @@ def test_compose_mounts_data_and_config_from_the_server_directory(compose: dict[
 
     assert any(v.startswith("/opt/stock-analysis/data:") for v in volumes)
     assert any(v.startswith("/opt/stock-analysis/config:") for v in volumes)
+
+
+def service(compose: dict[str, Any], name: str) -> dict[str, Any]:
+    found = compose["services"][name]
+    assert isinstance(found, dict)
+    return found
+
+
+def test_the_dashboard_runs_only_when_its_profile_is_on(compose: dict[str, Any]) -> None:
+    assert "profiles" not in app_service(compose)
+    assert service(compose, "web")["profiles"] == ["dashboard"]
+    assert service(compose, "proxy")["profiles"] == ["dashboard-public"]
+
+
+def test_the_web_service_is_reachable_only_from_the_server_itself(compose: dict[str, Any]) -> None:
+    web = service(compose, "web")
+
+    assert web["ports"] == ["127.0.0.1:8000:8000"]
+    assert web["command"][:2] == ["sa", "serve"]
+    assert "--behind-proxy" in web["command"]
+    assert "/healthz" in str(web["healthcheck"]["test"])
+
+
+def test_the_web_service_gets_only_its_own_variables_by_name(compose: dict[str, Any]) -> None:
+    web = service(compose, "web")
+
+    assert "env_file" not in web
+    assert set(web["environment"]) == {*REQUIRED_VARIABLES, NO_LOGIN_VARIABLE}
+
+
+def test_only_the_proxy_opens_a_port_to_the_outside(compose: dict[str, Any]) -> None:
+    public = [
+        name
+        for name, item in compose["services"].items()
+        if any(not str(port).startswith("127.0.0.1:") for port in item.get("ports", []))
+    ]
+
+    assert public == ["proxy"]
+    assert service(compose, "proxy")["ports"] == ["${DASHBOARD_PORT:-8443}:8443"]
+
+
+def test_every_dashboard_service_has_a_small_memory_limit(compose: dict[str, Any]) -> None:
+    for name in ("web", "proxy"):
+        assert memory_bytes(service(compose, name)["mem_limit"]) <= GIB // 2
+
+
+def test_the_proxy_image_is_pinned(compose: dict[str, Any]) -> None:
+    assert re.fullmatch(r"caddy:\d+\.\d+\.\d+-alpine", service(compose, "proxy")["image"])
+
+
+def test_the_caddyfile_uses_tls_and_forwards_to_the_web_service() -> None:
+    text = (ROOT / "deploy" / "Caddyfile").read_text(encoding="utf-8")
+
+    assert "tls internal" in text
+    assert "reverse_proxy web:8000" in text
+    assert "http://" not in text
+    assert not SECRET_VALUE.search(text)
 
 
 def test_compose_holds_no_secret_value() -> None:

@@ -5,7 +5,7 @@ Cấu trúc trên máy chủ:
     /opt/stock-analysis/
         data/       dữ liệu; **không bao giờ** bị xóa hay ghi đè khi cài lại
         config/     cấu hình của máy chủ; chỉ chép thêm file còn thiếu
-        .env        bí mật của kho sao lưu (mode 600)
+        .env        bí mật của kho sao lưu và dashboard (mode 600); chỉ thay biến được đặt
         release/    mã nguồn của lần cài gần nhất (thay mới mỗi lần)
 
 Cài lại chỉ thay `release/` và dựng lại image.
@@ -14,8 +14,9 @@ Cài lại chỉ thay `release/` và dựng lại image.
 import re
 import shlex
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from stock_analysis.logging_setup import register_secret_value
 from stock_analysis.ops.deploy.preflight import (
     Check,
     PreflightReport,
@@ -23,6 +24,15 @@ from stock_analysis.ops.deploy.preflight import (
     run_preflight,
 )
 from stock_analysis.ops.deploy.remote import SERVER, DeployError, Remote, privilege_prefix, require
+from stock_analysis.ops.deploy.server_env import (
+    PROXY_SERVICE,
+    PUBLIC_VARIABLES,
+    ServerEnv,
+    dashboard_ports,
+    env_text,
+    merge_env,
+    parse_env,
+)
 
 ROOT_DIR = "/opt/stock-analysis"
 DATA_DIR = f"{ROOT_DIR}/data"
@@ -36,7 +46,6 @@ _STAGED_ARCHIVE = "/tmp/stock-analysis-release.tar.gz"
 _STAGED_ENV = "/tmp/stock-analysis-server.env"
 _STAGED_DOCKER_SCRIPT = "/tmp/stock-analysis-install-docker.sh"
 _COMMIT = re.compile(r"[0-9a-f]{40}")
-_VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 BUILD_TIMEOUT = 60 * 60.0
 DOCKER_INSTALL_TIMEOUT = 30 * 60.0
 
@@ -90,21 +99,6 @@ class DeployReport:
 
 def describe(checks: tuple[Check, ...]) -> str:
     return "\n".join(f"  - {check.detail}" for check in checks)
-
-
-def _env_text(values: Mapping[str, str]) -> str:
-    """Nội dung `.env`. Giá trị đặt trong nháy đơn để Docker Compose không diễn giải `$`."""
-    lines = []
-    for name, value in values.items():
-        if not _VARIABLE.fullmatch(name):
-            raise DeployError(f"Tên biến không hợp lệ: {name}")
-        if "'" in value or "\n" in value or "\r" in value:
-            raise DeployError(
-                f"Giá trị của {name} có dấu nháy đơn hoặc xuống dòng nên không ghi an toàn được "
-                "vào .env; hãy đổi giá trị"
-            )
-        lines.append(f"{name}='{value}'\n")
-    return "".join(lines)
 
 
 def _blocking(report: PreflightReport, options: DeployOptions) -> tuple[Check, ...]:
@@ -168,25 +162,45 @@ def _seed_config(remote: Remote, prefix: str) -> None:
     require(remote.run(f"{prefix}sh -c {shlex.quote(script)}"), "chép cấu hình")
 
 
-def _write_env(remote: Remote, prefix: str, values: Mapping[str, str]) -> None:
-    if values:
-        remote.put(_env_text(values).encode("utf-8"), _STAGED_ENV, mode=0o600)
+def _read_env(remote: Remote, prefix: str) -> str:
+    """`.env` đang có trên máy chủ, rỗng khi chưa có. Đọc lỗi thì dừng: ghi đè mà không biết nội
+    dung cũ sẽ làm mất bí mật. Mọi giá trị đọc được đều được đăng ký với bộ che."""
+    command = f"test ! -e {ENV_FILE} || cat {ENV_FILE}"
+    text = require(
+        remote.run(f"{prefix}sh -c {shlex.quote(command)}"), "đọc file .env đang có"
+    ).stdout
+    for name, value in parse_env(text).items():
+        if name not in PUBLIC_VARIABLES:
+            register_secret_value(value)
+    return text
+
+
+def _write_env(remote: Remote, prefix: str, existing: str, env: ServerEnv) -> None:
+    if env.text != existing:
+        remote.put(env.text.encode("utf-8"), _STAGED_ENV, mode=0o600)
         require(remote.run(f"{prefix}install -m 600 {_STAGED_ENV} {ENV_FILE}"), "ghi file .env")
         remote.run(f"rm -f {_STAGED_ENV}")
     else:
-        # Không có giá trị mới: giữ .env sẵn có, hoặc tạo file rỗng để compose đọc được.
+        # Không có gì mới: giữ .env sẵn có, hoặc tạo file rỗng để compose đọc được.
         create = f"test -e {ENV_FILE} || (umask 077 && : > {ENV_FILE})"
         require(remote.run(f"{prefix}sh -c {shlex.quote(create)}"), "tạo file .env")
     require(remote.run(f"{prefix}chmod 600 {ENV_FILE}"), "đặt quyền file .env")
     require(remote.run(f"{prefix}ln -sfn {ENV_FILE} {RELEASE_DIR}/.env"), "nối file .env")
 
 
-def _start(remote: Remote, prefix: str, commit: str) -> None:
+def _start(remote: Remote, prefix: str, commit: str, dashboard: tuple[str, ...]) -> None:
     require(
         remote.run(_in_release(prefix, "docker compose build", commit), timeout=BUILD_TIMEOUT),
         "dựng image",
     )
-    require(remote.run(_in_release(prefix, "docker compose up -d", commit)), "khởi động container")
+    require(
+        remote.run(_in_release(prefix, "docker compose up -d", commit), timeout=BUILD_TIMEOUT),
+        "khởi động container",
+    )
+    if PROXY_SERVICE in dashboard:
+        # `release/` vừa bị thay nên container cũ còn giữ Caddyfile cũ; compose không nhận ra.
+        again = f"docker compose up -d --force-recreate --no-deps {PROXY_SERVICE}"
+        require(remote.run(_in_release(prefix, again, commit)), "khởi động lại proxy")
     require(
         remote.run(
             _in_release(prefix, "docker compose run --rm -T app sa db migrate", commit),
@@ -195,10 +209,12 @@ def _start(remote: Remote, prefix: str, commit: str) -> None:
         "nâng cấp cơ sở dữ liệu",
     )
     done = remote.run(_in_release(prefix, "docker compose ps --status running --services", commit))
-    if "app" not in done.stdout.split():
+    stopped = sorted({"app", *dashboard} - set(done.stdout.split()))
+    if stopped:
+        names = " ".join(stopped)
         raise DeployError(
-            "Container không chạy sau khi cài. "
-            f"Xem log bằng `docker compose logs app` trên {SERVER}"
+            f"Container không chạy sau khi cài: {names}. "
+            f"Xem log bằng `docker compose logs {names}` trên {SERVER}"
         )
 
 
@@ -211,7 +227,12 @@ def deploy(
     options: DeployOptions,
 ) -> DeployReport:
     """Kiểm tra máy chủ rồi cài. Kiểm tra không đạt thì không ghi gì lên máy chủ."""
-    _env_text(env_values)  # giá trị không ghi an toàn được phải dừng trước mọi thay đổi
+    env_text(env_values)  # giá trị không ghi an toàn được phải dừng trước mọi thay đổi
+    prefix = privilege_prefix(remote)
+    existing = _read_env(remote, prefix)
+    env = merge_env(existing, env_values)
+    ports = dashboard_ports({**parse_env(existing), **env_values})
+    requirements = replace(requirements, ports_free=(*requirements.ports_free, *ports))
     report = run_preflight(remote, requirements)
     blocking = _blocking(report, options)
     if blocking:
@@ -219,7 +240,6 @@ def deploy(
     if options.dry_run:
         return DeployReport(preflight=report, deployed=False)
 
-    prefix = privilege_prefix(remote)
     needs_docker = any(check.installable for check in report.failures)
     if needs_docker:
         _install_docker(remote, prefix)
@@ -229,6 +249,6 @@ def deploy(
         report = again
     _sync_code(remote, prefix, release)
     _seed_config(remote, prefix)
-    _write_env(remote, prefix, env_values)
-    _start(remote, prefix, release.commit)
+    _write_env(remote, prefix, existing, env)
+    _start(remote, prefix, release.commit, env.services)
     return DeployReport(preflight=report, deployed=True, installed_docker=needs_docker)

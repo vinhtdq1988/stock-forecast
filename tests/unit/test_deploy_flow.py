@@ -8,7 +8,8 @@ import pytest
 from stock_analysis.ops.deploy.flow import ROOT_DIR, DeployOptions, Release, deploy
 from stock_analysis.ops.deploy.preflight import Requirements, SupportedOs
 from stock_analysis.ops.deploy.remote import DeployError
-from tests.helpers.fake_remote import GIB_KB, FakeRemote, healthy_server
+from stock_analysis.ops.deploy.server_env import parse_env
+from tests.helpers.fake_remote import GIB_KB, SS_FREE, FakeRemote, healthy_server
 
 REQUIREMENTS = Requirements(
     min_cpus=2,
@@ -19,9 +20,12 @@ REQUIREMENTS = Requirements(
     ports_free=(80, 443),
     timezone="Asia/Ho_Chi_Minh",
 )
-COMMIT = "0123456789abcdef0123456789abcdef01234567"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"  # pragma: allowlist secret
 RELEASE = Release(commit=COMMIT, archive=b"tar-gz-bytes")
-RESTIC = {"RESTIC_REPOSITORY": "s3:https://kho.example/bucket", "RESTIC_PASSWORD": "mk-kho-9x"}
+RESTIC = {
+    "RESTIC_REPOSITORY": "s3:https://kho.example/bucket",
+    "RESTIC_PASSWORD": "mk-kho-9x",  # pragma: allowlist secret
+}
 DATA = f"{ROOT_DIR}/data"
 CONFIG = f"{ROOT_DIR}/config"
 
@@ -50,7 +54,7 @@ def test_the_steps_run_in_the_required_order() -> None:
         remote.index_of("stock-analysis-release.tar.gz"),
         remote.index_of("tar -xzf"),
         remote.index_of("[ -e"),  # chép config chỉ khi thiếu
-        remote.index_of(f"{ROOT_DIR}/.env"),
+        remote.index_of(f"install -m 600 /tmp/stock-analysis-server.env {ROOT_DIR}/.env"),
         remote.index_of("docker compose build"),
         remote.index_of("docker compose up -d"),
         remote.index_of("sa db migrate"),
@@ -92,9 +96,8 @@ def test_the_env_file_is_written_with_mode_600_and_holds_the_values_quoted() -> 
     assert mode == 0o600
     text = data.decode("utf-8")
     assert "RESTIC_REPOSITORY='s3:https://kho.example/bucket'\n" in text
-    assert "RESTIC_PASSWORD='mk-kho-9x'\n" in text
-    install = next(command for command in remote.commands if f"{ROOT_DIR}/.env" in command)
-    assert "-m 600" in install
+    assert "RESTIC_PASSWORD='mk-kho-9x'\n" in text  # pragma: allowlist secret
+    assert remote.ran(f"install -m 600 {staged} {ROOT_DIR}/.env")
 
 
 def test_the_env_file_is_left_alone_when_there_are_no_values() -> None:
@@ -348,3 +351,189 @@ def test_a_failing_build_stops_before_the_container_is_started() -> None:
 def test_the_commit_must_look_like_a_commit() -> None:
     with pytest.raises(DeployError):
         Release(commit="abc; rm -rf /", archive=b"x")
+
+
+# --- dashboard ---------------------------------------------------------------------------------
+
+DASHBOARD = {
+    "DASHBOARD_USER": "chu-du-an",
+    "DASHBOARD_PASSWORD_HASH": "scrypt$16384$8$1$bXVvaQ==$YmFt",  # pragma: allowlist secret
+    "API_KEY_HASH": "scrypt$16384$8$1$bXVvaQ==$a2hvYQ==",  # pragma: allowlist secret
+}
+READ_ENV = f"cat {ROOT_DIR}/.env"
+
+
+def dashboard_server(existing: str = "", running: str = "app\nweb\nproxy\n") -> FakeRemote:
+    remote = healthy_server()
+    remote.prepend(READ_ENV, stdout=existing)
+    remote.prepend("--status running", stdout=running)
+    return remote
+
+
+def install(remote: FakeRemote, values: dict[str, str]) -> dict[str, str]:
+    """Cài với `values`; trả các biến trong `.env` được ghi (rỗng khi không ghi)."""
+    deploy(
+        remote,
+        requirements=REQUIREMENTS,
+        release=RELEASE,
+        env_values=values,
+        options=DeployOptions(),
+    )
+    staged = remote.files.get("/tmp/stock-analysis-server.env")
+    if staged is None:
+        return {}
+    assert staged[1] == 0o600
+    return parse_env(staged[0].decode("utf-8"))
+
+
+def test_the_dashboard_is_off_without_its_variables() -> None:
+    remote = dashboard_server(running="app\n")
+
+    written = install(remote, RESTIC)
+
+    assert "COMPOSE_PROFILES" not in written
+    assert "DASHBOARD_SESSION_SECRET" not in written
+    assert not remote.ran("proxy")
+
+
+def test_the_dashboard_is_on_but_closed_to_the_outside_by_default() -> None:
+    remote = dashboard_server(running="app\nweb\n")
+
+    written = install(remote, DASHBOARD)
+
+    assert {name: written[name] for name in DASHBOARD} == DASHBOARD
+    assert written["COMPOSE_PROFILES"] == "dashboard"
+    assert len(written["DASHBOARD_SESSION_SECRET"]) >= 32
+    assert not remote.ran("--force-recreate")
+
+
+def test_a_port_opens_the_proxy_with_the_new_caddyfile() -> None:
+    remote = dashboard_server()
+
+    written = install(remote, {**DASHBOARD, "DASHBOARD_PORT": "8443"})
+
+    assert written["COMPOSE_PROFILES"] == "dashboard,dashboard-public"
+    assert remote.index_of("--force-recreate --no-deps proxy") > remote.index_of("up -d")
+
+
+def test_the_session_secret_is_made_once_and_kept() -> None:
+    first = install(dashboard_server(), DASHBOARD)
+    existing = "".join(f"{name}='{value}'\n" for name, value in first.items())
+
+    again = dashboard_server(existing)
+    changed = install(again, {**DASHBOARD, "DASHBOARD_USER": "ten-moi"})
+    unchanged = dashboard_server(existing)
+
+    assert changed["DASHBOARD_SESSION_SECRET"] == first["DASHBOARD_SESSION_SECRET"]
+    assert changed["DASHBOARD_USER"] == "ten-moi"
+    assert install(unchanged, {}) == {}
+    assert unchanged.ran("sa db migrate")
+
+
+def test_variables_that_are_not_set_this_time_are_kept_word_for_word() -> None:
+    own = (
+        "# ghi chú\nSA_DATA_SOURCE__X__API_KEY=khoa-cua-toi\n"
+        'RESTIC_PASSWORD="cu"\n'  # pragma: allowlist secret
+    )
+    remote = dashboard_server(own, running="app\n")
+
+    install(remote, RESTIC)
+
+    text = remote.files["/tmp/stock-analysis-server.env"][0].decode("utf-8")
+    assert text.startswith("# ghi chú\nSA_DATA_SOURCE__X__API_KEY=khoa-cua-toi\n")
+    assert text.count("RESTIC_PASSWORD") == 1
+    assert "RESTIC_PASSWORD='mk-kho-9x'\n" in text  # pragma: allowlist secret
+
+
+def test_an_env_file_that_cannot_be_read_is_never_replaced() -> None:
+    remote = healthy_server()
+    remote.prepend(READ_ENV, stderr="Permission denied", exit_code=1)
+
+    with pytest.raises(DeployError):
+        run(remote)
+
+    assert remote.files == {}
+
+
+@pytest.mark.parametrize(
+    ("values", "named"),
+    [
+        ({"DASHBOARD_USER": "a"}, "DASHBOARD_PASSWORD_HASH, API_KEY_HASH"),
+        ({"DASHBOARD_PORT": "8443"}, "DASHBOARD_USER"),
+        ({**DASHBOARD, "DASHBOARD_PORT": "cổng"}, "DASHBOARD_PORT"),
+        ({**DASHBOARD, "DASHBOARD_PORT": "70000"}, "DASHBOARD_PORT"),
+        ({**DASHBOARD, "DASHBOARD_DOMAIN": "a.example"}, "DASHBOARD_PORT=443"),
+    ],
+)
+def test_an_incomplete_dashboard_stops_before_any_change(
+    values: dict[str, str], named: str
+) -> None:
+    remote = dashboard_server()
+
+    with pytest.raises(DeployError, match=named):
+        install(remote, values)
+
+    assert remote.files == {}
+
+
+def test_a_dashboard_port_that_another_program_uses_stops_the_install() -> None:
+    remote = dashboard_server()
+    remote.prepend("ss -ltn", stdout=SS_FREE + "LISTEN 0 5 0.0.0.0:9443 0.0.0.0:*\n")
+
+    with pytest.raises(DeployError, match="cổng đang bị chiếm: 9443"):
+        install(remote, {**DASHBOARD, "DASHBOARD_PORT": "9443"})
+
+
+def test_installing_again_is_not_blocked_by_its_own_ports() -> None:
+    remote = dashboard_server()
+    remote.prepend(
+        "ss -ltn",
+        stdout=SS_FREE + "LISTEN 0 5 127.0.0.1:8000 0.0.0.0:*\nLISTEN 0 5 0.0.0.0:8443 0.0.0.0:*\n",
+    )
+    remote.prepend(
+        "{{.Ports}}",
+        stdout="127.0.0.1:8000->8000/tcp\n0.0.0.0:8443->8443/tcp, [::]:8443->8443/tcp\n\n",
+    )
+
+    install(remote, {**DASHBOARD, "DASHBOARD_PORT": "8443"})
+
+    assert remote.ran("docker compose up -d")
+
+
+def test_a_dashboard_container_that_stopped_is_named() -> None:
+    with pytest.raises(DeployError, match="web"):
+        install(dashboard_server(running="app\n"), DASHBOARD)
+
+
+def test_the_dashboard_can_run_without_login_behind_the_ssh_tunnel() -> None:
+    remote = dashboard_server(running="app\nweb\n")
+
+    written = install(remote, {"DASHBOARD_NO_LOGIN": "1"})
+
+    assert written == {"DASHBOARD_NO_LOGIN": "1", "COMPOSE_PROFILES": "dashboard"}
+    assert not remote.ran("proxy")
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"DASHBOARD_NO_LOGIN": "1", "DASHBOARD_PORT": "8443"},
+        {**DASHBOARD, "DASHBOARD_NO_LOGIN": "1", "DASHBOARD_PORT": "443"},
+        {"DASHBOARD_NO_LOGIN": "1", "DASHBOARD_DOMAIN": "a.example"},
+        {"DASHBOARD_NO_LOGIN": "yes"},
+    ],
+)
+def test_a_dashboard_without_login_is_never_opened_to_the_outside(values: dict[str, str]) -> None:
+    remote = dashboard_server()
+
+    with pytest.raises(DeployError, match="DASHBOARD_NO_LOGIN"):
+        install(remote, values)
+
+    assert not remote.files
+
+
+def test_opening_a_port_later_is_refused_while_the_login_is_off() -> None:
+    remote = dashboard_server("DASHBOARD_NO_LOGIN='1'\nCOMPOSE_PROFILES='dashboard'\n")
+
+    with pytest.raises(DeployError, match="DASHBOARD_NO_LOGIN"):
+        install(remote, {**DASHBOARD, "DASHBOARD_PORT": "8443"})

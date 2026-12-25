@@ -18,9 +18,8 @@ supported_os:
     version_id: "24.04"
     name: Ubuntu Server 24.04 LTS
 
-# Các cổng phải còn trống. Hiện để trống vì hệ thống chưa mở cổng nào ra ngoài
-# (docker-compose.yml không có `ports`), và máy chủ đang dùng chung cổng 80 với phần mềm khác.
-# Khi làm dashboard, thêm lại cổng mà nó dùng.
+# Các cổng luôn phải còn trống. Khi bật dashboard, `scripts/deploy.py` tự kiểm thêm cổng 8000 và
+# DASHBOARD_PORT, nên không liệt kê ở đây: người không dùng dashboard không bị chặn oan.
 ports_free: []
 
 # Chỉ cảnh báo, không chặn: container tự đặt TZ riêng.

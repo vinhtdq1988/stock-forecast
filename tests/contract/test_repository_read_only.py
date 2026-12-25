@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
+from stock_analysis.adapters.storage.sqlite.repository import RequestRepository, SqliteRepository
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import ScorecardSnapshot
 
@@ -113,5 +113,24 @@ def test_a_database_of_another_schema_version_is_reported(tmp_path: Path) -> Non
     try:
         with pytest.raises(ConfigError, match=r"phiên bản 3"):
             repository.list_alerts()
+    finally:
+        repository.close()
+
+
+def test_a_request_repository_is_read_only_and_reads_each_price_series_once(
+    database: Path,
+) -> None:
+    repository = RequestRepository(database)
+    seen: list[str] = []
+    try:
+        repository.connection.set_trace_callback(seen.append)
+        first = repository.load_bars("MBB")
+        first["note"] = "người gọi sửa bản của mình"
+        second = repository.load_bars("MBB")
+
+        assert sum("daily_bars" in statement for statement in seen) == 1
+        assert "note" not in second.columns
+        with pytest.raises(sqlite3.OperationalError):
+            repository.raise_alert("data_stale", "data", "x", at=NOW)
     finally:
         repository.close()

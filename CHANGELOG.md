@@ -4,6 +4,15 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Máy chủ web của dashboard (Phase 2, US3 lát F–G)
+
+- **`sa serve`** chạy dashboard chỉ đọc và API `/api`; mọi trang cần đăng nhập. **`sa auth hash-password`** và **`sa auth new-api-key`** tạo thông tin đăng nhập.
+- **Trên máy chủ:** service `web` chỉ nghe nội bộ, xem qua đường hầm SSH. Đặt `DASHBOARD_PORT` thì có thêm `proxy` (Caddy) mở cổng HTTPS. Không đặt biến nào thì dashboard tắt, `app` chạy như cũ.
+- **`DASHBOARD_NO_LOGIN=1`** cho xem không cần mật khẩu qua đường hầm SSH. Không dùng được khi mở cổng ra ngoài.
+- **`scripts/deploy.py` không còn ghi đè cả file `.env`:** chỉ thay biến được đặt lần đó, giữ nguyên phần còn lại.
+- **Phụ thuộc mới:** `fastapi`, `uvicorn`; nhóm `deploy` có `paramiko`.
+- Cách bật: mục “Dashboard” trong [docs/operations.md](docs/operations.md).
+
 ### Tự học có người duyệt, drift và safe mode (Phase 2, US6)
 
 - **Tự học mặc định tắt** (`learning.enabled: false`). Khi tắt, dự báo và `model_spec_version` không đổi. Bật lên thì `model_spec_version` đổi một lần.

@@ -25,7 +25,7 @@ Thuật ngữ spec chưa định nghĩa:
 | Đợt | Trạng thái | Plan cũ |
 |---|---|---|
 | US1, US2 | Mã xong | `git show d9d6511:specs/002-daily-evaluation-dashboard/plan.md` |
-| US3 | Lát A–E xong. Lát F–G (máy chủ web) chờ thêm `fastapi`, `uvicorn` | `git show 633a7ac:…/plan.md` |
+| US3 | Mã xong (lát A–G). Chờ nghiệm thu dashboard trên máy chủ thật | `git show 633a7ac:…/plan.md` |
 | US4 | Lát A–E1 xong. Lát E2 chờ chủ dự án chọn nguồn | `git show c8b4d62:…/plan.md` |
 | US5 | Mã xong, **chưa commit** | `git show e833840:…/plan.md` |
 | **US6** | **Plan này** | |

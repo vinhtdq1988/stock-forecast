@@ -146,9 +146,17 @@ Cách đọc bảng điểm:
 
 Mọi trợ giúp (`sa <lệnh> --help`) có cả tiếng Việt và tiếng Anh.
 
-### Mở dashboard (chưa dùng được)
+### Mở dashboard
 
-Giao diện web và API cần thư viện `fastapi` và `uvicorn`, chưa có trong `pyproject.toml`. Lớp trang, banner và xác thực đã xong và có test; phần nối vào HTTP chờ chủ dự án chạy `uv add fastapi uvicorn` rồi `uv lock`. Xem [contracts/dashboard.md](./contracts/dashboard.md) mục “Trạng thái”.
+Chạy thử trên máy của bạn (cần có cơ sở dữ liệu, tức là đã chạy `sa run daily`):
+
+1. Tạo bản băm: `sa auth hash-password` và `sa auth new-api-key`.
+2. Đặt biến môi trường `DASHBOARD_USER`, `DASHBOARD_PASSWORD_HASH`, `API_KEY_HASH`, và `DASHBOARD_SESSION_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự).
+3. Chạy `sa serve`, rồi mở `http://localhost:8000`.
+
+Gọi API bằng khóa: `curl -H "X-API-Key: <khóa>" http://localhost:8000/api/forecasts/latest?lang=vi`.
+
+Đưa lên máy chủ: mục “Dashboard” trong [docs/operations.md](../../docs/operations.md). Danh sách route: [contracts/dashboard.md](./contracts/dashboard.md).
 
 ---
 

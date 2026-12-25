@@ -58,8 +58,9 @@ def _environment() -> jinja2.Environment:
 class Renderer:
     """Dựng từng trang của dashboard ở ngôn ngữ cho trước."""
 
-    def __init__(self, locales: Locales) -> None:
+    def __init__(self, locales: Locales, *, with_logout: bool = True) -> None:
         self._locales = locales
+        self._with_logout = with_logout
         self._environment = _environment()
 
     def _page(
@@ -75,6 +76,7 @@ class Renderer:
             page=name,
             pages=_PAGES,
             banner=banner,
+            with_logout=self._with_logout,
             t=text.t,
             label=text.label,
             term=text.term,
