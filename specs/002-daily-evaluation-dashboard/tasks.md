@@ -1,302 +1,274 @@
-# Tasks: Thêm phương pháp và đo phương pháp nào có ích (Phase 2 – đợt US5)
+# Tasks: Hệ thống tự học lại nhưng người dùng quyết định (Phase 2 – đợt US6)
 
-**Đầu vào**: [spec.md](./spec.md), [plan.md](./plan.md). Đợt này chỉ làm US5 (FR-025 đến FR-030), nên mọi task đều thuộc `[S5]`. Các đợt US1–US4 đã xong (trừ lát F–G của US3 và lát E2 của US4, vẫn chờ chủ dự án). Danh sách task của đợt US4 nằm trong lịch sử git: `git show de763ce:specs/002-daily-evaluation-dashboard/tasks.md`.
+**Đầu vào**: [spec.md](./spec.md), [plan.md](./plan.md). Đợt này chỉ làm US6 (FR-031 đến FR-038), nên mọi task đều thuộc `[S6]`.
+
+Danh sách task của đợt US5 nằm ở `git show fe3e849:specs/002-daily-evaluation-dashboard/tasks.md` (bản chưa tick). US5 đã làm xong; kết quả và các điểm chờ duyệt nằm ở [implement-report.md](./implement-report.md).
 
 ## Cách đọc
 
-Mẫu một task: `- [ ] T### <việc> (<file>) [S5]`
+Mẫu một task: `- [ ] T### <việc> (<file>) [S6]`
 
-- **Thứ tự làm theo vị trí trong file**, không theo số mã. Mã task chỉ để tham chiếu. Thứ tự các lát: A, B, C, E, F, G, rồi D (xem plan, “Thứ tự làm”).
-- **Mỗi task chỉ sửa một file** (có thể sửa lại ở task khác). Task ghi “không sửa file” chỉ chạy lệnh hoặc kiểm tra.
-- **Test đứng trước code.** Sau mỗi nhóm test có một task “xác nhận thất bại”: test phải thất bại vì **chưa có code**, không phải vì gõ sai hay thiếu dữ liệu mẫu.
-- Cuối mỗi lát có một task kiểm: chạy `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` và `uv run pytest` trên các file test của lát cùng `test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py`. Bộ kiểm đầy đủ `scripts/check.py` mất khoảng 27 phút nên do chủ dự án chạy (không có checkbox, xem “Việc không có checkbox”).
-- Quy tắc kiểm định, cấu hình mới, bảng tín hiệu và `metrics.json` nằm ở [plan.md](./plan.md), mục “Dữ liệu／giao diện thay đổi”. Task không chép lại.
-- Giá trị tham chiếu trong test lấy từ phép tính tay hoặc `numpy.corrcoef`, **không chép từ đầu ra của chính code** (constitution III).
-- Mọi lệnh và tùy chọn CLI mới (`--ablation`, `--analyzers`, `sa sensitivity`, `sa experiment new --analyzers`) phải có trợ giúp tiếng Anh theo `bilingual()` (FR-018).
-- Mọi ngưỡng, cửa sổ, số lần lấy mẫu nằm trong cấu hình (constitution IV). Chuỗi hiển thị song ngữ nằm trong `locales/*.yaml` hoặc template.
-- Không task nào cần mạng. Các lệnh `--ablation` và `sa sensitivity` **không có** `--open-holdout`.
-- **`model_spec_version`**: các lát A, B, C, E, F, G **không** làm đổi mã này; **chỉ lát D đổi một lần** (chỗ #10 của plan). Vì vậy lát D làm cuối và là nhóm commit riêng.
-- Plan ghi `thresholds_snapshot` thêm `significance.*` và `sensitivity.*` ở lát A, nhưng mục `sensitivity` chỉ có từ lát F. Tasks tách đúng theo thời điểm khóa cấu hình xuất hiện: `significance.*` ở lát A, `sensitivity.*` ở lát F.
-- Quy trình golden (lát C, D, E): task “tạo lại `expected.json`” gọi `uv run python -m tests.golden.test_golden`. Nếu lệnh này bị từ chối vì không nằm trong danh sách cho phép, **dừng ở task đó**, ghi rõ vào `implement-report.md` và để chủ dự án chạy; không sửa tay `expected.json`.
+- **Làm theo thứ tự trong file.** Các lát đi theo thứ tự A → B → C → D → E → F → G.
+- **Mỗi task chỉ sửa một file.** Một file có thể được sửa lại ở task khác. Task ghi “không sửa file” chỉ chạy lệnh kiểm.
+- **Test đứng trước code.** Sau mỗi nhóm test có task “xác nhận thất bại”: test phải đỏ vì **chưa có code**, không phải vì gõ sai hay thiếu dữ liệu mẫu.
+- **“Kiểm lát”** nghĩa là chạy `uv run ruff check src tests scripts`, `uv run ruff format --check src tests scripts`, `uv run mypy`, rồi `uv run pytest` trên các file test của lát cùng `test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py`.
+- Công thức, giá trị mặc định và vòng đời trạng thái nằm ở [plan.md](./plan.md), mục “Dữ liệu／giao diện thay đổi”. Task không chép lại.
+- Giá trị tham chiếu trong test lấy từ phép tính tay hoặc dữ liệu sinh từ tham số biết trước, **không chép từ đầu ra của chính code**.
+- Test không gọi mạng và không dùng giờ hệ thống.
+- Lệnh và tùy chọn CLI mới có trợ giúp hai ngôn ngữ qua `bilingual()`. Chuỗi hiển thị nằm trong `locales/*.yaml` hoặc template.
+
+### Điều phải giữ đúng trong cả đợt
+
+1. **`learning.enabled` mặc định là `false`.** Khi tắt, `model_spec_version`, `result_hash`, `FRAME_VERSION` và `tests/golden/expected.json` **không đổi**. Golden đỏ nghĩa là code sai; không tạo lại file golden.
+2. **Chỉ có một hàm chọn mẫu học** (`backtest/refit.py`), dùng cho cả backtest và vận hành.
+3. **Dự báo, kết quả chấm và trạng thái học đã lưu không bị sửa.** Thay đổi luôn là dòng mới.
+4. **Trọng số học theo từng khung** (`h5`, `h20`), trong khi `ForecastModel.weights` hiện chỉ có một bộ chung cho mọi khung.
 
 ### Việc không có checkbox
 
-Các việc dưới đây **cố ý không có checkbox** để cổng “mọi task đã tick” không bị chặn nhầm:
+Các việc dưới đây do chủ dự án làm, nên **cố ý không có checkbox** để không chặn cổng “mọi task đã tick”:
 
-- **Mốc ban đầu (T000)**: chủ dự án chạy `uv run python scripts/check.py` trên cây hiện tại để có số test trước khi bắt đầu. Step implement không chạy được lệnh này vì vượt giới hạn 10 phút mỗi lệnh. Thay đổi chưa commit ở `scripts/check.py` là của chủ dự án; không sửa file đó.
-- **Nghiệm thu thủ công** (a) đến (e) trong plan: đăng ký thí nghiệm, chạy ablation trên dữ liệu thật, đọc `ablation.md`, chạy `sa sensitivity` cho `trend`, đóng thí nghiệm, bật phương pháp nếu `accepted`. Cần dữ liệu CafeF thật; chủ dự án làm.
-- **Bộ kiểm đầy đủ** `scripts/check.py` sau cùng và so số test với mốc cuối đợt US4.
-- **Chấp nhận việc tách model spec ở lát D** (plan, “Việc chờ chủ dự án” #1) và **triển khai lát D vào ngày nghỉ**: việc của chủ dự án.
-- **Tồn đọng đợt trước**: lát E2 của US4, lát F–G của US3.
-- **Tùy chọn**: `uv add arch` rồi `uv lock` nếu muốn GARCH thật (plan, “Việc chờ chủ dự án” #5).
-- **Không làm trong đợt này** (plan, #3): đặc trưng mùa vụ và kiểm định Diebold–Mariano. `implement-report.md` ghi là phần chưa làm.
+- **Commit phần US5 trước khi chạy bước implement.** Bước implement sẽ ghi đè `implement-report.md`, mà bản hiện tại chưa có trong git.
+- Duyệt các ngoại lệ ở “Complexity Tracking” của plan.
+- Chạy `uv run python scripts/check.py` trước khi bắt đầu và ở cuối đợt. Lệnh này vượt giới hạn thời gian của bước implement.
+- Nghiệm thu với dữ liệu thật: `sa monitor calibrate` → đăng ký thí nghiệm → backtest có tự học → bật `learning` → duyệt ứng viên đầu tiên → xem dự báo kế tiếp → khôi phục (SC-004).
+- Tồn đọng đợt trước: lát F–G của US3 (máy chủ web), lát E2 của US4 (chọn nguồn thứ hai).
 
 ---
 
-## Phase 1: Hợp đồng ba phương pháp (làm trước mọi test của phương pháp)
+## Phase 1: Hợp đồng (làm trước mọi test)
 
-**Mục đích**: ngưỡng và quy tắc tín hiệu phải được viết ra **trước** khi viết test, để không chỉnh số theo kết quả (plan, chỗ #4).
+**Mục đích**: chốt công thức, rào chắn và quy tắc bằng chữ trước khi viết test, để không chỉnh số theo kết quả.
 
-- [ ] T001 Viết `contracts/analysis-methods.md`: với `volume_wyckoff`, `quant`, `patterns`, ghi quy tắc tín hiệu, giá trị mặc định cấu hình được (ngưỡng spike khối lượng, biên độ “đi ngang”, tỷ lệ thân và bóng nến, độ chênh hai đỉnh, cửa sổ Hurst ≥ 100, ngưỡng Hurst 0,55 và 0,45, z ±2, độ mạnh và độ tin cậy hằng số của `patterns`), danh sách mã lý do, định nghĩa các đặc trưng F4.06 và ADF (giá trị tới hạn MacKinnon 1%, 5%, 10%, không có p-value), giới hạn đã biết. Khai báo `metadata["events"]` của `patterns` (specs/002-daily-evaluation-dashboard/contracts/analysis-methods.md) [S5]
-
----
-
-## Phase 2 (lát A): Kiểm định ý nghĩa thống kê (FR-028)
-
-**Mục đích**: có hàm thuần tính p-value đúng, có hiệu chỉnh Holm, kiểm được bằng mô phỏng. Độc lập, chưa đụng đường dự báo.
-
-### A1. Test
-
-- [ ] T002 Viết test: `AppConfig.significance` mặc định `alpha = 0.05`, `correction = "holm"`, `min_occurrences = 30`, `permutations = 2000`; từ chối `alpha` ngoài `(0, 1)`, `correction` lạ, số âm hoặc bằng 0, khóa lạ; file cấu hình cũ không có mục `significance` vẫn hợp lệ; `model_spec_version` không đổi khi đổi mục `significance` (tests/unit/test_config_schema.py) [S5]
-- [ ] T003 Viết test: `config/default.yaml` có mục `significance` với đủ bốn khóa và khớp hợp đồng cấu hình (mở rộng `test_default_yaml_is_valid_and_matches_the_contract`) (tests/unit/test_config_loader.py) [S5]
-- [ ] T004 Viết test: `significance.alpha` đổi sau khi đăng ký thí nghiệm thì `compare_thresholds` báo đã đổi; thí nghiệm đăng ký trước đợt này (snapshot không có khóa `significance.*`) không bị từ chối oan (hằng `LATE_KEYS`) (tests/unit/test_experiments.py) [S5]
-- [ ] T005 Viết test cho `holm`: ví dụ tính tay (ví dụ `[0.01, 0.04, 0.03]` với `m = 3`), giữ thứ tự đầu vào, p đã hiệu chỉnh không giảm theo thứ hạng và bị chặn ở 1, danh sách rỗng trả danh sách rỗng (tests/unit/test_significance.py) [S5]
-- [ ] T006 Viết test cho `paired_bootstrap_p`: p tính là `(1 + đếm) / (B + 1)` (kiểm trên ví dụ nhỏ tính tay); cùng seed cho cùng p; hiệu số ≈ 0 ngẫu nhiên thì tỷ lệ dương tính giả quanh `alpha` (mô phỏng nhiều lần, seed cố định, khoảng cho phép rộng có giải thích); hiệu số dương rõ thì phát hiện ở tỷ lệ cao; cùng một bộ trọng số ngày dùng cho mọi biến thể (tests/unit/test_significance.py) [S5]
-- [ ] T007 Viết test cho `block_permutation_p`: dự đoán ngẫu nhiên với **nhãn chồng lấn** (nhãn h20 của hai ngày liền kề dùng chung 19 phiên) vẫn cho tỷ lệ dương tính giả quanh `alpha`; dự đoán có tín hiệu cài sẵn được phát hiện ở tỷ lệ cao; mọi mã dùng cùng một ánh xạ ngày hoán vị; khối không ngắn hơn khung; cùng seed cho cùng p (tests/unit/test_significance.py) [S5]
-- [ ] T008 Viết test kiến trúc: `backtest/significance.py`, `backtest/ablation.py`, `backtest/sensitivity.py`, `backtest/pattern_stats.py` không import `adapters`, `reporting` hay `pipeline`; phương pháp mới không import phương pháp khác (chỉ module trợ giúp như `swings`, `divergence`, `levels`) (tests/unit/test_architecture.py) [S5]
-- [ ] T009 Xác nhận test thất bại vì chưa có `SignificanceConfig` và `backtest/significance.py` (không sửa file; chạy `uv run pytest` trên T002 đến T008) [S5]
-
-### A2. Code
-
-- [ ] T010 Thêm `SignificanceConfig` (`alpha`, `correction`, `min_occurrences`, `permutations`, có kiểm tra giá trị) và `AppConfig.significance` có mặc định, để file cấu hình cũ vẫn hợp lệ (src/stock_analysis/config/schema.py) [S5]
-- [ ] T011 Thêm mục `significance` với giá trị mặc định của plan (config/default.yaml) [S5]
-- [ ] T012 Thêm mục `significance` vào hợp đồng cấu hình, khớp từng khóa với `default.yaml` (specs/001-trend-forecast-poc/contracts/config.md) [S5]
-- [ ] T013 Thêm `paired_bootstrap_p` (H0: hiệu số ≤ 0), `block_permutation_p`, `holm`; hàm thuần, chỉ dùng `numpy`, seed truyền vào, tái dùng `DayResampler` và `block_weights` cho bootstrap; có docstring (src/stock_analysis/backtest/significance.py) [S5]
-- [ ] T014 Thêm hằng `LATE_KEYS` và các khóa `significance.*` vào `thresholds_snapshot`; `compare_thresholds` bỏ qua khóa **mới** vắng trong bản đã đăng ký từ trước (src/stock_analysis/pipeline/experiments.py) [S5]
-- [ ] T015 Kiểm lát A: chạy ruff, mypy và `uv run pytest` trên T002 đến T008 cùng `test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py` (không sửa file) [S5]
+- [ ] T001 Viết hợp đồng tự học: ba điều kiện của mẫu hợp lệ; công thức `skill`, trọng số, co về đều, đưa về vùng thỏa giới hạn; hiệu chỉnh `bias_temperature`; thứ tự và kết quả từng rào chắn; khung JSON của tham số, kết quả rào chắn và nguồn gốc; cách tính mã trạng thái (chỉ từ nội dung học, không gồm giờ tạo hay nơi gọi); mốc `T` lấy từ `TrainingSchedule`; vòng đời `pending`, `active`, `superseded`, `rejected`; “người duyệt” lấy từ đâu; mã thoát của `sa refit` và `sa state` (specs/002-daily-evaluation-dashboard/contracts/learning.md) [S6]
+- [ ] T002 Viết hợp đồng giám sát: danh sách đặc trưng dạng tỷ lệ dùng tính PSI, cách chia khoảng, số đo phân phối tín hiệu và dự báo bất thường, cách đặt ngưỡng theo phân vị, cách đếm phiên vượt liên tiếp; bảng điều kiện bật safe mode, trạng thái dự phòng, phiên bắt đầu áp dụng; sau khi `resume`, **cùng một sự kiện cũ không bật lại** safe mode; cảnh báo loại nào tự đóng, loại nào chờ người đóng; mã thoát của `sa monitor` (specs/002-daily-evaluation-dashboard/contracts/monitoring.md) [S6]
 
 ---
 
-## Phase 3 (lát B): Ablation — bỏ từng phương pháp rồi đo (FR-027, đếm biến thể của FR-030)
+## Phase 2 (lát A): Lưu trữ và áp dụng trạng thái vào dự báo (FR-032, FR-034)
 
-**Mục đích**: `sa backtest --ablation` đo được ba phương pháp hiện có. Engine ghi tín hiệu một lần, mỗi biến thể được gộp lại bằng chính bộ tổng hợp đang cấu hình.
+**Mục đích**: dự báo dùng được một trạng thái học đã duyệt và ghi rõ đã dùng bản nào. Chưa có phần học.
+
+### A1. Migration `0011` (làm trước tiên vì cách bỏ cột chưa được chạy thử)
+
+- [ ] T003 Viết test nâng cấp từ phiên bản 10 có sẵn dự báo, tín hiệu, kết quả chấm, giải thích và cảnh báo đang mở: mọi dòng còn nguyên giá trị; `rowid` của `forecasts` không đổi; `PRAGMA foreign_key_check` rỗng; trigger chặn sửa, xóa, ghi đè vẫn chạy; view `scoring_forecasts` trả đúng các dòng cũ; `alert_id` và ràng buộc “một cảnh báo đang mở” còn nguyên (tests/contract/test_migrator_0011.py) [S6]
+- [ ] T004 Viết test cấu trúc mới: `calibrated`, `safe_mode` chỉ nhận 0 hoặc 1; `learned_state_version` nhận chuỗi hoặc rỗng; năm loại cảnh báo mới được nhận, loại lạ bị từ chối; năm bảng mới có trigger chặn sửa và xóa; migration lỗi giữa chừng thì hoàn tác hết (tests/contract/test_migrator_0011.py) [S6]
+- [ ] T005 Đổi số phiên bản schema từ 10 thành 11 ở dòng 47 (tests/unit/test_migrator.py) [S6]
+- [ ] T006 Đổi số phiên bản schema từ 10 thành 11 ở dòng 72 (tests/contract/test_migrator_0009.py) [S6]
+- [ ] T007 Đổi số phiên bản schema từ 10 thành 11 ở dòng 47 (tests/contract/test_migrator_0010.py) [S6]
+- [ ] T008 Đổi số phiên bản schema từ 10 thành 11 ở dòng 167 (tests/integration/test_cli_config_db.py) [S6]
+- [ ] T009 Xác nhận T003 đến T008 thất bại vì chưa có migration `0011` (không sửa file) [S6]
+- [ ] T010 Viết migration: bỏ view `scoring_forecasts`, bỏ rồi thêm lại ba cột của `forecasts`, tạo lại view; thêm `learned_states`, `learned_state_events`, `drift_references`, `monitor_events`, `safe_mode_events` cùng trigger; dựng lại `alerts` theo cách của `0009_sources.sql`. Nếu bỏ cột không chạy được thì dùng bảng phụ bất biến `forecast_learning` nối theo `forecast_id`, sửa lại T004 cho khớp và ghi lý do vào `implement-report.md` ở T138 (src/stock_analysis/adapters/storage/sqlite/migrations/0011_learning.sql) [S6]
+- [ ] T011 Chạy lại T003 đến T008 cùng `test_repository_forecasts.py`, `test_repository_outcomes.py`, `test_repository_alerts.py`; tất cả phải xanh trước khi làm tiếp (không sửa file) [S6]
+
+### A2. Test
+
+- [ ] T012 Sửa test đang đòi từ chối ba trường (dòng 35–52): `Forecast` nhận `calibrated`, `safe_mode`, `learned_state_version`; mặc định vẫn là `False`, `False`, `None`; từ chối `calibrated = True` khi không có `learned_state_version`; từ chối `safe_mode = True` khi `uncertain = False` (tests/unit/test_model_forecast.py) [S6]
+- [ ] T013 Thêm năm loại cảnh báo `refit_rejected`, `approval_overdue`, `data_revised`, `drift`, `safe_mode` vào danh sách được nhận (tests/unit/test_alert_models.py) [S6]
+- [ ] T014 Viết test cho hàm áp bộ hiệu chỉnh: nhiệt độ 1 và độ lệch 0 thì xác suất không đổi; một ví dụ tính tay; tổng luôn bằng 1; xác suất bằng 0 không sinh `NaN` (tests/unit/test_learned.py) [S6]
+- [ ] T015 Viết test cho hàm chọn trạng thái hiện hành từ nhật ký sự kiện: chưa duyệt thì không chọn; duyệt rồi thì chọn; khôi phục thì chọn bản được khôi phục; hỏi tại thời điểm cũ thì ra bản có hiệu lực lúc đó; bỏ qua bản có `T` sau ngày dự báo; bỏ qua bản của `model_spec_version` khác (tests/unit/test_learned.py) [S6]
+- [ ] T016 Viết test kho trạng thái học: lưu và đọc lại đủ trường; ghi trùng mã trạng thái không tạo dòng thứ hai; sự kiện chỉ ghi thêm và giữ thứ tự; duyệt một bản và thay bản cũ nằm trong một transaction, lỗi thì không ghi dòng nào (tests/contract/test_repository_learned_states.py) [S6]
+- [ ] T017 Viết test kho giám sát: lưu và đọc phân phối tham chiếu, số đo mỗi phiên, sự kiện bật và thoát safe mode (tests/contract/test_repository_monitoring.py) [S6]
+- [ ] T018 Viết test: ba cột mới của dự báo được ghi và đọc lại đúng (tests/contract/test_repository_forecasts.py) [S6]
+- [ ] T019 Viết test cấu hình `learning`, `monitoring.drift`, `monitoring.safe_mode`: đúng mặc định của plan; từ chối `shrinkage` ngoài `[0, 1]`, `weight_bounds` đảo ngược, số âm, `fallback` lạ, khóa lạ; file cấu hình cũ thiếu các mục này vẫn hợp lệ (tests/unit/test_config_schema.py) [S6]
+- [ ] T020 Viết test: `config/default.yaml` có đủ các khóa mới và khớp hợp đồng cấu hình (tests/unit/test_config_loader.py) [S6]
+- [ ] T021 Viết test `model_spec_version`: `learning.enabled: false` cho đúng mã như khi không có mục `learning`, dù đổi số bên trong; bật thì mã đổi; khi đã bật, đổi `approval_reminder_sessions` hoặc mục `monitoring` không đổi mã (tests/unit/test_config_version.py) [S6]
+- [ ] T022 Viết test `build_forecast`: hiệu chỉnh áp **trước** `decide_label`, có ca nhãn đổi sau hiệu chỉnh; không có bộ hiệu chỉnh thì kết quả giống hệt cũ; `FRAME_VERSION` không đổi (tests/unit/test_forecast_frame.py) [S6]
+- [ ] T023 Viết test `forecast_days`: `h5` và `h20` dùng hai bộ trọng số khác nhau; phần đóng góp ghi đúng trọng số đã học; không có trạng thái học thì dùng trọng số cấu hình (tests/unit/test_forecasting.py) [S6]
+- [ ] T024 Viết test bước phân tích: dự báo dùng trạng thái đang duyệt và ghi `learned_state_version`; chạy với `--horizons` vẫn giữ trạng thái học; `learning.enabled: false` thì bỏ qua trạng thái có trong kho; chạy bù chọn trạng thái tại `min(bây giờ, giờ mở cửa phiên kế tiếp)` nên không dùng bản duyệt sau đó (tests/unit/test_analyze_usecase.py) [S6]
+- [ ] T025 Viết test kiến trúc: `core/learned.py` và các file `learning`, `calibration`, `refit`, `drift`, `walk_forward_learning` trong `backtest/` không import `adapters`, `reporting`, `pipeline`; file chưa có thì bỏ qua (tests/unit/test_architecture.py) [S6]
+- [ ] T026 Xác nhận T012 đến T024 thất bại vì chưa có code (không sửa file) [S6]
+
+### A3. Code
+
+- [ ] T027 Thêm `LearningConfig`, phần `drift` và `safe_mode` trong `MonitoringConfig`, có mặc định và kiểm tra giá trị (src/stock_analysis/config/schema.py) [S6]
+- [ ] T028 Thêm các khóa mới với giá trị của plan, `learning.enabled: false` (config/default.yaml) [S6]
+- [ ] T029 Thêm các khóa mới vào hợp đồng cấu hình, ghi rõ đây là giá trị khởi điểm chưa hiệu chỉnh (specs/001-trend-forecast-poc/contracts/config.md) [S6]
+- [ ] T030 Chỉ băm mục `learning` khi đang bật, trừ `approval_reminder_sessions` vì khóa này không ảnh hưởng dự báo (src/stock_analysis/config/version.py) [S6]
+- [ ] T031 Mở ba trường của `Forecast` kèm ràng buộc ở T012; thêm năm loại vào `AlertKind` (src/stock_analysis/core/models.py) [S6]
+- [ ] T032 Thêm `LearnedParams`, `LearnedState`, sự kiện trạng thái, hàm áp bộ hiệu chỉnh và hàm chọn trạng thái hiện hành; tất cả là hàm thuần (src/stock_analysis/core/learned.py) [S6]
+- [ ] T033 Thêm `LearnedStateRepository`, `MonitorRepository` và nối chúng vào các port ghép (`AnalysisRepository`, `DailyRepository`) ở nơi cần dùng (src/stock_analysis/core/ports.py) [S6]
+- [ ] T034 Viết phần đọc và ghi trạng thái học, sự kiện (src/stock_analysis/adapters/storage/sqlite/learned.py) [S6]
+- [ ] T035 Viết phần đọc và ghi tham chiếu drift, số đo, sự kiện safe mode (src/stock_analysis/adapters/storage/sqlite/monitoring.py) [S6]
+- [ ] T036 Ghép hai phần trên vào `SqliteRepository` (src/stock_analysis/adapters/storage/sqlite/repository.py) [S6]
+- [ ] T037 Ghi và đọc ba cột mới của dự báo (src/stock_analysis/adapters/storage/sqlite/forecasts.py) [S6]
+- [ ] T038 Cho `build_forecast` nhận bộ hiệu chỉnh tùy chọn, áp trước `decide_label` (src/stock_analysis/aggregators/frame.py) [S6]
+- [ ] T039 Cho `ForecastModel` nhận tham số đã học tùy chọn; `_forecast_day` lấy trọng số và bộ hiệu chỉnh theo khung (src/stock_analysis/core/forecasting.py) [S6]
+- [ ] T040 Chọn trạng thái học khi `learning.enabled`, chuyển tiếp qua `_model_for`, ghi nguồn gốc vào dự báo trong `_with_provenance` (src/stock_analysis/pipeline/analyze.py) [S6]
+- [ ] T041 Kiểm lát A, chạy thêm `tests/golden`, `tests/lookahead`, `test_default_config.py`, `test_cli_analyze.py`, `test_rerun.py`; golden phải xanh mà không sửa `expected.json` (không sửa file) [S6]
+
+---
+
+## Phase 3 (lát B): Hàm học thuần (FR-031 đến FR-034)
+
+**Mục đích**: từ bảng tín hiệu, nhãn, mốc `T` và trạng thái cha, ra ứng viên kèm kết quả từng rào chắn. Không đọc kho.
 
 ### B1. Test
 
-- [ ] T016 Viết test: `SymbolLabels.returns` là lợi suất tương lai theo phiên và khung, `NaN` khi chưa có; dấu và ngưỡng khớp `make_labels` (tests/unit/test_label_series_returns.py) [S5]
-- [ ] T017 Viết test: `decide_label` trả đúng `label`, `uncertain`, `confidence`, `agreement` như `build_forecast` trên các ca hiện có; `FRAME_VERSION` không đổi (tests/unit/test_forecast_frame.py) [S5]
-- [ ] T018 Viết test engine: `run_engine(record_signals=True)` trả `EngineResult.signals` đủ cột (`symbol`, `horizon`, `as_of_date`, `analyzer_id`, `direction`, `strength`, `confidence`, `p_up`, `p_side`, `p_down`, `tags`, `fwd_return`); `tags` lấy từ `metadata["events"]`; mặc định `False` thì không có bảng và dự báo không đổi; `run_signals` chỉ chạy phương pháp, không tính nhãn và baseline; phương pháp lỗi bị cô lập, `analyzer_errors` ghi đúng (tests/unit/test_backtest_engine.py) [S5]
-- [ ] T019 Viết test `replay_signals` và `recombine`: gộp **đủ bộ** phương pháp từ bảng tín hiệu trùng từng cột với dự báo của engine (sai số ≤ 1e-12), `signal_probs` trả đúng giá trị cũ; gọi `aggregator.combine` thật, không có bản viết lại (tests/unit/test_ablation.py) [S5]
-- [ ] T020 Viết test `contributions` trên ví dụ 2 phương pháp × vài ngày **tính tay**: Δ của Brier (đã đổi dấu để Δ dương là có ích), độ chính xác cân bằng, đúng hướng; khoảng tin cậy; `p` và `p_adj` của độ chính xác cân bằng; phương pháp luôn nói ngược nhãn có `negative` và `clearly_negative`; phương pháp có ích thì không (tests/unit/test_ablation.py) [S5]
-- [ ] T021 Viết test `signal_correlation` (so với `numpy.corrcoef`), `rank` (xếp hạng riêng lẻ) và ablation bỏ qua phương pháp lỗi kèm lý do; `m` bằng số kiểm định thật sự có `p` (tests/unit/test_ablation.py) [S5]
-- [ ] T022 Viết test báo cáo `ablation.md`: có bảng xếp hạng, bảng Δ với khoảng tin cậy, tương quan, `m` và `n_variants_total`, cảnh báo “5 mã không độc lập”, nhãn “âm rõ”; có khối cảnh báo bắt buộc và tuyên bố miễn trừ (thiếu thì thất bại); nêu rõ “chỉ là đề xuất, không tự tắt” (tests/unit/test_ablation_report.py) [S5]
-- [ ] T023 Viết test kho file: `save_backtest` nhận thêm `signals` và `extra_reports`, ghi `signals.parquet`, `ablation.md` và hình kèm theo kiểu thư mục tạm rồi đổi tên; không có `signals` thì không có file; `result_hash` không đổi (tests/contract/test_artifact_store.py) [S5]
-- [ ] T024 Viết test `count_variants`: lấy hợp `model_spec_version` và `metrics.variant_specs` của mọi lần chạy; cùng một biến thể đo hai lần không đếm đôi; tham số `adding` không đếm đôi biến thể đã có (tests/contract/test_experiment_variants.py) [S5]
-- [ ] T025 Thêm helper hai test double đăng ký vào `Registry` riêng của test: phương pháp **ngẫu nhiên** (seed cố định) và phương pháp **tín hiệu cài sẵn** (biết trước nhãn tương lai chỉ trong dữ liệu mô phỏng). Không đưa vào sản phẩm (tests/helpers/ablation_world.py) [S5]
-- [ ] T026 Viết test use case: `run_backtest` với `ablation` ghi `metrics.ablation` và `metrics.variant_specs`; từ chối `ablation` dưới thí nghiệm `exploration` và với `open_holdout`; `result_hash` của lần chạy **không** có `ablation` giống bản cũ; `holdout_usage` không đổi (tests/integration/test_backtest_usecase.py) [S5]
-- [ ] T027 Viết test điều khiển: hai test double chạy qua engine thật, báo cáo đánh dấu phương pháp có tín hiệu là có ý nghĩa, phương pháp ngẫu nhiên thì không (tiêu chí 2) (tests/integration/test_ablation_controls.py) [S5]
-- [ ] T028 Viết test CLI: `sa backtest --ablation [--analyzers a,b]` trên dữ liệu mẫu in tóm tắt, tạo `ablation.md`; hai lần chạy cùng dữ liệu, cấu hình và seed cho cùng `metrics.ablation`; `--analyzers` chứa id lạ thì thoát mã 2 (tests/integration/test_backtest_ablation.py) [S5]
-- [ ] T029 Viết test trợ giúp: `--ablation` và `--analyzers` thiếu phần “EN:” thì thất bại (tests/unit/test_cli_help.py) [S5]
-- [ ] T030 Xác nhận test thất bại vì chưa có code của lát B (không sửa file; chạy `uv run pytest` trên T016 đến T029) [S5]
+- [ ] T042 Viết test hàm loại mẫu chạm cửa sổ còn khóa: dự báo `h20` cuối tháng 12/2024 đáo hạn sang 2025 bị loại; mẫu nằm trọn trong cửa sổ đã mở được giữ; mẫu có khoảng chờ vắt qua một cửa sổ khóa bị loại (tests/unit/test_training.py) [S6]
+- [ ] T043 Viết test tính `skill`: Brier của phương pháp và của climatology khớp phép tính tay; phần dùng để chấm nằm sau phần dùng để ước lượng, mẫu có khoảng chờ chồng lấn bị bỏ; phương pháp có tín hiệu cài sẵn có `skill` dương, phương pháp ngẫu nhiên quanh 0 (tests/unit/test_learning.py) [S6]
+- [ ] T044 Viết test tính trọng số: ví dụ tính tay cho co về đều; tổng luôn bằng 1 và mọi trọng số trong `weight_bounds`; mức thay đổi so với trạng thái cha không quá `max_weight_delta`; chỉ có một phương pháp thì trọng số bằng 1; giới hạn không thỏa được cùng lúc thì báo lỗi rõ (tests/unit/test_learning.py) [S6]
+- [ ] T045 Viết test ca biên: mọi `skill` ≤ 0 thì trọng số bằng nhau, bỏ qua giới hạn mức thay đổi, không `NaN`, không chia cho 0; phương pháp thiếu mẫu giữ trọng số cũ và có câu nêu lý do; phương pháp ngẫu nhiên không tăng dần trọng số qua nhiều lần học (tests/unit/test_learning.py) [S6]
+- [ ] T046 Viết test khớp bộ hiệu chỉnh: dữ liệu sinh từ nhiệt độ và độ lệch biết trước thì tìm lại gần đúng; dịch được tỷ lệ từng lớp; độ lệch của lớp đi ngang luôn bằng 0; dưới `min_samples` thì trả “chưa hiệu chỉnh” kèm lý do; ECE khớp phép tính tay (tests/unit/test_calibration.py) [S6]
+- [ ] T047 Viết test chọn mẫu và mã trạng thái: loại mẫu “nghi vấn” và “không chấm được”; cùng đầu vào cho cùng mã, đổi thứ tự dòng không đổi mã; dữ liệu học không đổi so với trạng thái cha thì trả “không có nhãn mới”, không tạo ứng viên (tests/unit/test_refit_guards.py) [S6]
+- [ ] T048 Viết test từng rào chắn, mỗi rào chắn một ca đạt và một ca không đạt: số mẫu hiệu dụng, giới hạn trọng số, mức thay đổi, “không kém hơn” về Brier, ECE không tăng, không có `NaN`; học trên phần trước 60 phiên cuối, so trên 60 phiên đó, đạt mới học lại đến `T`; thiếu mẫu không phải là “không đạt” (tests/unit/test_refit_guards.py) [S6]
+- [ ] T049 Viết test không nhìn trước tương lai: đổi hoặc cắt dữ liệu sau `T` thì mã trạng thái không đổi; đổi mọi nhãn trong cửa sổ khóa thì mã không đổi, có ca đáo hạn vắt sang 2025; test tự kiểm bằng cách đổi một nhãn hợp lệ và thấy mã **có** đổi (tests/lookahead/test_learning.py) [S6]
+- [ ] T050 Xác nhận T042 đến T049 thất bại vì chưa có code (không sửa file) [S6]
 
 ### B2. Code
 
-- [ ] T031 Thêm `SymbolLabels.returns` (lợi suất tương lai, `NaN` khi chưa có); không đụng `core/labels.py` (src/stock_analysis/backtest/label_series.py) [S5]
-- [ ] T032 Tách `decide_label` từ `build_forecast`, không đổi hành vi và không đổi `FRAME_VERSION` (src/stock_analysis/aggregators/frame.py) [S5]
-- [ ] T033 Thêm `run_engine(..., record_signals=False)`, `EngineResult.signals` (cột `tags` từ `metadata["events"]`, `fwd_return` chỉ để chấm điểm) và `run_signals` (src/stock_analysis/backtest/engine.py) [S5]
-- [ ] T034 Thêm `replay_signals` (dựng lại `Signal` một lần) và `recombine` (một biến thể, gọi `aggregator.combine` thật). Không đọc kho, không ghi file (src/stock_analysis/backtest/ablation.py) [S5]
-- [ ] T035 Thêm `contributions`: Δ có khoảng tin cậy và p-value, dùng `significance.py`, mọi biến thể dùng cùng bộ trọng số ngày, Holm trên mọi `p` của lần chạy, `negative`, `clearly_negative`, `solo` (src/stock_analysis/backtest/ablation.py) [S5]
-- [ ] T036 Thêm `signal_correlation` và `rank` (src/stock_analysis/backtest/ablation.py) [S5]
-- [ ] T037 Thêm `signals` và `extra_reports` vào `ArtifactStore.save_backtest`; thêm `ExperimentRepository.count_variants(experiment_id, adding)` (src/stock_analysis/core/ports.py) [S5]
-- [ ] T038 Ghi `signals.parquet`, `ablation.md` và hình kèm, theo kiểu thư mục tạm rồi đổi tên như hiện nay (src/stock_analysis/adapters/storage/artifacts.py) [S5]
-- [ ] T039 Cài `count_variants`: hợp `model_spec_version` và `metrics.variant_specs` của mọi lần chạy (src/stock_analysis/adapters/storage/sqlite/experiments.py) [S5]
-- [ ] T040 Thêm heatmap tương quan giữa các phương pháp (src/stock_analysis/reporting/figures.py) [S5]
-- [ ] T041 Thêm template báo cáo ablation: bảng xếp hạng, bảng Δ, tương quan, khối cảnh báo và tuyên bố miễn trừ có sẵn; mọi chuỗi hiển thị nằm trong template (src/stock_analysis/reporting/templates/ablation_report.md.j2) [S5]
-- [ ] T042 Thêm hàm dựng `ablation.md` từ `metrics.ablation` (src/stock_analysis/reporting/ablation_report.py) [S5]
-- [ ] T043 Thêm `backtest_setup(analyzers=None)` (giống `analysis_setup`) và `variant_spec` trả `model_spec_version` của một cấu trúc ứng viên (src/stock_analysis/cli/composition.py) [S5]
-- [ ] T044 Thêm phần việc sau engine của ablation: replay một lần, tính từng biến thể, kiểm định, ghi `variant_specs`; để `backtest.py` không phình thêm (src/stock_analysis/pipeline/backtest_extras.py) [S5]
-- [ ] T045 Thêm `ablation` và `analyzers` vào `BacktestRequest`, `variant_spec(analyzers)` vào `BacktestSetup`; từ chối `ablation` với `exploration` và `--open-holdout`; ghi `metrics.ablation` và `metrics.variant_specs` (ngoài `_HASHED_KEYS`); `_summary` nêu kết luận ablation (src/stock_analysis/pipeline/backtest.py) [S5]
-- [ ] T046 Thêm `--ablation`, `--analyzers`, in tóm tắt và dòng dẫn tới `ablation.md`; trợ giúp có tiếng Anh (src/stock_analysis/cli/commands/backtest.py) [S5]
-- [ ] T047 Cập nhật bản giả của `ArtifactStore` và `ExperimentRepository` trong helper (nếu có) theo chữ ký mới; tìm bằng `rg "save_backtest|count_variants" tests` (tests/helpers/backtest_world.py) [S5]
-- [ ] T048 Kiểm lát B: chạy ruff, mypy và `uv run pytest` trên T016 đến T029 cùng `test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py`; chạy lại `test_cli_run.py`, `test_rerun.py`, `test_report_step.py`, `test_cli_run_loop.py` (lát này đụng `pipeline/backtest.py` và `composition.py`); đo thời gian `--ablation` trên dữ liệu mẫu 5 mã và ghi vào `implement-report.md` (không sửa file mã) [S5]
+- [ ] T051 Thêm hàm loại mẫu có khoảng `[ngày dự báo, ngày đáo hạn]` chạm cửa sổ còn khóa (src/stock_analysis/backtest/training.py) [S6]
+- [ ] T052 Viết phần tính `skill`, trọng số, co về đều và đưa về vùng thỏa giới hạn; chỉ dùng `numpy` (src/stock_analysis/backtest/learning.py) [S6]
+- [ ] T053 Viết phần khớp nhiệt độ và độ lệch từng lớp, tính ECE; cùng đầu vào cho cùng kết quả (src/stock_analysis/backtest/calibration.py) [S6]
+- [ ] T054 Viết phần chọn mẫu hợp lệ theo ba điều kiện, tính dấu vân tay dữ liệu học và mã trạng thái (src/stock_analysis/backtest/refit.py) [S6]
+- [ ] T055 Viết hàm tái học: học thử, chạy từng rào chắn, học lại đến `T`, trả ứng viên kèm nguồn gốc và câu lý do (src/stock_analysis/backtest/refit.py) [S6]
+- [ ] T056 Kiểm lát B, chạy thêm `tests/lookahead` (không sửa file) [S6]
 
 ---
 
-## Phase 4 (lát C): `volume_wyckoff` — giá và khối lượng (FR-025, FR-026, F5.05)
+## Phase 4 (lát C): Backtest có tự học (FR-034)
 
-**Mục đích**: phương pháp đầu tiên thêm vào, mặc định **tắt**, đo được bằng ablation. Chỉ đăng ký phương pháp (không phải chỉ báo) nên không đổi `model_spec_version`.
+**Mục đích**: đo được tự học có tốt hơn trọng số đều hay không, bằng đúng hàm tái học của lát B.
 
 ### C1. Test
 
-- [ ] T049 Viết test: `VolumeWyckoffParams` có mặc định khớp `contracts/analysis-methods.md`, từ chối giá trị sai, có trong `BUILTIN_ANALYZER_PARAMS` (tests/unit/test_config_schema.py) [S5]
-- [ ] T050 Viết test `volume_wyckoff` — khối lượng và phá vỡ: khối lượng ≥ 2 lần trung bình 20 phiên cùng phá vỡ Donchian thì cùng hướng với độ tin cậy cao; phá vỡ **không** có khối lượng thì không có ý kiến và `metadata.weak_breakout = true`; kịch bản dựng sẵn, mỗi ca tính tay (tests/unit/test_volume_wyckoff.py) [S5]
-- [ ] T051 Viết test `volume_wyckoff` — phân kỳ và tích lũy: phân kỳ OBV hoặc A/D với giá (dùng lại `find_divergence`); giá đi ngang (ADX thấp, biên độ hẹp) cùng OBV và A/D tăng thì nghiêng tích lũy, giảm thì nghiêng phân phối (tests/unit/test_volume_wyckoff.py) [S5]
-- [ ] T052 Viết test `volume_wyckoff` — MFI và cô lập: MFI quá mua hoặc quá bán chỉ giảm độ tin cậy khi **ngược** hướng, không đổi hướng; chưa đủ phiên (`min_sessions` ≤ 250) thì không có ý kiến; lỗi bên trong bị cô lập, các phương pháp khác vẫn ra tín hiệu (tests/unit/test_volume_wyckoff.py) [S5]
-- [ ] T053 Tạo test mã model spec: cấu hình mặc định **có** và **không có** mục `volume_wyckoff` tắt, **cùng registry**, cho cùng `component_versions` và `model_spec_version`; bật phương pháp thì mã khác; mục mới có `enabled: false`; test này sẽ được mở rộng ở lát E và D (tests/unit/test_default_config.py) [S5]
-- [ ] T054 Cập nhật danh sách phương pháp và cờ `enabled` cho `test_plugins_list_shows_every_plugin_with_its_columns` (dòng 63–68) và `test_plugins_that_are_not_used_are_listed_as_off` (dòng 99–104); xác nhận `test_plugin_extension.py` vẫn xanh (tests/integration/test_cli_plugins.py) [S5]
-- [ ] T055 Sửa `_model(data, *, enabled_only)`: `_analyzers` dùng `False` (ghi golden cho từng phương pháp, kể cả đang tắt), `_aggregator` và `_forecast` dùng `True`; thêm test golden cho `analyzer:volume_wyckoff` (tests/golden/test_golden.py) [S5]
-- [ ] T056 Xác nhận test thất bại vì chưa có `volume_wyckoff` (không sửa file; chạy `uv run pytest` trên T049 đến T055, kể cả `tests/lookahead/test_analyzers.py` và `test_locales.py`) [S5]
+- [ ] T057 Viết test tái học tuần tự: mốc `T` trùng `TrainingSchedule`; dự báo tại một ngày chỉ dùng trạng thái có `T` không sau ngày đó; ứng viên bị từ chối thì giữ trạng thái trước; mỗi khung dùng trọng số riêng; không mẫu nào bị mất khi gộp lại bằng `recombine` (tests/unit/test_walk_forward_learning.py) [S6]
+- [ ] T058 Viết test báo cáo: có so sánh trọng số học với trọng số đều kèm khoảng tin cậy, ECE trước và sau, diễn biến trọng số, số mẫu hiệu dụng, câu “ứng viên đạt rào chắn được tự áp dụng vì backtest không có người duyệt”; thiếu tuyên bố miễn trừ thì thất bại (tests/unit/test_learning_report.py) [S6]
+- [ ] T059 Viết test thí nghiệm: các số của rào chắn nằm trong bản chụp ngưỡng; đổi sau khi đăng ký thì bị từ chối; thí nghiệm cũ không có các khóa này không bị từ chối oan (tests/unit/test_experiments.py) [S6]
+- [ ] T060 Viết test `run_backtest`: `learning.enabled` thì có `metrics.learning` và `learning_report.md`; tắt thì không có và `result_hash` giống bản cũ; không cửa sổ khóa nào bị dùng, `holdout_usage` không đổi (tests/integration/test_backtest_usecase.py) [S6]
+- [ ] T061 Xác nhận T057 đến T060 thất bại vì chưa có code (không sửa file) [S6]
 
 ### C2. Code
 
-- [ ] T057 Thêm `VolumeWyckoffParams` và đưa vào `BUILTIN_ANALYZER_PARAMS` (src/stock_analysis/config/schema.py) [S5]
-- [ ] T058 Thêm phương pháp `volume_wyckoff` dùng chỉ báo có sẵn (`volume_ratio`, `obv`, `chaikin_ad`, `mfi`, `donchian`, `adx`), tái dùng `find_divergence` và `swings`; không gọi phương pháp khác (nguyên tắc VI); khai báo `REASON_CODES` (src/stock_analysis/analyzers/volume_wyckoff.py) [S5]
-- [ ] T059 Thêm mẫu câu tiếng Việt cho mọi mã lý do của `volume_wyckoff` (src/stock_analysis/locales/vi.yaml) [S5]
-- [ ] T060 Thêm mẫu câu tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S5]
-- [ ] T061 Thêm `{id: volume_wyckoff, enabled: false, weight: 1.0, ...}` (config/default.yaml) [S5]
-- [ ] T062 Thêm mục `volume_wyckoff` vào hợp đồng cấu hình (specs/001-trend-forecast-poc/contracts/config.md) [S5]
-- [ ] T063 Tạo lại bản lưu golden bằng `uv run python -m tests.golden.test_golden`; thêm khóa `analyzer:volume_wyckoff`, `forecast.version` đổi (tests/golden/expected.json) [S5]
-- [ ] T064 So `values` của `forecast` và ba `analyzer:` cũ giữa `git show HEAD:tests/golden/expected.json` và bản mới bằng `differences()`; kết quả **phải rỗng** (vì `forecast.version` đổi nên test thường không tự so giá trị chỗ này). Ghi kết quả so vào `implement-report.md` (không sửa file mã) [S5]
-- [ ] T065 Kiểm lát C: chạy ruff, mypy (strict cho `analyzers`) và `uv run pytest` trên T049 đến T055 cùng `tests/lookahead`, `test_locales.py`, `test_architecture.py`, `test_docstrings.py`; xác nhận golden của `trend`, `momentum`, `volatility_breakout` không đổi (không sửa file) [S5]
+- [ ] T062 Viết phần tái học tuần tự theo mốc rồi gộp lại bằng `recombine`, gọi riêng cho từng khung. `recombine` chưa nhận bộ hiệu chỉnh, nên bọc bộ tổng hợp để `combine` trả xác suất đã hiệu chỉnh; không sửa `ablation.py` (src/stock_analysis/backtest/walk_forward_learning.py) [S6]
+- [ ] T063 Thêm các khóa số của rào chắn vào `thresholds_snapshot` và `LATE_KEYS` (src/stock_analysis/pipeline/experiments.py) [S6]
+- [ ] T064 Thêm template báo cáo tự học (src/stock_analysis/reporting/templates/learning_report.md.j2) [S6]
+- [ ] T065 Thêm hàm dựng `learning_report.md` từ `metrics.learning` (src/stock_analysis/reporting/learning_report.py) [S6]
+- [ ] T066 Thêm phần việc chạy tự học sau engine và gom kết quả, báo cáo (src/stock_analysis/pipeline/backtest_extras.py) [S6]
+- [ ] T067 Bật ghi tín hiệu của engine và gọi phần trên khi `learning.enabled`; ghi `metrics.learning` (src/stock_analysis/pipeline/backtest.py) [S6]
+- [ ] T068 Kiểm lát C, chạy thêm `test_cli_backtest.py`, `test_backtest_ablation.py`, `test_cli_sensitivity.py`, `test_cli_experiment.py` (không sửa file) [S6]
 
 ---
 
-## Phase 5 (lát E): `patterns` — nến, mô hình giá và bảng thống kê (FR-025, FR-026, FR-028, F5.06)
+## Phase 5 (lát D): Tái học hằng ngày, duyệt và khôi phục (FR-034, FR-035)
 
-**Mục đích**: mô hình nến và mô hình giá phải qua kiểm định ý nghĩa mới được bật. Mặc định tắt (tiêu chí 3).
-
-### E1. Test
-
-- [ ] T066 Viết test: `PatternsParams` có mặc định khớp hợp đồng, từ chối giá trị sai, có trong `BUILTIN_ANALYZER_PARAMS` (tests/unit/test_config_schema.py) [S5]
-- [ ] T067 Viết test nến đảo chiều hai nến: engulfing tăng và giảm, harami, mỗi mô hình một ca trên nến **tính tay**, kèm ca gần ngưỡng nhưng không đủ (tests/unit/test_candles.py) [S5]
-- [ ] T068 Viết test nến một nến: hammer, shooting star, doji theo tỷ lệ thân và bóng trong tham số (tests/unit/test_candles.py) [S5]
-- [ ] T069 Viết test nến ba nến: morning star, evening star; hàm chỉ dùng nến đến `t` (đổi nến sau `t` thì kết quả không đổi) (tests/unit/test_candles.py) [S5]
-- [ ] T070 Viết test `price_patterns`: double top và double bottom chỉ tính sau khi **phá đường cổ**; swing chưa xác nhận không được dùng; độ chênh hai đỉnh nằm trong tham số (tests/unit/test_price_patterns.py) [S5]
-- [ ] T071 Viết test phương pháp `patterns`: mô hình nến chỉ có nghĩa khi hợp xu hướng ngữ cảnh (hammer sau xu hướng giảm, shooting star sau xu hướng tăng); mọi mã mô hình xuất hiện tại `t` ghi vào `metadata["events"]` **kể cả khi tín hiệu rỗng**; độ mạnh và độ tin cậy là hằng số trong tham số; lỗi được cô lập (tests/unit/test_patterns_analyzer.py) [S5]
-- [ ] T072 Viết test `pattern_stats` — số liệu: với mỗi (mã mô hình, khung) có số lần xuất hiện, tỷ lệ đúng hướng, lợi suất theo hướng trung bình, mức chênh so với nền (mọi ngày), khoảng tin cậy; ví dụ tính tay (tests/unit/test_pattern_stats.py) [S5]
-- [ ] T073 Viết test `pattern_stats` — ý nghĩa: mô hình xuất hiện ngẫu nhiên không qua Holm và báo cáo “chưa đủ bằng chứng”; mô hình có lợi thế cài sẵn thì qua; dưới `min_occurrences` ghi “chưa đủ mẫu” và **không** tính vào `m`; “đủ bằng chứng để cân nhắc bật” chỉ khi có ít nhất một mã mô hình qua Holm (tests/unit/test_pattern_stats.py) [S5]
-- [ ] T074 Mở rộng test báo cáo: `ablation.md` có bảng thống kê từng mô hình nến khi có `patterns`, và không có bảng đó khi không có (tests/unit/test_ablation_report.py) [S5]
-- [ ] T075 Mở rộng test tích hợp: `sa backtest --ablation` với `patterns` bật trong cấu hình thử ghi `metrics.pattern_stats`; không có `patterns` thì không có khóa này (tests/integration/test_backtest_ablation.py) [S5]
-- [ ] T076 Mở rộng test mã model spec: có và không có mục `patterns` tắt thì cùng `model_spec_version`; bật `patterns` thì khác; ba phương pháp mới đều `enabled: false` (tiêu chí 3) (tests/unit/test_default_config.py) [S5]
-- [ ] T077 Cập nhật danh sách phương pháp và cờ `enabled` cho hai test của `plugins list` (tests/integration/test_cli_plugins.py) [S5]
-- [ ] T078 Thêm test golden cho `analyzer:patterns` (tests/golden/test_golden.py) [S5]
-- [ ] T079 Xác nhận test thất bại vì chưa có `patterns` và `pattern_stats` (không sửa file; chạy `uv run pytest` trên T066 đến T078) [S5]
-
-### E2. Code
-
-- [ ] T080 Thêm `PatternsParams` và đưa vào `BUILTIN_ANALYZER_PARAMS` (src/stock_analysis/config/schema.py) [S5]
-- [ ] T081 Thêm nhận diện engulfing, hammer, shooting star, doji, morning star, evening star, harami; hàm thuần theo mảng, chỉ dùng nến đến `t` (src/stock_analysis/analyzers/candles.py) [S5]
-- [ ] T082 Thêm double top và double bottom từ swing **đã xác nhận** (dùng `swings.py`); chỉ tính khi đã phá đường cổ (src/stock_analysis/analyzers/price_patterns.py) [S5]
-- [ ] T083 Thêm phương pháp `patterns` ghép `candles` và `price_patterns`, ghi `metadata["events"]`, khai báo `REASON_CODES`; không gọi phương pháp khác (src/stock_analysis/analyzers/patterns.py) [S5]
-- [ ] T084 Thêm mẫu câu tiếng Việt cho mọi mã lý do của `patterns` (src/stock_analysis/locales/vi.yaml) [S5]
-- [ ] T085 Thêm mẫu câu tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S5]
-- [ ] T086 Thêm `{id: patterns, enabled: false, weight: 1.0, ...}` (config/default.yaml) [S5]
-- [ ] T087 Thêm mục `patterns` vào hợp đồng cấu hình (specs/001-trend-forecast-poc/contracts/config.md) [S5]
-- [ ] T088 Thêm thống kê từng (mã mô hình, khung): số lần, tỷ lệ đúng hướng, lợi suất theo hướng, mức chênh so với nền, khoảng tin cậy, p hoán vị khối (dùng `significance.py`), p đã hiệu chỉnh Holm; dưới `min_occurrences` thì “chưa đủ mẫu” (src/stock_analysis/backtest/pattern_stats.py) [S5]
-- [ ] T089 Thêm bảng thống kê mô hình nến vào template, chỉ hiện khi có `pattern_stats` (src/stock_analysis/reporting/templates/ablation_report.md.j2) [S5]
-- [ ] T090 Đưa `pattern_stats` vào dữ liệu của báo cáo ablation (src/stock_analysis/reporting/ablation_report.py) [S5]
-- [ ] T091 Gọi `pattern_stats` khi cấu trúc đang đo có `patterns` và ghi `metrics.pattern_stats`; `m` của Holm gồm cả kiểm định mô hình nến đủ mẫu (src/stock_analysis/pipeline/backtest_extras.py) [S5]
-- [ ] T092 Ghi quy ước `metadata["events"]` (danh sách mã sự kiện của phương pháp) để thống kê mô hình dùng được cho plugin khác (docs/plugins.md) [S5]
-- [ ] T093 Tạo lại bản lưu golden; thêm khóa `analyzer:patterns` (tests/golden/expected.json) [S5]
-- [ ] T094 So `values` của `forecast` và các `analyzer:` cũ giữa `git show HEAD:tests/golden/expected.json` và bản mới bằng `differences()`; kết quả **phải rỗng**; ghi vào `implement-report.md` (không sửa file mã) [S5]
-- [ ] T095 Kiểm lát E: chạy ruff, mypy (strict cho `analyzers`, `backtest`) và `uv run pytest` trên T066 đến T078 cùng `tests/lookahead`, `test_locales.py`, `test_architecture.py`, `test_docstrings.py` (không sửa file) [S5]
-
----
-
-## Phase 6 (lát F): Độ nhạy tham số (FR-029, FR-030)
-
-**Mục đích**: `sa sensitivity` chạy lưới tham số, đếm đủ điểm, không dùng cửa sổ khóa, cảnh báo overfitting, từ chối `k`.
-
-### F1. Test
-
-- [ ] T096 Viết test: `AppConfig.sensitivity` mặc định (`oos_windows = 2`, `max_is_oos_gap = 0.05`, `stable_band = 0.01`, `min_stable_share = 0.25`, `max_param_ratio = 0.01`); từ chối giá trị sai; file cấu hình cũ vẫn hợp lệ; `model_spec_version` không đổi khi đổi mục này (tests/unit/test_config_schema.py) [S5]
-- [ ] T097 Viết test: `default.yaml` có mục `sensitivity` khớp hợp đồng (tests/unit/test_config_loader.py) [S5]
-- [ ] T098 Viết test: `sensitivity.*` đổi sau khi đăng ký thì bị từ chối; thí nghiệm cũ không có khóa này không bị từ chối oan (tests/unit/test_experiments.py) [S5]
-- [ ] T099 Viết test kiểm lưới: từ chối `labels.k`, `k` và mọi khóa `labels.*` **trước khi chạy gì**, thông báo nêu lý do (đổi `k` là đổi định nghĩa nhãn); từ chối khóa không thuộc `Params` của phương pháp, giá trị trùng, lưới rỗng (tests/unit/test_sensitivity.py) [S5]
-- [ ] T100 Viết test đếm biến thể: lưới 3×2 cho đúng 6 điểm trong `variant_specs`; điểm trùng cấu hình hiện tại hoặc đã đo trước đó không đếm đôi (tests/unit/test_sensitivity.py) [S5]
-- [ ] T101 Viết test độ ổn định và overfitting: chuỗi có đỉnh nhọn đơn lẻ và chuỗi phẳng cho `stable_share` và cảnh báo đúng; điểm tốt trong mẫu mà kém ngoài mẫu có cảnh báo “trong mẫu hơn hẳn ngoài mẫu”; số tham số so với số mẫu vượt `max_param_ratio` có cảnh báo; **không** cửa sổ khóa nào được dùng (tests/unit/test_sensitivity.py) [S5]
-- [ ] T102 Viết test báo cáo `sensitivity.md`: bảng và cảnh báo theo tham số, số biến thể, khối cảnh báo và tuyên bố miễn trừ (thiếu thì thất bại) (tests/unit/test_sensitivity_report.py) [S5]
-- [ ] T103 Viết test CLI `sa sensitivity --experiment ID --grid FILE`: `holdout_usage` không đổi, mọi cửa sổ dùng đều không khóa, `n_variants` của thí nghiệm tăng đúng bằng số điểm lưới có cấu trúc chưa từng đo; từ chối `exploration`; lưới có `k` thì thoát mã 2 và **không ghi gì** vào kho; `--json` hợp lệ (tests/integration/test_cli_sensitivity.py) [S5]
-- [ ] T104 Viết test trợ giúp: `sa sensitivity` và các tùy chọn thiếu “EN:” thì thất bại (tests/unit/test_cli_help.py) [S5]
-- [ ] T105 Xác nhận test thất bại vì chưa có code của lát F (không sửa file; chạy `uv run pytest` trên T096 đến T104) [S5]
-
-### F2. Code
-
-- [ ] T106 Thêm `SensitivityConfig` và `AppConfig.sensitivity` có mặc định (src/stock_analysis/config/schema.py) [S5]
-- [ ] T107 Thêm mục `sensitivity` với giá trị khởi điểm của plan (config/default.yaml) [S5]
-- [ ] T108 Thêm mục `sensitivity` vào hợp đồng cấu hình, ghi rõ giá trị là khởi điểm, chưa hiệu chỉnh (specs/001-trend-forecast-poc/contracts/config.md) [S5]
-- [ ] T109 Thêm các khóa `sensitivity.*` vào `thresholds_snapshot` và `LATE_KEYS` (src/stock_analysis/pipeline/experiments.py) [S5]
-- [ ] T110 Cho `variant_spec` nhận thêm ghi đè tham số của một phương pháp, để tính `model_spec_version` cho từng điểm lưới (src/stock_analysis/cli/composition.py) [S5]
-- [ ] T111 Thêm đọc và kiểm tra lưới; chạy từng điểm bằng `run_signals` cho đúng phương pháp bị đổi và gộp với tín hiệu đã ghi của các phương pháp khác; chỉ số trong mẫu và ngoài mẫu; `stable_share`; cảnh báo. Không import adapter (src/stock_analysis/backtest/sensitivity.py) [S5]
-- [ ] T112 Thêm heatmap theo tham số (src/stock_analysis/reporting/figures.py) [S5]
-- [ ] T113 Thêm template báo cáo độ nhạy (src/stock_analysis/reporting/templates/sensitivity_report.md.j2) [S5]
-- [ ] T114 Thêm hàm dựng `sensitivity.md` (src/stock_analysis/reporting/sensitivity_report.py) [S5]
-- [ ] T115 Thêm nhánh lưới: chạy `sensitivity`, ghi `metrics.variant_specs` và `metrics.sensitivity` (src/stock_analysis/pipeline/backtest_extras.py) [S5]
-- [ ] T116 Thêm đầu vào lưới vào `BacktestRequest` và nhánh lưới của `run_backtest`; từ chối `exploration` và `--open-holdout` (src/stock_analysis/pipeline/backtest.py) [S5]
-- [ ] T117 Thêm lệnh `sa sensitivity --experiment ID --grid FILE [--metric] [--json]`, trợ giúp có tiếng Anh, mã thoát theo `contracts/cli.md` (src/stock_analysis/cli/commands/sensitivity.py) [S5]
-- [ ] T118 Đăng ký lệnh `sensitivity` (src/stock_analysis/cli/app.py) [S5]
-- [ ] T119 Thêm lưới mẫu cho `trend` (`fast`, `slow`) (config/sensitivity.example.yaml) [S5]
-- [ ] T120 Kiểm lát F: chạy ruff, mypy và `uv run pytest` trên T096 đến T104 cùng `test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py`; đo `sa sensitivity` lưới 6 điểm trên dữ liệu mẫu 5 mã và ghi thời gian vào `implement-report.md` (không sửa file mã) [S5]
-
----
-
-## Phase 7 (lát G): Gắn thí nghiệm với cấu trúc và tài liệu (FR-030)
-
-**Mục đích**: mỗi thay đổi cấu trúc gắn với một thí nghiệm đăng ký trước; đổi cấu trúc sau khi đăng ký thì bị từ chối.
-
-### G1. Test
-
-- [ ] T121 Viết test migration `0010`: nâng từ phiên bản 9 có thí nghiệm, mọi dòng còn nguyên, `registered_spec` rỗng; trigger chặn sửa cột này sau khi đã đăng ký; thí nghiệm `exploration` còn nguyên (tests/contract/test_migrator_0010.py) [S5]
-- [ ] T122 Cập nhật số phiên bản schema từ 9 lên 10; tìm bằng `rg "\b9\b"` (tests/unit/test_migrator.py) [S5]
-- [ ] T123 Cập nhật số phiên bản schema từ 9 lên 10 (tests/integration/test_cli_config_db.py) [S5]
-- [ ] T124 Viết test kho thí nghiệm: `registered_spec` được lưu và đọc lại; sửa sau khi đăng ký bị chặn (tests/contract/test_repository_experiments.py) [S5]
-- [ ] T125 Viết test `register_experiment(..., spec_version)` và `require_same_structure`: cấu trúc đang dùng khác `registered_spec` thì bị từ chối và nêu **cả hai mã**; thí nghiệm cũ (cột rỗng) không bị kiểm; `ablation` và `sa sensitivity` từ chối `exploration` (tests/unit/test_experiments.py) [S5]
-- [ ] T126 Viết test CLI: `sa experiment new --analyzers a,b,c` đăng ký cấu trúc ứng viên mà không sửa cấu hình; id lạ thì thoát mã 2; `sa experiment show` in `registered_spec` và số biến thể (tests/integration/test_cli_experiment.py) [S5]
-- [ ] T127 Viết test trợ giúp: `sa experiment new --analyzers` thiếu “EN:” thì thất bại (tests/unit/test_cli_help.py) [S5]
-- [ ] T128 Xác nhận test thất bại vì chưa có migration `0010` và `registered_spec` (không sửa file; chạy `uv run pytest` trên T121 đến T127) [S5]
-
-### G2. Code
-
-- [ ] T129 Thêm cột `experiments.registered_spec TEXT` (cho phép rỗng) và trigger không cho sửa sau khi đăng ký (src/stock_analysis/adapters/storage/sqlite/migrations/0010_experiment_spec.sql) [S5]
-- [ ] T130 Thêm `Experiment.registered_spec` (src/stock_analysis/core/models.py) [S5]
-- [ ] T131 Lưu và đọc `registered_spec` (src/stock_analysis/adapters/storage/sqlite/experiments.py) [S5]
-- [ ] T132 Thêm `spec_version` vào `register_experiment` và hàm `require_same_structure` (src/stock_analysis/pipeline/experiments.py) [S5]
-- [ ] T133 Gọi `require_same_structure` ở `run_backtest`, cùng kiểu với kiểm ngưỡng (src/stock_analysis/pipeline/backtest.py) [S5]
-- [ ] T134 Thêm `sa experiment new --analyzers`; `sa experiment show` in `registered_spec` và số biến thể; trợ giúp có tiếng Anh (src/stock_analysis/cli/commands/experiment.py) [S5]
-- [ ] T135 Rà `contracts/analysis-methods.md` so với mã thật của `volume_wyckoff` và `patterns` (mặc định, mã lý do) và sửa chỗ lệch; phần `quant` bổ sung ở lát D (specs/002-daily-evaluation-dashboard/contracts/analysis-methods.md) [S5]
-- [ ] T136 Viết `contracts/validation.md`: khung JSON và báo cáo của `--ablation` và `sa sensitivity`, mã thoát, quy tắc kiểm định (specs/002-daily-evaluation-dashboard/contracts/validation.md) [S5]
-- [ ] T137 Cập nhật thực thể mới: `registered_spec`, `signals.parquet`, các khóa mới của `metrics.json` (specs/002-daily-evaluation-dashboard/data-model.md) [S5]
-- [ ] T138 Thêm kịch bản chạy ablation và độ nhạy (specs/002-daily-evaluation-dashboard/quickstart.md) [S5]
-- [ ] T139 Ghi các thay đổi của đợt (phần về `model_spec_version` của lát D viết ở lát D, không ghi trùng) (CHANGELOG.md) [S5]
-- [ ] T140 Thêm mục “Đánh giá phương pháp”: đăng ký thí nghiệm, chạy ablation, đọc báo cáo, bật phương pháp sau khi `accepted` (docs/operations.md) [S5]
-- [ ] T141 Kiểm lát G: chạy ruff, mypy và `uv run pytest` trên T121 đến T127 cùng `test_architecture.py`, `test_docstrings.py`; chạy lại `test_cli_run.py`, `test_rerun.py`, `test_report_step.py`, `test_cli_run_loop.py` (lát này đụng cấu hình và `pipeline/backtest.py`) (không sửa file) [S5]
-
----
-
-## Phase 8 (lát D): Đặc trưng thống kê và `quant` — **đổi `model_spec_version` một lần** (FR-025, FR-026, F4.06, F5.07)
-
-**Mục đích**: thêm phương pháp `quant` (tắt) cùng 7 chỉ báo thống kê. Đăng ký 7 chỉ báo làm đổi `model_spec_version` của cấu hình mặc định (chỗ #10 của plan). Dự báo thật trước lát này vẫn được chấm riêng, scorecard tách làm hai. **Chỉ nhập lát này vào nhánh đang chạy trên máy chủ sau khi chủ dự án chấp nhận việc tách.**
+**Mục đích**: hệ thống tự tạo ứng viên đúng lịch; người dùng duyệt, từ chối hoặc khôi phục bằng lệnh.
 
 ### D1. Test
 
-- [ ] T142 Viết test chỉ báo `log_return`, `moments` (skew, kurt cuốn), `acf` (một độ trễ mỗi lần gọi), `zscore`, `ewma_vol`: giá trị tham chiếu tính tay trên chuỗi nhỏ; chưa đủ phiên thì không trả giá trị (tests/unit/test_stat_features.py) [S5]
-- [ ] T143 Viết test `linreg` (độ dốc, R², t của độ dốc; so với `numpy.polyfit` hoặc phép tính tay) và `hurst` (R/S, cửa sổ ≥ 100): bước ngẫu nhiên quanh 0,5, chuỗi xu hướng trên 0,5, chuỗi hồi quy về trung bình dưới 0,5, trong dung sai (tests/unit/test_stat_features.py) [S5]
-- [ ] T144 Viết test `adf_statistic` và bảng giá trị tới hạn MacKinnon: giá trị tính tay; phân biệt được bước ngẫu nhiên với AR(1) dừng (vượt hay không vượt giá trị tới hạn 5%); số độ trễ cố định theo tham số (tests/unit/test_stationarity.py) [S5]
-- [ ] T145 Viết test hàm hai chuỗi: `align_on_common_days` chỉ lấy ngày chung và không điền; `relative_strength`, `rolling_beta`, `rolling_corr` so với `numpy.corrcoef` và phép tính tay; **test cắt riêng**: đổi dữ liệu sau `t` thì kết quả tại `t` không đổi (tests/unit/test_relative.py) [S5]
-- [ ] T146 Viết test: `QuantParams` có mặc định khớp hợp đồng, từ chối giá trị sai, có trong `BUILTIN_ANALYZER_PARAMS` (tests/unit/test_config_schema.py) [S5]
-- [ ] T147 Viết test `quant` — chế độ: Hurst > 0,55 theo dấu độ dốc hồi quy với độ mạnh theo R²; Hurst < 0,45 **và** chuỗi dừng thì z ≤ −2 là tăng, z ≥ 2 là giảm; còn lại không có ý kiến (tests/unit/test_quant_analyzer.py) [S5]
-- [ ] T148 Viết test `quant` — phụ trợ và cô lập: biến động EWMA cao hơn mức thường lệ thì giảm độ tin cậy, không đổi hướng; RS so với VNINDEX chỉ là chứng cứ phụ; thiếu VNINDEX thì không lỗi và ghi rõ; lỗi được cô lập (tests/unit/test_quant_analyzer.py) [S5]
-- [ ] T149 Mở rộng test mã model spec: (i) có và không có mục `quant` tắt, cùng registry, cùng `model_spec_version`; (ii) lấy `component_versions` mặc định rồi tính lại với bản sao registry đã bỏ đúng 7 chỉ báo (dùng `monkeypatch`, hoàn lại registry theo cách `tests/helpers/plugins.py`): phần chênh phải **đúng bằng 7 mục `id@version`** đó và `model_spec_version` hai bên khác nhau (tests/unit/test_default_config.py) [S5]
-- [ ] T150 Viết test đổi model spec (tiêu chí 5): lưu và chấm dự báo dưới spec A, bật `volume_wyckoff` (spec B), chạy tiếp; kết quả của A vẫn được chấm; scorecard của A và B tách riêng (`scoring_rows(model_spec_version=…)`); `n_variants` tăng (tests/integration/test_spec_change_scoring.py) [S5]
-- [ ] T151 Mở rộng test đổi model spec cho lát D: (i) spec đổi chỉ vì đăng ký chỉ báo vẫn cho scorecard tách riêng, spec mới chưa có dải kỳ vọng và scorecard vẫn tạo được; (ii) `SessionState.facts(phiên, spec_mới)` cho phiên đã có dự báo dưới spec cũ thì coi là chưa xong, và `decide` trước hạn trả `run` (ghim hành vi mà quy trình “triển khai vào ngày nghỉ” dựa vào) (tests/integration/test_spec_change_scoring.py) [S5]
-- [ ] T152 Cập nhật danh sách phương pháp, cờ `enabled` và số chỉ báo cho các test của `plugins list` (tests/integration/test_cli_plugins.py) [S5]
-- [ ] T153 Thêm test golden cho `analyzer:quant` và 7 khóa `indicator:*` (tests/golden/test_golden.py) [S5]
-- [ ] T154 Xác nhận test thất bại vì chưa có 7 chỉ báo và `quant` (không sửa file; chạy `uv run pytest` trên T142 đến T153, kể cả `tests/lookahead/test_indicators.py`) [S5]
+- [ ] T069 Viết test bộ đệm tín hiệu: có đệm và không đệm cho cùng kết quả; ngày mới chỉ tính thêm ngày mới; giá hoặc sự kiện quá khứ đổi thì tính lại; đổi phiên bản hoặc tham số phương pháp thì tính lại; file đệm hỏng thì tính lại, không dừng (tests/contract/test_signal_cache.py) [S6]
+- [ ] T070 Viết test bước `learn`: chưa đến mốc thì không làm gì và nói rõ; đến mốc và đạt rào chắn thì có bản `pending`, dự báo phiên sau **vẫn dùng trạng thái cũ** (tiêu chí 1); lỡ đúng ngày mốc thì phiên sau học bù với cùng `T`; đã học mốc này rồi thì không học lại (tests/integration/test_learn_step.py) [S6]
+- [ ] T071 Viết test bước `learn`, các ca còn lại: ứng viên bị từ chối thì giữ trạng thái cũ và có đúng một cảnh báo `refit_rejected` (tiêu chí 3); bản chờ mới thay bản chờ cũ (tiêu chí 10); `auto_apply: true` thì tự áp dụng và ghi sự kiện; không có nhãn mới thì không tạo bản mới (tests/integration/test_learn_step.py) [S6]
+- [ ] T072 Viết test khớp giữa backtest và vận hành: cùng `T`, dữ liệu và trạng thái cha thì hai đường cho cùng mã trạng thái (tests/integration/test_learning_parity.py) [S6]
+- [ ] T073 Viết test cảnh báo: bản chờ quá `approval_reminder_sessions` phiên thì có đúng một `approval_overdue`; duyệt, từ chối hoặc bị thay thì tự đóng; `refit_rejected` do bước `learn` mở không bị `monitor` mở trùng hoặc đóng nhầm (tests/unit/test_monitor_conditions.py) [S6]
+- [ ] T074 Viết test cô lập lỗi: bước `learn` thật ném lỗi thì trạng thái cũ còn nguyên, bước `report` vẫn chạy, có cảnh báo; thứ tự là `monitor`, `learn`, `report` (tests/unit/test_daily.py) [S6]
+- [ ] T075 Viết test chạy bù: `learn` không chạy, kể cả khi người dùng chọn `--steps learn` (phải nói rõ là bỏ qua); dự báo bù giống chạy đúng ngày dù có trạng thái được duyệt sau đó (tests/integration/test_rerun.py) [S6]
+- [ ] T076 Viết test `sa refit`: tạo bản chờ và in kết quả từng rào chắn; `--dry-run` không ghi trạng thái, sự kiện hay cảnh báo; `learning.enabled: false` thì báo rõ và thoát theo hợp đồng; `--json` hợp lệ (tests/integration/test_cli_refit.py) [S6]
+- [ ] T077 Viết test `sa state approve` và `reject`: lần duyệt ghi người, thời điểm, ghi chú; dự báo tạo sau đó có `learned_state_version` mới (tiêu chí 2); `model_spec_version` không đổi; mã không tồn tại hoặc không còn ở trạng thái chờ thì bị từ chối (tests/integration/test_cli_state.py) [S6]
+- [ ] T078 Viết test `sa state rollback` và `list`: dự báo sau dùng bản trước, dự báo cũ giống từng cột (tiêu chí 4); không khôi phục được bản chờ bị thay thế hoặc bản bị từ chối; `list` in đủ lịch sử (tests/integration/test_cli_state.py) [S6]
+- [ ] T079 Viết test trợ giúp: `sa refit`, `sa state` và các tùy chọn thiếu tiếng Anh thì thất bại (tests/unit/test_cli_help.py) [S6]
+- [ ] T080 Xác nhận T069 đến T079 thất bại vì chưa có code (không sửa file) [S6]
 
 ### D2. Code
 
-- [ ] T155 Thêm và đăng ký chỉ báo `log_return`, `moments`, `acf`, `hurst`, `zscore`, `linreg`, `ewma_vol`: tính cuốn, chỉ dùng dữ liệu đến dòng hiện tại (src/stock_analysis/indicators/stat_features.py) [S5]
-- [ ] T156 Thêm `adf_statistic` (hồi quy `numpy`, độ trễ cố định theo tham số) và bảng giá trị tới hạn MacKinnon 1%, 5%, 10%; không có p-value (src/stock_analysis/indicators/stationarity.py) [S5]
-- [ ] T157 Thêm hàm thuần hai chuỗi `align_on_common_days`, `relative_strength`, `rolling_beta`, `rolling_corr`; **không** đăng ký như chỉ báo (src/stock_analysis/indicators/relative.py) [S5]
-- [ ] T158 Thêm `QuantParams` và đưa vào `BUILTIN_ANALYZER_PARAMS` (src/stock_analysis/config/schema.py) [S5]
-- [ ] T159 Thêm phương pháp `quant`: chế độ theo Hurst và ADF, EWMA thay GARCH, RS so với VNINDEX là chứng cứ phụ; khai báo `REASON_CODES` (src/stock_analysis/analyzers/quant.py) [S5]
-- [ ] T160 Thêm mẫu câu tiếng Việt cho mọi mã lý do của `quant` (src/stock_analysis/locales/vi.yaml) [S5]
-- [ ] T161 Thêm mẫu câu tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S5]
-- [ ] T162 Thêm `{id: quant, enabled: false, weight: 1.0, ...}` (config/default.yaml) [S5]
-- [ ] T163 Thêm mục `quant` vào hợp đồng cấu hình (specs/001-trend-forecast-poc/contracts/config.md) [S5]
-- [ ] T164 Bổ sung phần `quant` vào hợp đồng phương pháp theo mã thật: định nghĩa đặc trưng, ADF, giới hạn đã biết so với `statsmodels` (specs/002-daily-evaluation-dashboard/contracts/analysis-methods.md) [S5]
-- [ ] T165 Tạo lại bản lưu golden; thêm `analyzer:quant` và 7 khóa `indicator:*`, `forecast.version` đổi (tests/golden/expected.json) [S5]
-- [ ] T166 So `values` của `forecast` và bốn `analyzer:` cũ giữa `git show HEAD:tests/golden/expected.json` và bản mới bằng `differences()`; kết quả **phải rỗng**; ghi vào `implement-report.md` (không sửa file mã) [S5]
-- [ ] T167 Ghi vào `CHANGELOG.md`: từ lát D, `model_spec_version` đổi một lần có chủ đích; dự báo thật trước đó vẫn được chấm riêng; scorecard tách làm hai; spec mới chưa có dải kỳ vọng đến lần `sa backtest` đầu; không gộp thống kê hai spec (CHANGELOG.md) [S5]
-- [ ] T168 Ghi vào `docs/operations.md` quy trình triển khai lát D: vào ngày nghỉ, trước giờ mở cửa phiên kế tiếp, chạy `sa run auto` một lần rồi kiểm tra; nêu rủi ro dự báo thứ hai cho cùng phiên hoặc “Bị lỡ” oan nếu triển khai giữa phiên; chạy `sa backtest` dưới spec mới để có dải kỳ vọng (docs/operations.md) [S5]
-- [ ] T169 Kiểm lát D: chạy ruff, mypy (strict cho `analyzers`, `indicators`) và `uv run pytest` trên T142 đến T153 cùng `tests/lookahead`, `test_locales.py`, `test_architecture.py`, `test_docstrings.py`; đo một lần chạy hằng ngày cho 5 mã với **cả ba phương pháp mới bật**, theo cách `test_evaluate_performance.py`: phải dưới 5 phút (SC-008); ghi thời gian vào `implement-report.md` (không sửa file mã) [S5]
+- [ ] T081 Thêm port cho bộ đệm tín hiệu và port ghép cho bước `learn` (cần cả `list_holdout_usage` để biết cửa sổ nào còn khóa) (src/stock_analysis/core/ports.py) [S6]
+- [ ] T082 Viết bộ đệm tín hiệu trong `artifacts/cache/`, có dấu vân tay dữ liệu; ghi file tạm rồi đổi tên (src/stock_analysis/adapters/storage/signal_cache.py) [S6]
+- [ ] T083 Viết bước `learn`: kiểm lịch, dựng bảng tín hiệu và nhãn, gọi hàm tái học, lưu ứng viên, thay bản chờ cũ, mở cảnh báo khi bị từ chối (src/stock_analysis/pipeline/learn.py) [S6]
+- [ ] T084 Viết phần duyệt, từ chối, khôi phục, kèm kiểm tra điều kiện của từng việc (src/stock_analysis/pipeline/learned_state.py) [S6]
+- [ ] T085 Thêm điều kiện `approval_overdue` và cách tự đóng `refit_rejected`, `approval_overdue` (src/stock_analysis/pipeline/monitor.py) [S6]
+- [ ] T086 Không chạy `learn` khi `backfill`; nêu rõ trong kết quả (src/stock_analysis/pipeline/daily.py) [S6]
+- [ ] T087 Bỏ `learn` khỏi các bước chạy bù (src/stock_analysis/pipeline/rerun.py) [S6]
+- [ ] T088 Nối kho, bộ đệm và bước `learn`; chỉ thêm bước này vào `post_steps` khi `learning.enabled` (src/stock_analysis/cli/composition.py) [S6]
+- [ ] T089 Thêm lệnh `sa refit [--dry-run] [--json]` (src/stock_analysis/cli/commands/refit.py) [S6]
+- [ ] T090 Thêm nhóm lệnh `sa state list`, `approve`, `reject`, `rollback` (src/stock_analysis/cli/commands/state.py) [S6]
+- [ ] T091 Thêm test hiệu năng: ngày có tái học với 5 mã, chưa có đệm, chạy dưới 5 phút (SC-008); in thời gian có đệm và không đệm. Nếu không có đệm vẫn đủ nhanh, ghi đề xuất bỏ bộ đệm vào `implement-report.md` ở T138 (tests/integration/test_learning_performance.py) [S6]
+- [ ] T092 Kiểm lát D, chạy thêm `test_cli_run.py`, `test_cli_run_loop.py`, `test_monitor_usecase.py`, `test_report_step.py`, `test_steps.py`, `test_backup_pipeline.py` (không sửa file) [S6]
 
 ---
 
-## Phase 9: Hoàn thiện
+## Phase 6 (lát E): Nguồn sửa dữ liệu, drift và safe mode (FR-036, FR-037)
 
-- [ ] T170 Rà phần chưa làm của đợt và ghi vào báo cáo: mùa vụ, Diebold–Mariano, GARCH; các lệch so với `features.md` (ADF tự cài, EWMA thay GARCH) cần chủ dự án duyệt (specs/002-daily-evaluation-dashboard/implement-report.md) [S5]
-- [ ] T171 Chạy ruff, mypy và `uv run pytest` trên mọi file test của đợt cùng `tests/unit/test_architecture.py`, `test_docstrings.py`, `test_lint_suppressions.py`; xác nhận mọi test hiện có xanh khi ba phương pháp mới đang tắt và `uv.lock` không đổi (không sửa file) [S5]
+**Mục đích**: phát hiện sớm bất thường và chỉ phản ứng theo hướng giảm rủi ro.
+
+### E1. Test
+
+- [ ] T093 Viết test phát hiện giá bị nguồn sửa trong `[ngày dự báo, ngày đáo hạn]`: sửa ngày dự báo, ngày giữa và ngày đáo hạn đều ra “nghi vấn”; sửa ngoài khoảng hoặc dưới `revision_tolerance` thì không; dòng suy ra (`derived`) được thay bằng giá thật không bị coi là nguồn sửa (tests/unit/test_forward_scoring.py) [S6]
+- [ ] T094 Viết test bước chấm điểm khi nguồn sửa giá quá khứ (tiêu chí 5): kết quả đã chấm được thay bằng bản “nghi vấn” trỏ về bản cũ, bản cũ còn nguyên; có đúng một cảnh báo `data_revised`; chạy lại không tạo thêm bản; kết quả này không vào thống kê chính và không vào dữ liệu học (tests/integration/test_data_revision.py) [S6]
+- [ ] T095 Viết test hàm drift: PSI khớp phép tính tay; hai mẫu cùng phân phối cho số nhỏ, mẫu bị dịch cho số lớn; khoảng rỗng không sinh `NaN` hay vô cực; phân phối tín hiệu và dự báo bất thường khớp ví dụ tính tay; phương pháp luôn im lặng bị phát hiện (tests/unit/test_drift.py) [S6]
+- [ ] T096 Viết test ngưỡng: ngưỡng là phân vị trên dữ liệu phát triển; chỉ cảnh báo khi vượt đủ `consecutive_sessions` phiên liên tiếp, đứt một phiên thì đếm lại; chưa hiệu chỉnh thì chỉ ghi số, không cảnh báo; dữ liệu cửa sổ khóa không ảnh hưởng ngưỡng (tests/unit/test_drift.py) [S6]
+- [ ] T097 Viết test quy tắc bật safe mode (tiêu chí 7): một chỉ báo drift thì không bật; mọi chỉ báo drift cùng vượt cũng không bật; drift kéo dài kèm dự báo bất thường thì bật; nguồn sửa giá thì bật; `safe_mode.enabled: false` thì không bật nhưng vẫn cảnh báo (tests/unit/test_safe_mode_rules.py) [S6]
+- [ ] T098 Viết test dùng safe mode: áp dụng từ phiên kế tiếp; dự báo mang `safe_mode` và `uncertain`; dùng trạng thái được duyệt trước đó, hoặc trọng số khởi tạo chưa hiệu chỉnh nếu không có hay khi `fallback: equal_weights`; chạy bù ngày trước khi bật thì không mang cờ (tests/integration/test_safe_mode.py) [S6]
+- [ ] T099 Viết test thoát safe mode (tiêu chí 6): hết bất thường nhiều phiên vẫn còn safe mode; `resume` mới thoát, có ghi người và lý do; sau khi thoát, cùng sự kiện cũ không bật lại, sự kiện mới thì bật; trong safe mode tái học vẫn tạo bản chờ nhưng không tự áp dụng dù `auto_apply: true` (tests/integration/test_safe_mode.py) [S6]
+- [ ] T100 Viết test CLI `sa monitor status`, `calibrate`, `resume`: in số đo kèm ngưỡng; `calibrate` chỉ dùng dữ liệu phát triển và lưu tham chiếu mới, giữ bản cũ; `resume` thiếu `--reason` hoặc không ở safe mode thì báo lỗi (tests/integration/test_cli_monitor.py) [S6]
+- [ ] T101 Viết test trợ giúp: `sa monitor` và các tùy chọn thiếu tiếng Anh thì thất bại (tests/unit/test_cli_help.py) [S6]
+- [ ] T102 Xác nhận T093 đến T101 thất bại vì chưa có code (không sửa file) [S6]
+
+### E2. Code
+
+- [ ] T103 Thêm hàm thuần tìm giá bị nguồn sửa trong một khoảng ngày và đưa vào lý do “nghi vấn” (src/stock_analysis/backtest/forward.py) [S6]
+- [ ] T104 Chấm lại dự báo đã có kết quả khi giá trong khoảng của nó bị nguồn sửa; tạo kết quả mới có `supersedes`; mở cảnh báo `data_revised` (src/stock_analysis/pipeline/evaluate.py) [S6]
+- [ ] T105 Viết PSI, phân phối tín hiệu, dự báo bất thường, ngưỡng theo phân vị và đếm phiên vượt liên tiếp (src/stock_analysis/backtest/drift.py) [S6]
+- [ ] T106 Viết phần kiểm drift mỗi phiên và `calibrate`: đọc dữ liệu, ghi số đo, trả tình huống cần cảnh báo (src/stock_analysis/pipeline/drift.py) [S6]
+- [ ] T107 Viết phần safe mode: điều kiện bật, chọn trạng thái dự phòng, kiểm tra có hiệu lực tại một phiên, thoát (src/stock_analysis/pipeline/safe_mode.py) [S6]
+- [ ] T108 Dùng trạng thái dự phòng và gắn cờ `safe_mode`, `uncertain` khi safe mode có hiệu lực (src/stock_analysis/pipeline/analyze.py) [S6]
+- [ ] T109 Không tự áp dụng ứng viên khi đang ở safe mode (src/stock_analysis/pipeline/learn.py) [S6]
+- [ ] T110 Đưa `drift`, `data_revised`, `safe_mode` vào danh sách cảnh báo, đóng theo quy tắc ở `contracts/monitoring.md` (src/stock_analysis/pipeline/monitor.py) [S6]
+- [ ] T111 Nối phần drift và safe mode vào bước `monitor`, mỗi phần cô lập lỗi như scorecard hiện nay (src/stock_analysis/cli/composition.py) [S6]
+- [ ] T112 Thêm nhóm lệnh `sa monitor status`, `calibrate`, `resume` (src/stock_analysis/cli/commands/monitor.py) [S6]
+- [ ] T113 Kiểm lát E, chạy thêm `test_evaluate_usecase.py`, `test_cli_evaluate.py`, `test_evaluate_performance.py`, `test_monitor_usecase.py`, `test_cli_run.py`, `test_learn_step.py`, `tests/golden` (không sửa file) [S6]
+
+---
+
+## Phase 7 (lát F): Báo cáo tuần, gói tháng và hiển thị (FR-038)
+
+**Mục đích**: người dùng thấy việc chờ duyệt, safe mode và đề xuất mà không phải tự đi tìm.
+
+### F1. Test
+
+- [ ] T114 Viết test báo cáo tuần: hiệu quả từng phương pháp, độ khớp xác suất của dự báo thật, diễn biến trọng số, cảnh báo và sự kiện dữ liệu trong tuần, số mẫu hiệu dụng; đủ hai ngôn ngữ; chưa có dữ liệu thì nói rõ; thiếu tuyên bố miễn trừ thì thất bại (tests/unit/test_periodic_report.py) [S6]
+- [ ] T115 Viết test gói tháng: đề xuất loại phương pháp chỉ khi **cả hai** điều kiện của plan đúng (trọng số tối thiểu ít nhất 3 lần tái học liên tiếp và ablation cho thấy không có ích); chưa có kết quả ablation thì không đề xuất và nêu lý do; nêu thí nghiệm mở và việc chờ duyệt; dựng báo cáo không làm đổi cấu hình hay kho (tests/unit/test_periodic_report.py) [S6]
+- [ ] T116 Viết test CLI: `sa report --type weekly` và `--type review` ghi file vào `reports/weekly/` và `reports/review/`; hai loại cũ không đổi; loại lạ bị từ chối (tests/integration/test_cli_report.py) [S6]
+- [ ] T117 Viết test báo cáo ngày: nêu trạng thái học đang dùng, số bản chờ duyệt kèm lệnh duyệt, safe mode kèm lý do và lệnh thoát; dự báo đã hiệu chỉnh gọi là “xác suất”, chưa hiệu chỉnh gọi là “điểm tin cậy” (tests/unit/test_daily_report.py) [S6]
+- [ ] T118 Viết test câu giải thích: dự báo ở safe mode có câu nêu rõ bằng cả hai ngôn ngữ; dự báo thường không có câu này và giữ nguyên văn cũ (tests/unit/test_explain.py) [S6]
+- [ ] T119 Sửa test trang chờ duyệt đang đòi luôn rỗng (dòng 340–400): có bản chờ thì có mục kèm mốc `T`, thay đổi trọng số, kết quả rào chắn, số phiên đã chờ; không có thì vẫn rỗng; `monitor_payload` có `safe_mode` thật (tests/unit/test_web_views.py) [S6]
+- [ ] T120 Viết test dải cảnh báo: safe mode đang bật thì hiện ở mọi trang và `healthy` là sai; số bản chờ lấy từ kho (tests/unit/test_web_banner.py) [S6]
+- [ ] T121 Sửa test dựng trang chờ duyệt (dòng 285–290) và thêm ca có bản chờ, có safe mode: đủ hai ngôn ngữ, có lệnh `sa state approve`, không có nút hay form duyệt, nội dung được thoát ký tự HTML (tests/unit/test_web_render.py) [S6]
+- [ ] T122 Xác nhận T114 đến T121 thất bại vì chưa có code (không sửa file) [S6]
+
+### F2. Code
+
+- [ ] T123 Thêm chuỗi tiếng Việt cho báo cáo tuần, gói tháng, trạng thái học, chờ duyệt, safe mode (src/stock_analysis/locales/vi.yaml) [S6]
+- [ ] T124 Thêm chuỗi tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S6]
+- [ ] T125 Thêm câu safe mode vào giải thích (src/stock_analysis/core/explain.py) [S6]
+- [ ] T126 Thêm template báo cáo tuần (src/stock_analysis/reporting/templates/weekly_report.md.j2) [S6]
+- [ ] T127 Thêm template gói xem xét tháng (src/stock_analysis/reporting/templates/review_pack.md.j2) [S6]
+- [ ] T128 Viết hàm dựng hai báo cáo và hàm tìm đề xuất loại phương pháp (src/stock_analysis/reporting/periodic_report.py) [S6]
+- [ ] T129 Thêm trạng thái học, việc chờ duyệt và safe mode vào dữ liệu báo cáo ngày (src/stock_analysis/reporting/daily_report.py) [S6]
+- [ ] T130 Hiện các mục trên trong bản Markdown; file này không có trong danh sách của plan nhưng cần để nội dung ra tới người đọc (src/stock_analysis/reporting/templates/daily.md.j2) [S6]
+- [ ] T131 Hiện các mục trên trong bản HTML, cùng lý do với T130 (src/stock_analysis/reporting/templates/daily.html.j2) [S6]
+- [ ] T132 Đọc dữ liệu và ghi báo cáo `weekly`, `review`; cấp dữ liệu mới cho báo cáo ngày (src/stock_analysis/pipeline/report.py) [S6]
+- [ ] T133 Thêm hai loại `weekly`, `review` vào `sa report --type` (src/stock_analysis/cli/commands/report.py) [S6]
+- [ ] T134 Dựng danh sách chờ duyệt và `safe_mode` thật cho trang và API (src/stock_analysis/web/views.py) [S6]
+- [ ] T135 Thêm safe mode vào dải cảnh báo; hiện bằng cơ chế cảnh báo có sẵn, nếu phải sửa `web/templates/banner.html.j2` thì ghi vào `implement-report.md` ở T138 (src/stock_analysis/web/banner.py) [S6]
+- [ ] T136 Hiện từng bản chờ kèm lệnh duyệt để chép (src/stock_analysis/web/templates/approvals.html.j2) [S6]
+- [ ] T137 Kiểm lát F, chạy thêm `test_locales.py`, `test_web_i18n.py`, `test_disclaimer.py`, `test_exporters.py`, `test_report_step.py`, `test_cli_explain.py`, `test_analyze_explanations.py` (không sửa file) [S6]
+
+---
+
+## Phase 8 (lát G): Tài liệu và nghiệm thu
+
+- [ ] T138 Viết báo cáo đợt US6: kết quả từng lát, các lệch so với plan, số đo thời gian, bảng tiêu chí chấp nhận 1–11 kèm test tương ứng, phần chưa nghiệm thu được (tiêu chí 10 trên dashboard thật, SC-004). **Chép sang các mục “Cần người duyệt” của US5 còn mở** trước khi thay nội dung cũ (specs/002-daily-evaluation-dashboard/implement-report.md) [S6]
+- [ ] T139 Đối chiếu công thức, khung JSON, mã thoát với code thật và sửa chỗ lệch (specs/002-daily-evaluation-dashboard/contracts/learning.md) [S6]
+- [ ] T140 Đối chiếu quy tắc drift, safe mode, mã thoát với code thật và sửa chỗ lệch (specs/002-daily-evaluation-dashboard/contracts/monitoring.md) [S6]
+- [ ] T141 Cập nhật trang chờ duyệt, dải cảnh báo và payload `safe_mode` (specs/002-daily-evaluation-dashboard/contracts/dashboard.md) [S6]
+- [ ] T142 Cập nhật bước `learn`, các loại cảnh báo mới và quy tắc chạy bù (specs/002-daily-evaluation-dashboard/contracts/operations.md) [S6]
+- [ ] T143 Thêm năm bảng mới, vòng đời trạng thái học và `metrics.learning` (specs/002-daily-evaluation-dashboard/data-model.md) [S6]
+- [ ] T144 Cập nhật ba trường của `Forecast` và các loại cảnh báo (specs/001-trend-forecast-poc/data-model.md) [S6]
+- [ ] T145 Thêm kịch bản: tái học, duyệt, xem dự báo kế tiếp, khôi phục, thoát safe mode (specs/002-daily-evaluation-dashboard/quickstart.md) [S6]
+- [ ] T146 Thêm hướng dẫn vận hành: sao lưu trước khi nâng schema lên 11, hiệu chỉnh ngưỡng drift, cách bật tự học vào ngày nghỉ (bật làm đổi `model_spec_version` một lần), chạy `sa refit --dry-run` trước để tạo bộ đệm, duyệt, khôi phục, thoát safe mode, cách tính số phiên của SC-004 (docs/operations.md) [S6]
+- [ ] T147 Ghi thay đổi của đợt; nêu rõ tự học mặc định tắt và schema lên 11 (CHANGELOG.md) [S6]
+- [ ] T148 Chạy ruff, mypy và lần lượt `uv run pytest tests/unit`, `tests/contract`, `tests/lookahead`, `tests/golden`, `tests/integration`; xác nhận `tests/golden/expected.json` và `uv.lock` không đổi (không sửa file) [S6]
+- [ ] T149 Ghi kết quả cuối cùng của T148 và danh sách việc chủ dự án cần làm (specs/002-daily-evaluation-dashboard/implement-report.md) [S6]
 
 ---
 
@@ -304,11 +276,27 @@ Các việc dưới đây **cố ý không có checkbox** để cổng “mọi 
 
 | Lát | Cần xong trước | Ghi chú |
 |---|---|---|
-| Phase 1 (T001) | — | Làm trước mọi test của phương pháp |
-| A | — | Hàm thuần, độc lập |
-| B | A | Dùng `significance.py` cho p-value |
-| C | B, T001 | Đo bằng ablation |
-| E | B, C | Dùng `pattern_stats` và `significance.py`; cùng quy trình golden với C |
-| F | B | Dùng `run_signals` và `variant_specs` |
-| G | B, F | `require_same_structure` cần `run_backtest` đã có nhánh ablation và lưới |
-| D | Tất cả lát trên | **Đổi `model_spec_version`**; nhóm commit riêng; bỏ riêng được |
+| Phase 1 (hợp đồng) | — | Khung JSON và bảng của lát A dựa vào đây |
+| A | Phase 1 | Migration (A1) phải xanh trước khi làm A2 |
+| B | A | Dùng `LearnedState` và cấu hình `learning` |
+| C | B | Gọi hàm tái học của lát B |
+| D | B, C | T072 so hai đường backtest và vận hành |
+| E | A, D | Safe mode chặn `auto_apply` của bước `learn` |
+| F | D, E | Hiển thị bản chờ và safe mode |
+| G | Tất cả | |
+
+## Tiêu chí chấp nhận của US6 nằm ở task nào
+
+| Tiêu chí | Task test |
+|---|---|
+| 1. Đạt rào chắn thì chờ duyệt, chưa dùng | T070 |
+| 2. Duyệt xong thì dự báo sau dùng | T077 |
+| 3. Ứng viên kém thì bị từ chối | T048, T071 |
+| 4. Khôi phục | T078 |
+| 5. Nguồn sửa giá quá khứ | T093, T094 |
+| 6. Không tự thoát safe mode | T099 |
+| 7. Drift đơn lẻ không bật safe mode | T097 |
+| 8. Không phương pháp nào hơn mốc | T045 |
+| 9. Chưa đủ mẫu | T045, T046 |
+| 10. Bản chờ bị bỏ quên | T071, T073, T119, T120 |
+| 11. Dùng nhãn còn khóa | T042, T049 |
