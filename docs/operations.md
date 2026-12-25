@@ -210,6 +210,8 @@ Dashboard khi đó chỉ mở được ở `localhost`. Ai đăng nhập đượ
 
 Hai cách sau cho **cả Internet** thấy trang đăng nhập. Tường lửa `ufw` không chặn được cổng do Docker mở; muốn giới hạn người vào thì dùng tường lửa của nhà cung cấp VPS.
 
+**Trên Windows, mở nhanh qua đường hầm SSH:** bấm đúp `scripts\dashboard.cmd`. Script lấy thông tin đăng nhập từ ba biến `STOCK_*`, tự mở trình duyệt, và đóng đường hầm khi bạn bấm Ctrl+C. Cổng 8000 đã có phần mềm khác dùng thì chạy `.\scripts\dashboard.cmd -Port 8001`.
+
 ### Đổi mật khẩu, xoay khóa, tắt
 
 | Việc | Cách làm |
