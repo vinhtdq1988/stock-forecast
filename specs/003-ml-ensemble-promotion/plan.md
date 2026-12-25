@@ -2,13 +2,15 @@
 
 Kế hoạch cho [spec 003](spec.md). Tiêu chí chi tiết của từng tính năng nằm ở [features.md](../../docs/features.md) mục 3.
 
-**Cổng bắt đầu: chưa được viết code cho tới khi Phase 2 đạt nghiệm thu** ([requirements.md](../../docs/requirements.md) mục 12.1). Tại ngày 2026-12-25, code của spec 002 đã có đủ US1–US6, nhưng trong repo chưa thấy bằng chứng cho các điều kiện cần thời gian và dữ liệu thật:
+**Cổng Phase 2: được viết code và chạy test ngay, nhưng chưa được triển khai, chạy trên dữ liệu thật hay promotion cho tới khi Phase 2 đạt nghiệm thu** ([requirements.md](../../docs/requirements.md) mục 11, 12.1 và 22). Tại ngày 2026-12-25, code của spec 002 đã có đủ US1–US6, nhưng Phase 2 **chưa đạt**. Ba bằng chứng cần thời gian và dữ liệu thật, theo [implement-report.md](implement-report.md):
 
-- pipeline tự chạy ít nhất 14 phiên liên tục, có chấm điểm mỗi phiên;
-- ít nhất một chu kỳ tái học tự chạy, được duyệt và áp dụng;
-- kết quả ablation (đo đóng góp của từng phương pháp) trên dữ liệu thật.
+| Bằng chứng | Tình trạng |
+|---|---|
+| Pipeline tự chạy ít nhất 14 phiên liên tục, có chấm điểm mỗi phiên | Mới có 3 phiên |
+| Ít nhất một chu kỳ tái học tự chạy, được duyệt và áp dụng | Chưa có, tự học đang tắt trên máy chủ |
+| Kết quả ablation (đo đóng góp của từng phương pháp) trên dữ liệu thật | Đã chạy, chờ chủ dự án xác nhận |
 
-Chủ dự án xác nhận cổng này. Việc đầu tiên trong `tasks.md` phải là kiểm tra nó, chưa đạt thì dừng.
+Chủ dự án xác nhận Phase 2 đạt ở dòng C1 của `tasks.md`. Việc đầu tiên trong `tasks.md` là ghi lại tình trạng cổng; chưa đạt thì vẫn viết code, nhưng mọi việc trên dữ liệu thật phải chờ.
 
 **Spec không có mâu thuẫn chặn kế hoạch.** Những điểm spec để mở hoặc dễ hiểu theo hai cách được chốt như sau:
 
@@ -16,11 +18,11 @@ Chủ dự án xác nhận cổng này. Việc đầu tiên trong `tasks.md` ph�
 |---|---|
 | FR-002 chỉ so các ngày sau lúc đăng ký, nhưng FR-003 (a) dùng backtest quá khứ | FR-002 áp cho so sánh trên dự báo thật. Backtest là bằng chứng riêng và phải chạy sau khi đăng ký thí nghiệm. |
 | “60 phiên shadow” với h20 | Đếm phiên **đã có kết quả của cả hai mô hình**, tính riêng từng khung. Vì vậy h20 cần khoảng 80 phiên lịch. |
-| δ mặc định 0 | Cận dưới ≥ 0 nghĩa là gần như phải tốt hơn rõ rệt, nên h20 rất khó đạt. Giữ mặc định của spec. Chủ dự án có thể chọn δ > 0, nhưng phải chọn **trước khi** đăng ký thí nghiệm. |
+| δ mặc định: spec ghi 0, `features.md` mục E11 đề xuất 0,005 | Dùng 0 theo spec, vì đây là yêu cầu riêng của phase này và chặt hơn. Cận dưới ≥ 0 nghĩa là gần như phải tốt hơn rõ rệt, nên h20 rất khó đạt. Chủ dự án có thể chọn δ > 0, nhưng phải chọn **trước khi** đăng ký thí nghiệm. |
+| Tên trong `features.md` khác tên trong kế hoạch | `ml_classifier` → `ml_trend`; `stacking` → `meta_model`; `regime_aware` → `regime_weighted`; `cusum_arl0` → `sequential.arl0_sessions`. Danh sách kênh gửi thành công tắc riêng cho từng kênh, theo FR-019. |
 | Cảnh báo suy giảm cũng là mức `alert`, nên chặn luôn việc thay mô hình đang kém | Giữ đúng spec. Chủ dự án xem xét rồi đóng bằng `sa alerts ack` trước khi promotion. |
 | Cảnh báo hiện chưa có mức `info`, `warn`, `alert` | Thêm bảng ánh xạ từ loại cảnh báo sang mức. |
-| Spec ghi “spec 002 mới làm User Story 1” | Câu này đã cũ, nhưng cổng bắt đầu vẫn giữ nguyên. |
-| `tasks.md` và `implement-report.md` hiện có | Dựa trên cấu trúc code cũ. Phải sinh lại từ kế hoạch này. |
+| `tasks.md` hiện có | Viết trước lần sửa kế hoạch này. Phải cập nhật theo mục [Ràng buộc từ code hiện có](#ràng-buộc-từ-code-hiện-có) và danh sách file. |
 
 ## Cách tiếp cận
 
@@ -36,7 +38,32 @@ Phase 3 mở rộng đường chạy hiện có, không dựng hệ thống th�
 | 4 | Các hàm đọc dự báo mặc định chỉ trả `role = 'champion'`. Nơi cần challenger phải ghi rõ. | Quên lọc thì kết quả vẫn an toàn. |
 | 5 | Mô hình phân loại là hồi quy logistic ba lớp có phạt L2, viết bằng `numpy`. | Nhẹ, cho kết quả lặp lại được, dễ giải thích. `backtest/calibration.py` đã dùng cách giải tương tự nên không cần thêm thư viện. |
 | 6 | Hệ số mô hình lưu dạng JSON trong `learned_states.params`, không dùng file `.pkl` như gợi ý ở F5.08. | Trọng số và mô hình được duyệt, khôi phục, sao lưu cùng nhau. Đọc file pickle có thể chạy mã lạ. |
-| 7 | Không đổi `version` của `weighted_vote`, `FRAME_VERSION` hay chỉ báo đang dùng. | Đổi là sinh `model_spec_version` mới và cắt chuỗi dự báo thật đang tích lũy cho SC-002. |
+| 7 | Không làm đổi `model_spec_version` của champion. Các thay đổi bị cấm nằm ở mục ngay dưới. | Đổi mã là cắt chuỗi dự báo thật đang tích lũy cho SC-002. |
+| 8 | Mô hình học tại một mốc chỉ phụ thuộc dữ liệu đến mốc đó, cấu hình và seed. Nó không phụ thuộc bản trước hay việc bản trước có được duyệt không. | Backtest và vận hành ra cùng mô hình, và tính lại được tín hiệu ngoài mẫu của mọi mốc cũ. |
+
+### Ràng buộc từ code hiện có
+
+Các điểm này dễ bỏ sót vì vi phạm thường không gây lỗi ngay.
+
+| Code hiện tại | Phải làm |
+|---|---|
+| `component_versions` đưa **mọi** chỉ báo đã đăng ký vào mã mô hình, kể cả chỉ báo không dùng | Không đăng ký chỉ báo mới, không tăng phiên bản chỉ báo cũ. Đặc trưng học máy và chế độ thị trường là hàm thuần trong `core/`. |
+| `model_spec_version` băm toàn bộ các mục `analysis`, `aggregator`, `labels`, `corporate_actions`, và cả `learning` khi bật tự học | Không thêm trường vào các lớp cấu hình này, kể cả trường có giá trị mặc định. Tham số mới nằm trong `params` của plugin. |
+| `pipeline_runs` có khóa (`run_id`, `step`, `symbol`) và ghi đè khi trùng. `sa run auto` và `monitor` đọc dòng `analyze` mới nhất | Challenger ghi bước riêng tên `challenger:<spec>`. Dùng lại tên `analyze` sẽ ghi đè kết quả của champion, và mở nhầm cảnh báo `quality_blocked`. |
+| `run_learn` dùng chung một đối tượng cảnh báo `refit`; bộ đệm tín hiệu có một file cho mỗi mã | Tách cả hai theo spec. Nếu không, challenger đóng nhầm cảnh báo của champion, và các mô hình xóa bộ đệm của nhau. |
+| Mọi biến môi trường bắt đầu bằng `SA_` được đọc thành khóa cấu hình | Tên biến của kênh gửi **không** dùng tiền tố `SA_`. Không theo gợi ý `SA_TELEGRAM_TOKEN` ở F0.06, vì chương trình sẽ báo khóa lạ. |
+| Dịch vụ `web` chỉ nhận các biến của dashboard | Kiểm biến của kênh gửi trong `sa config` và lúc gửi, không kiểm lúc mở ứng dụng. Nếu không, bật Telegram làm dashboard không khởi động được. |
+| Backtest chạy mỗi mã trong một tiến trình riêng, còn `ml_trend` học chung mọi mã | Huấn luyện mọi mốc ở tiến trình chính, rồi mới truyền mô hình sang tiến trình con. |
+| `safe_mode_enabled` chỉ đúng khi `learning.enabled` | CUSUM bật safe mode cũng chỉ có tác dụng khi champion bật tự học. Tài liệu phải ghi rõ. |
+
+### Challenger chạy hằng ngày
+
+- **File phủ** ghép theo quy tắc của `config/loader.py`: từ điển ghép theo khóa, danh sách thay cả. Vì vậy mục `analyzers` trong file phủ phải ghi đủ mọi phương pháp muốn dùng.
+- **Nội dung file phủ được lưu vào cơ sở dữ liệu** khi thêm challenger. Sửa file sau đó không đổi challenger đang chạy.
+- **Cấu hình gốc đổi làm spec của challenger lệch bản đã đăng ký:** chỉ challenger đó dừng, kèm cảnh báo `challenger_failed`.
+- **Challenger lỗi trong một phiên không được tự chạy lại**, vì `sa run auto` xét phiên đã xong theo champion. Phiên đó không được đếm vào shadow.
+- **Chỉ đếm dự báo thật** (tạo trước giờ mở cửa phiên kế tiếp) của cả hai mô hình.
+- `sa promote`, `sa challenger add` và `sa challenger close` giữ khóa chạy chung như `sa state approve`, để không đổi mô hình giữa lúc pipeline đang chạy.
 
 ### Cổng promotion
 
@@ -98,7 +125,7 @@ Challenger dùng học máy cũng cần duyệt bản đầu bằng `sa state ap
 
 | Bước | Nội dung | Lý do thứ tự |
 |---|---|---|
-| 0 | Kiểm tra cổng Phase 2; sao lưu cơ sở dữ liệu | Bắt buộc |
+| 0 | Ghi tình trạng cổng Phase 2; chạy bộ kiểm cho tới khi xanh để có mốc so sánh | Bắt buộc. Lần chạy gần nhất còn 2 test đỏ, xem mục [Rủi ro](#rủi-ro). Sao lưu cơ sở dữ liệu là việc C3 của chủ dự án, làm trước khi chạy trên dữ liệu thật |
 | 1 | Nền tảng và US1 | Mọi cải tiến khác phải qua cổng này |
 | 2 | US6 | SC-004 cần 30 ngày chạy thật, nên bật sớm |
 | 3 | US2 | Tạo challenger thật đầu tiên |
@@ -122,8 +149,8 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `adapters/storage/sqlite/challengers.py` — thêm; cài đặt cổng trên.
 - `adapters/storage/sqlite/repository.py` — sửa; ghép kho challenger vào `SqliteRepository`. US6 và US4 cũng sửa file này để ghép kho thông báo và kho dữ liệu bổ sung.
 - `adapters/storage/sqlite/forecasts.py`, `adapters/storage/sqlite/outcomes.py` — sửa; lọc theo `role`, mặc định champion.
-- `config/schema.py`, `config/default.yaml` — sửa; mục `champion_challenger`.
-- `config/overlay.py` — thêm; đọc file phủ, từ chối mục không được phép.
+- `src/stock_analysis/config/schema.py`, `config/default.yaml` — sửa; mục `champion_challenger`.
+- `src/stock_analysis/config/overlay.py` — thêm; đọc file phủ, từ chối mục không được phép.
 - `backtest/comparison.py` — thêm; so cặp hai mô hình, khoảng tin cậy, ngưỡng theo số biến thể.
 - `pipeline/challengers.py` — thêm; thêm, đóng và chạy challenger, bắt lỗi từng cái.
 - `pipeline/promotion.py` — thêm; kiểm bốn điều kiện và ghi quyết định.
@@ -134,8 +161,10 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `pipeline/backtest.py`, `cli/commands/backtest.py`, `cli/commands/experiment.py` — sửa; tùy chọn `--overlay` và so với champion hiện tại.
 - `cli/commands/challenger.py`, `cli/commands/promote.py` — thêm; lệnh `sa challenger` và `sa promote`. `cli/app.py` tự nạp lệnh mới nên không phải sửa.
 - `cli/composition.py` — sửa; dựng champion theo phiên và các challenger.
-- `cli/commands/run.py`, `cli/commands/rerun.py`, `pipeline/auto.py` — sửa; chọn champion **sau khi** biết phiên cần chạy.
-- `web/context.py` — sửa; tính champion hiện tại cho mỗi yêu cầu, không giữ giá trị từ lúc khởi động máy chủ web.
+- `cli/commands/run.py`, `cli/commands/rerun.py`, `pipeline/auto.py`, `pipeline/rerun.py` — sửa; chọn champion **sau khi** biết phiên cần chạy.
+- `cli/commands/analyze.py` — sửa; dùng champion của ngày phân tích.
+- `cli/commands/monitor.py`, `cli/commands/health.py` — sửa; đọc mã của champion hiện tại thay cho mã của cấu hình gốc.
+- `web/context.py`, `web/app.py`, `web/api.py` — sửa; tính champion hiện tại cho mỗi yêu cầu, không giữ giá trị từ lúc khởi động máy chủ web.
 
 ### US6
 
@@ -146,14 +175,16 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `core/learned.py` — sửa; `MonitorEventKind` thêm `sequential`.
 - `core/notification.py` — thêm; kiểu thông báo, khóa chống trùng, cổng `Notifier`.
 - `core/ports.py` — sửa; cổng đọc, ghi nhật ký gửi.
-- `adapters/notifier/telegram.py`, `adapters/notifier/email.py` — thêm; hai kênh gửi (`httpx` và `smtplib`).
+- `adapters/notifier/__init__.py`, `adapters/notifier/telegram.py`, `adapters/notifier/email.py` — thêm; hai kênh gửi (`httpx` và `smtplib`).
 - `adapters/storage/sqlite/notifications.py` — thêm; nhật ký gửi.
 - `pipeline/notify.py` — thêm; lọc mức, gom tin, gửi và ghi kết quả.
 - `pipeline/cycle.py` — sửa; gọi `notify` cuối chu kỳ, sau sao lưu, để cả cảnh báo “phiên bị lỡ” và “sao lưu lỗi” cũng được gửi.
 - `pipeline/success_rate.py` — thêm; tỷ lệ phiên chạy thành công.
 - `pipeline/health.py`, `cli/commands/health.py` — sửa; hiện tỷ lệ này.
 - `registry.py`, `logging_setup.py` — sửa; loại plugin `notifier`; che token và mật khẩu SMTP.
-- `deploy/server.env.example`, `docker-compose.yml` — sửa; tên biến môi trường, không có giá trị thật.
+- `cli/commands/config.py` — sửa; báo tên biến môi trường còn thiếu của kênh đang bật.
+- `cli/commands/run.py` — sửa; truyền `notify` vào chu kỳ và hiện kết quả.
+- `deploy/server.env.example` — sửa; tên biến môi trường, không có giá trị thật. `docker-compose.yml` không phải sửa: dịch vụ `app` đã đọc cả file `.env`, còn dịch vụ `web` không được nhận các biến này.
 
 ### US2
 
@@ -174,7 +205,9 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `aggregators/meta_model.py`, `aggregators/regime_weighted.py` — thêm; hai cách tổng hợp.
 - `backtest/meta_learning.py`, `backtest/regime_learning.py` — thêm; học từ tín hiệu ngoài mẫu.
 - `core/ports.py`, `core/forecasting.py`, `backtest/ablation.py` — sửa; truyền ngữ cảnh cho cách tổng hợp nào khai báo cần.
+- `backtest/refit.py` — sửa; gọi hai phần học trên trong hàm tái học dùng chung.
 - `reporting/aggregator_report.py` — thêm; báo cáo chung cho ba cách tổng hợp.
+- `pipeline/backtest_extras.py` — sửa; tổng hợp lại cùng bộ tín hiệu bằng cả ba cách và ghi báo cáo trên.
 - `core/explain.py` — sửa; nêu chế độ thị trường khi có.
 
 ### US5
@@ -188,6 +221,7 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 
 ### US4
 
+- `specs/003-ml-ensemble-promotion/research.md` — thêm; kết quả khảo sát nguồn miễn phí.
 - `adapters/storage/sqlite/migrations/0015_extra_data.sql` — thêm; bảng dòng tiền, độ rộng, chỉ tiêu quý.
 - `core/extra_data.py` — thêm; kiểu dữ liệu và hàm cắt theo ngày phân tích.
 - `core/ports.py` — sửa; cổng đọc, ghi dữ liệu bổ sung và cổng nguồn dữ liệu này.
@@ -196,11 +230,12 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `pipeline/extra_data.py` — thêm; nạp dữ liệu, thiếu thì chỉ cảnh báo.
 - `analyzers/market_context.py`, `analyzers/fundamental.py` — thêm; phương pháp cơ bản chỉ cho h20.
 - `core/context.py`, `core/fingerprint.py` — sửa; đưa dữ liệu vào ngữ cảnh và vào dấu vân tay khi phương pháp có dùng.
+- `pipeline/analyze.py`, `backtest/engine.py` — sửa; hai nơi dựng ngữ cảnh, dùng cùng một hàm cắt dữ liệu.
 
 ### Dùng chung
 
 - `locales/vi.yaml`, `locales/en.yaml` — sửa; mọi chuỗi mới có đủ hai ngôn ngữ.
-- `config/schema.py`, `config/default.yaml` — sửa ở từng story có khóa mới.
+- `src/stock_analysis/config/schema.py`, `config/default.yaml` — sửa ở từng story có khóa mới hoặc plugin có tham số mới.
 - `cli/composition.py` — sửa ở từng story có thành phần mới cần nối.
 - `specs/001-trend-forecast-poc/contracts/{config,cli,plugins}.md` — sửa; test hiện có bắt buộc cấu hình khớp hợp đồng.
 - `specs/002-daily-evaluation-dashboard/contracts/{learning,monitoring,dashboard}.md` — sửa; ghi phần mở rộng.
@@ -216,7 +251,7 @@ Bản mới nhất hiện là `0011`. Số thứ tự dưới đây đi theo th�
 | Bản | Thay đổi |
 |---|---|
 | `0012` | `forecasts.role` nhận `champion` hoặc `challenger`; thêm `experiment_id`, bắt buộc có khi là challenger. Bảng `challengers`, `challenger_events`, `promotions` chỉ ghi thêm. Thêm loại cảnh báo. |
-| `0013` | Bảng `notifications`; `monitor_events.kind` thêm `sequential`. |
+| `0013` | Bảng `notifications`; `monitor_events.kind` thêm `sequential`. SQLite không sửa được `CHECK`, nên phải dựng lại `monitor_events` cùng chỉ mục và trigger. |
 | `0014` | `forecasts.regime`, để trống khi cách tổng hợp không dùng chế độ. |
 | `0015` | `flow_daily`, `market_breadth_daily`, `fundamentals_quarterly` (bắt buộc có `report_date`). |
 
@@ -273,13 +308,13 @@ alerting:
     email: {enabled: false}
 ```
 
-Token, mã chat, địa chỉ email và mật khẩu SMTP chỉ lấy từ biến môi trường. Bật kênh mà thiếu biến thì `sa config` báo lỗi rõ tên biến, không in giá trị.
+Token, mã chat, địa chỉ email và mật khẩu SMTP chỉ lấy từ biến môi trường: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`. Bật kênh mà thiếu biến thì `sa config` báo lỗi rõ tên biến, không in giá trị.
 
 Tham số của `ml_trend`, `meta_model`, `regime_weighted` nằm trong file phủ của challenger. Cấu hình gốc không bật ba phần này.
 
 ### Chống gửi trùng
 
-Khóa duy nhất là (ngày, loại, phạm vi, kênh). Hệ thống giữ chỗ trong bảng trước khi gửi.
+Khóa duy nhất là (ngày, loại, phạm vi, kênh). “Ngày” là ngày **mở** cảnh báo theo giờ Việt Nam. Vì vậy một cảnh báo mở nhiều ngày chỉ được gửi một lần, và cảnh báo đóng rồi mở lại trong cùng ngày không bị gửi lại. Hệ thống giữ chỗ trong bảng trước khi gửi.
 
 - Lỗi chắc chắn chưa gửi, ví dụ không kết nối được: thử lại có giới hạn.
 - Không rõ đã gửi hay chưa, ví dụ hết giờ chờ phản hồi: ghi `unknown` và không gửi lại.
@@ -299,7 +334,7 @@ Viết test trước cho từng phần. Test không gọi mạng: kênh gửi v�
 | Phần | Test phải có |
 |---|---|
 | Migration | Nâng từ bản `0011` có dữ liệu: số dòng, nội dung, view, trigger và khóa ngoại giữ nguyên. Cập nhật các test đang ghim số phiên bản và số loại cảnh báo. |
-| Champion không đổi | Chạy có và không có challenger (kể cả challenger lỗi): dự báo và báo cáo champion giống nhau, trừ mã chạy và thời điểm. `model_spec_version` và `state_id` mẫu không đổi. |
+| Champion không đổi | Chạy có và không có challenger (kể cả challenger lỗi): dự báo và báo cáo champion giống nhau, trừ mã chạy và thời điểm. `model_spec_version` và `state_id` mẫu không đổi, cả khi tự học tắt lẫn khi bật. Các dòng `pipeline_runs` của champion không bị ghi đè; challenger bị cổng chất lượng chặn không mở `quality_blocked`. |
 | Lọc vai trò | Kho có cả hai vai trò: báo cáo, bảng điểm, drift, tái học và trang cũ không đọc nhầm challenger. |
 | Thành phần mới (constitution III) | Phương pháp phân tích và cách tổng hợp mới: golden test (so với đầu ra mẫu đã lưu), ví dụ tính tay cho cách tổng hợp, và test chung chống nhìn trước tương lai. Kho lưu trữ, kênh gửi và nguồn dữ liệu mới: contract test (bộ test chung cho các adapter cùng loại). |
 | US1 | Đủ 10 tiêu chí của spec. Thiếu lần lượt từng điều kiện; số biến thể tăng; safe mode; challenger thứ 4; chạy bù phiên trước promotion; máy chủ web đang mở khi promotion. |
@@ -309,9 +344,9 @@ Viết test trước cho từng phần. Test không gọi mạng: kênh gửi v�
 | US4 | Đủ 5 tiêu chí của spec, trên dữ liệu mẫu có và không có ngày công bố. |
 | US5 | Mỗi trang ở hai ngôn ngữ với dữ liệu nhiều tháng: không thiếu bản dịch, có miễn trừ trách nhiệm, không có thao tác ghi, cần đăng nhập. |
 | US6 | Mô phỏng có seed: khoảng cách trung bình giữa hai báo động giả của cả hệ thống ≥ 500 phiên, trong sai số mô phỏng; chuỗi suy giảm cài sẵn bị phát hiện. |
-| US6, thông báo | Tắt thì không gửi; chỉ bật Telegram; chạy lại cùng ngày; kênh lỗi; hết giờ chờ. Nội dung tin có miễn trừ trách nhiệm song ngữ. Quét log, cơ sở dữ liệu và nội dung tin để chắc không lộ token. |
+| US6, thông báo | Tắt thì không gửi; chỉ bật Telegram; chạy lại cùng ngày; kênh lỗi; hết giờ chờ; cảnh báo mở sang ngày hôm sau không gửi lại. Đặt đủ biến môi trường thì cấu hình vẫn nạp được; bật kênh mà dịch vụ web không có biến thì dashboard vẫn chạy. Nội dung tin có miễn trừ trách nhiệm song ngữ. Quét log, cơ sở dữ liệu và nội dung tin để chắc không lộ token. |
 | Kiến trúc | Phần học mới là hàm thuần. Test ranh giới hiện chỉ cho `httpx` ở `adapters/datasource/`; mở thêm đúng `adapters/notifier/telegram.py`. |
-| Hiệu năng (SC-006) | 5 mã, 1 champion, 3 challenger, trong đó có challenger học máy: dưới 5 phút và dưới 4 GB RAM. |
+| Hiệu năng (SC-006) | 5 mã, 1 champion, 3 challenger, trong đó có challenger học máy: dưới 5 phút và dưới 4 GB RAM. Báo rõ nếu vượt 3 GB, vì `docker-compose.yml` giới hạn dịch vụ `app` ở 3 GB. |
 
 **Việc chỉ kiểm được trên hệ thống thật, do chủ dự án làm:** thử migration trên bản sao dữ liệu thật; SC-002 (60 phiên thật được chấm); SC-004 (30 ngày liên tục); SC-005 (challenger chạy shadow thật); gửi thử một thông báo nếu bật.
 
@@ -319,10 +354,12 @@ Viết test trước cho từng phần. Test không gọi mạng: kênh gửi v�
 
 | Rủi ro | Cách giảm |
 |---|---|
-| Bắt đầu khi Phase 2 chưa nghiệm thu | Cổng ở đầu kế hoạch là việc đầu tiên của `tasks.md`. |
+| Bắt đầu khi Phase 2 chưa nghiệm thu | Chủ dự án chấp nhận rủi ro phải sửa lại code. Code Phase 3 chỉ chạy trên kho tạm. Trong lúc nghiệm thu Phase 2, máy chủ chỉ nhận commit chưa có code Phase 3, vì `sa run` tự nâng schema. |
 | Challenger lẫn vào báo cáo hoặc bảng điểm chính | Mặc định chỉ đọc champion, kèm test trên kho có cả hai vai trò. |
 | Chuỗi dự báo thật bị cắt vì `model_spec_version` đổi ngoài ý muốn | Test ghim mã băm của cấu hình mặc định. |
-| Sửa cấu hình gốc sau promotion làm champion khác với bản đã duyệt | So spec tính được với spec trong `promotions`; lệch thì dừng với lỗi cấu hình rõ ràng, không âm thầm chạy mô hình chưa duyệt. |
+| Mốc so sánh chưa xanh: lần chạy gần nhất có 2 test thời gian tải trang vượt 2,0 giây (2,26 và 2,30 giây), chạy riêng thì đạt | Chạy lại cả bộ khi máy rảnh. Vẫn đỏ thì tìm nguyên nhân và sửa trước khi viết code Phase 3. Không nới giới hạn 2 giây. |
+| Sau promotion, sửa cấu hình gốc hoặc tăng phiên bản một thành phần làm champion khác với bản đã duyệt | So spec tính được với spec trong `promotions`; lệch thì dừng, không âm thầm chạy mô hình chưa duyệt. Thông báo lỗi nêu cả hai mã và cách xử lý: quay lại cấu hình hoặc commit cũ. Muốn giữ thay đổi thì đưa nó qua cổng promotion. `docs/operations.md` nhắc kiểm việc này **trước khi** triển khai, vì dừng là mất phiên. |
+| Số mẫu bootstrap lớn làm hết bộ nhớ: 50 biến thể cần 40.000 mẫu, bảng trọng số 2.000 ngày chiếm khoảng 640 MB | Tính theo từng lô nhỏ và chỉ giữ hiệu số của mỗi mẫu. |
 | Mô hình học máy đẹp giả | Kiểm rò rỉ ở mọi mốc, test nhãn xáo ngẫu nhiên, ngưỡng chặt theo số biến thể, bắt buộc shadow. |
 | Ngưỡng (a) quá chặt vì số biến thể đếm trên toàn dự án | Chấp nhận. Không promotion được challenger nào vẫn là kết quả hợp lệ. |
 | h20 gần như không đạt (b) khi δ = 0 | Nêu rõ trong báo cáo. Chủ dự án cân nhắc δ trước khi đăng ký thí nghiệm. |
@@ -334,11 +371,11 @@ Viết test trước cho từng phần. Test không gọi mạng: kênh gửi v�
 
 ### Cần chủ dự án xác nhận
 
-Chưa câu nào được chủ dự án xác nhận. Câu 1 chặn việc viết code. Câu 2 đến 4 không chặn việc sinh `tasks.md`: tạm dùng đề xuất trong bảng cho tới khi chủ dự án chọn khác.
+Chưa câu nào được chủ dự án xác nhận. Câu 1 chặn việc trên dữ liệu thật, không chặn việc viết code. Câu 2 đến 4 không chặn việc sinh `tasks.md`: tạm dùng đề xuất trong bảng cho tới khi chủ dự án chọn khác.
 
 | # | Câu hỏi | Tạm dùng |
 |---|---|---|
-| 1 | Phase 2 đã đạt nghiệm thu chưa? | Coi là **chưa đạt**. Việc đầu tiên của `tasks.md` kiểm tra lại, chưa đạt thì dừng. |
+| 1 | Phase 2 đã đạt nghiệm thu chưa? | Coi là **chưa đạt**: viết code được, chưa dùng trên dữ liệu thật. |
 | 2 | Giữ δ = 0, hay chọn một giá trị dương cho h20? | δ = 0, đúng mặc định của spec. Muốn đổi thì đổi trước khi đăng ký thí nghiệm. |
 | 3 | Đếm số biến thể trên toàn dự án hay chỉ trong thí nghiệm? | Toàn dự án. Cách này chặt hơn cách đếm theo thí nghiệm ở F11.04. |
 | 4 | Bảng mức cảnh báo ở trên có đúng ý không? Bảng này quyết định cảnh báo nào chặn promotion và cảnh báo nào được gửi. | Dùng bảng ở mục “Mức cảnh báo”. |
