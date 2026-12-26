@@ -77,7 +77,8 @@ def rerun(
         "end": end,
         "symbols": SYMBOLS,
     }
-    return run_rerun(app_context(created).analysis_setup(), **{**arguments, **changes})
+    arguments["config"] = created.config
+    return run_rerun(app_context(created).champion_setups(), **{**arguments, **changes})
 
 
 def summary(created: World) -> dict[tuple[str, date, str], tuple[Any, ...]]:

@@ -6,14 +6,17 @@ from typing import Any
 
 import pytest
 
+from stock_analysis.backtest.refit import _state_id
 from stock_analysis.core.learned import (
     Calibration,
+    LearnedParams,
     active_state,
     apply_calibration,
     previous_state,
     state_statuses,
 )
 from tests.helpers.learned import START, event, state
+from tests.helpers.ml_world import model
 
 DAY = date(2024, 6, 28)
 
@@ -103,3 +106,35 @@ def test_every_status_of_the_life_cycle() -> None:
     ]
 
     assert state_statuses(events) == {"a": "superseded", "b": "rejected", "c": "pending"}
+
+
+def state_id_with(**changes: Any) -> str:
+    """Mã của một trạng thái mẫu; `changes` là các trường học máy của khung h5."""
+    items = state("a").params
+    return _state_id(
+        model_spec_version="spec",
+        parent_id=None,
+        cutoff=date(2024, 5, 31),
+        params={**items, "h5": items["h5"].model_copy(update=changes)},
+        guards=(),
+        data_fingerprint="data",
+    )
+
+
+def test_the_id_of_a_state_without_machine_learning_is_pinned() -> None:
+    """Mã của các trạng thái đã lưu không được đổi khi thêm trường mới."""
+    assert state_id_with() == "a68866afff9bb56d"
+
+
+@pytest.mark.parametrize("name", ["ml_trend", "meta_model", "regime_weights"])
+def test_an_empty_field_is_left_out_of_the_id(name: str) -> None:
+    assert name in LearnedParams.model_fields
+    assert state_id_with(**{name: None}) == state_id_with()
+
+
+def test_a_learned_model_changes_the_id() -> None:
+    first, second = model(), model(intercepts=(0.2, 0.0, -0.2))
+
+    found = {state_id_with(ml_trend=item) for item in (None, first, second)}
+
+    assert len(found) == 3

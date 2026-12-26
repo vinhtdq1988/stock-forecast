@@ -111,6 +111,32 @@ Trạng thái bất biến. Khung JSON của `params`, theo từng khung dự b�
 
 `--dry-run` không ghi trạng thái, sự kiện hay cảnh báo; chỉ ghi bộ đệm tín hiệu. `sa refit` luôn học lại mốc hiện hành, kể cả khi mốc đó đã học. `sa sensitivity` không chạy kèm tự học.
 
+## Phần mở rộng của spec 003
+
+Ba thành phần dưới đây học tại cùng mốc `T`, cùng quy tắc chọn mẫu, rào chắn, duyệt và khôi phục như trên. Cả ba đều tắt trong cấu hình gốc và chỉ được thử qua challenger (mô hình ứng viên chạy song song).
+
+| Thành phần | Học gì | Khi thiếu mẫu hoặc không hội tụ |
+|---|---|---|
+| `ml_trend` (phương pháp học máy) | Hồi quy logistic ba lớp trên các đặc trưng dạng tỷ lệ; mỗi khung một mô hình chung cho mọi mã | Giữ bản cũ và mở cảnh báo `training_failed`. Chưa có bản nào được duyệt thì phương pháp không cho tín hiệu |
+| `meta_model` (cách tổng hợp) | Cách kết hợp tín hiệu của các phương pháp và chế độ thị trường | Như trên. Chưa có bản được duyệt thì khung đó không có dự báo, kèm lý do |
+| `regime_weighted` (cách tổng hợp) | Trọng số riêng cho từng chế độ thị trường | Chế độ có dưới `min_regime_effective` mẫu hiệu dụng dùng trọng số chung |
+
+- **Tín hiệu ngoài mẫu:** hai cách tổng hợp chỉ học từ tín hiệu do mô hình đã khóa trước ngày đó tạo ra.
+- **Hiệu chỉnh xác suất:** dùng các phiên cuối của dữ liệu học, sau khi bỏ một khoảng bằng khung dự báo để hai phần không chồng nhau.
+- **Loại mô hình kém:** Brier kém hơn việc đoán theo tần suất nhãn quá `max_brier_excess` thì không dùng.
+- **Tái lập được:** mô hình tại mốc `T` chỉ phụ thuộc dữ liệu đến `T`, cấu hình và seed. Backtest và vận hành cho cùng `state_id`.
+- **Nơi lưu:** hệ số nằm dạng JSON trong `params` của trạng thái học, ở các khóa `ml_trend`, `meta_model`, `regime_weights`. Khóa trống không được đưa vào phép băm, nên mã của trạng thái cũ không đổi.
+
+**Bốn chế độ thị trường** là `high_vol`, `trending_up`, `trending_down`, `ranging`, tính từ VNINDEX đến ngày phân tích. Biến động cao được xét trước, sau đó mới đến xu hướng.
+
+### Tái học cho challenger
+
+- `learning` trong file phủ của challenger quyết định challenger đó có tự học hay không.
+- Mỗi challenger có trạng thái học, cảnh báo và bộ đệm riêng, không ảnh hưởng champion.
+- `sa refit --spec <mã>` tái học một challenger; bỏ `--spec` thì tái học champion.
+- Bản học đầu tiên cũng phải được duyệt bằng `sa state approve`. Phiên shadow chỉ được đếm từ lúc bản đó có hiệu lực.
+- `sa state list` hiện thêm Brier, khoảng ngày học và số mẫu của từng mô hình học máy.
+
 ## Báo cáo tuần và gói tháng
 
 | Lệnh | File | Nội dung |

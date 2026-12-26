@@ -11,6 +11,7 @@ import pytest
 import yaml
 from typer.testing import CliRunner, Result
 
+from stock_analysis.adapters.notifier.telegram import TelegramNotifier
 from stock_analysis.adapters.storage.raw_store import FileRawStore
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.cli.app import app
@@ -18,6 +19,8 @@ from stock_analysis.cli.commands.run import run_loop_cycle
 from stock_analysis.cli.composition import AppContext
 from stock_analysis.config.loader import load_config
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.notification import Message
+from stock_analysis.logging_setup import clear_secret_values
 from stock_analysis.pipeline.analyze import _Analysis
 from stock_analysis.pipeline.health import INSTALL_STEP
 from tests.helpers.clock import VIETNAM, FakeClock
@@ -179,6 +182,34 @@ def test_the_scheduled_backup_without_a_repository_is_a_partial_failure_naming_i
     # Việc chính vẫn xong.
     assert cycle["auto"]["action"] == "run"
     assert [error["step"] for error in payload["errors"]] == ["backup"]
+
+
+def test_the_loop_sends_the_open_alerts_once_through_the_enabled_channel(
+    temp_config: Path,
+    source: ScriptedSource,
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Nguồn chưa có file nào nên có cảnh báo `data_stale`. Hàm gửi được thay, không gọi mạng.
+    sent: list[Message] = []
+    monkeypatch.setattr(TelegramNotifier, "send", lambda self, message: sent.append(message))
+    token = "123456789:AAFakeTokenOnlyForTests-000000000000"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", token)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-1009876543210")
+    override = yaml.safe_load(temp_config.read_text(encoding="utf-8"))
+    override["alerting"] = {"push": {"enabled": True, "telegram": {"enabled": True}}}
+    temp_config.write_text(yaml.safe_dump(override), encoding="utf-8")
+
+    _, first = sa_json(temp_config, "run", "loop", "--once")
+    _, second = sa_json(temp_config, "run", "loop", "--once")
+    clear_secret_values()
+
+    [message] = sent
+    assert "Dữ liệu cũ" in message.body
+    assert "telegram: sent" in cycle_of(first)["notify"]["summary"]
+    assert "telegram: idle" in cycle_of(second)["notify"]["summary"]
+    logs = (workdir / "logs" / "stock_analysis.jsonl").read_text(encoding="utf-8")
+    assert token not in logs + json.dumps([first, second])
 
 
 def test_a_blocked_symbol_is_settled_so_the_loop_does_not_rerun_the_session(

@@ -1,6 +1,7 @@
 """`sa experiment`: đăng ký, xem, sửa và đóng thí nghiệm."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -8,6 +9,8 @@ import typer
 from stock_analysis.cli.composition import AppContext, open_app
 from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
+from stock_analysis.config.overlay import read_overlay
+from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import Experiment
 from stock_analysis.pipeline.experiments import (
     close_experiment,
@@ -125,6 +128,16 @@ def new(
             ),
         ),
     ] = None,
+    overlay: Annotated[
+        Path | None,
+        typer.Option(
+            "--overlay",
+            help=bilingual(
+                "File phủ của mô hình ứng viên; không sửa cấu hình.",
+                "Overlay file of a candidate model; the config is not changed.",
+            ),
+        ),
+    ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
@@ -132,6 +145,10 @@ def new(
 
     def action(context: AppContext, result: CommandResult) -> None:
         chosen = _names(analyzers)
+        if overlay is not None:
+            if chosen is not None:
+                raise ConfigError("--overlay không dùng cùng --analyzers")
+            context = context.with_overlay(read_overlay(overlay))
         experiment = register_experiment(
             context.repository,
             spec_version=(

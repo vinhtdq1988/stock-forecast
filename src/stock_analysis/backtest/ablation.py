@@ -29,8 +29,11 @@ from stock_analysis.backtest.significance import (
 )
 from stock_analysis.backtest.training import CLASSES
 from stock_analysis.config.schema import AggregatorConfig, BootstrapConfig, SignificanceConfig
+from stock_analysis.core.forecasting import combine_signals
+from stock_analysis.core.learned import LearnedParams
 from stock_analysis.core.models import Probs, Reason, Signal
-from stock_analysis.core.ports import Aggregator
+from stock_analysis.core.ports import Aggregator, AggregatorExtras
+from stock_analysis.core.regime import RegimeHistory
 
 Key = tuple[str, str, date]
 
@@ -88,8 +91,13 @@ def recombine(
     weights: Mapping[str, float],
     settings: AggregatorConfig,
     analyzers: Collection[str] | None = None,
+    params: LearnedParams | None = None,
+    regimes: RegimeHistory | None = None,
 ) -> pd.DataFrame:
     """Dự báo của một biến thể, mỗi dòng của `forecasts` một dòng, cùng thứ tự.
+
+    `params` và `regimes` chỉ tới tay cách tổng hợp khai báo `needs_extras`; bộ hiệu chỉnh trong
+    `params` không được áp ở đây.
 
     `analyzers` là các phương pháp được giữ; `None` là giữ hết. Cột trả về: khóa, `p_up`,
     `p_side`, `p_down`, `label`, `uncertain`, `confidence`, `agreement`.
@@ -104,7 +112,8 @@ def recombine(
             for signal in replayed.get((str(symbol), str(horizon), day), ())
             if analyzers is None or signal.analyzer_id in analyzers
         ]
-        combination = aggregator.combine(signals, weights)
+        extras = AggregatorExtras(None if regimes is None else regimes.at(day), params)
+        combination = combine_signals(aggregator, signals, weights, extras)
         decision = decide_label(
             signals,
             combination,

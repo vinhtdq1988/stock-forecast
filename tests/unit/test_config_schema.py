@@ -223,6 +223,12 @@ def test_builtin_analyzer_params_are_filled_with_defaults() -> None:
         ("volume_wyckoff", {"spike_ratio": 2.0, "min_sessions": 120}, {"mfi_penalty": 1.0}),
         ("patterns", {"peak_tolerance": 0.03, "strength": 0.6}, {"doji_body": 0.5}),
         ("quant", {"hurst_window": 120, "min_sessions": 250}, {"hurst_window": 99}),
+        ("ml_trend", {"l2": 0.01, "top_features": 3}, {"l2": 0}),
+        ("ml_trend", {"min_edge": 0.05}, {"khoa_la": 1}),
+        ("market_context", {"trend_sessions": 50, "min_breadth_symbols": 100}, {"khoa_la": 1}),
+        ("market_context", {"flow_sessions": 20}, {"min_breadth_symbols": 5}),
+        ("fundamental", {"min_quarters": 8, "roe_high": 0.15}, {"khoa_la": 1}),
+        ("fundamental", {"cheap_rank": 0.25}, {"cheap_rank": 0.9}),
     ],
 )
 def test_new_analyzer_params_have_defaults_and_reject_bad_values(
@@ -234,6 +240,36 @@ def test_new_analyzer_params_have_defaults_and_reject_bad_values(
     assert {key: defaults[key] for key in expected} == expected
     with pytest.raises(ValidationError):
         model.model_validate(bad)
+
+
+def test_ml_trend_defaults_written_out_or_left_empty_are_the_same_model() -> None:
+    def version(params: Data) -> str:
+        data = contract_defaults()
+        data["analyzers"].append(
+            {"id": "ml_trend", "enabled": True, "weight": 1.0, "params": params}
+        )
+        return model_spec_version(parse_config(data), [])
+
+    written = BUILTIN_ANALYZER_PARAMS["ml_trend"]().model_dump()
+
+    assert version({}) == version(written)
+    assert version({}) != version({"l2": 0.02})
+
+
+def test_extra_data_is_off_by_default_and_does_not_change_the_model_spec() -> None:
+    data = contract_defaults()
+    default = parse_config(data)
+    assert default.data_source.extra.model_dump() == {
+        "enabled": False,
+        "source": None,
+        "lookback_days": 30,
+    }
+
+    data["data_source"] = {**data["data_source"], "extra": {"enabled": True, "source": "x"}}
+    assert model_spec_version(parse_config(data), []) == model_spec_version(default, [])
+
+    data["data_source"] = {**data["data_source"], "extra": {"surprise": 1}}
+    assert "data_source.extra.surprise" in issue_paths(data)
 
 
 def test_sensitivity_has_starting_values_and_rejects_bad_ones() -> None:
@@ -866,6 +902,110 @@ def test_an_unknown_significance_key_is_rejected_with_its_path() -> None:
 def test_significance_does_not_change_the_model_spec() -> None:
     changed = contract_defaults()
     changed["significance"] = {**changed.get("significance", {}), "alpha": 0.01}
+
+    assert_only_config_version_changes(changed)
+
+
+# --- champion_challenger (spec 003, US1) ---------------------------------------------------------
+
+
+def test_champion_challenger_has_the_defaults_of_the_plan() -> None:
+    expected = {
+        "max_challengers": 3,
+        "min_shadow_sessions": 60,
+        "non_inferiority_margin": 0.0,
+    }
+    assert contract_defaults()["champion_challenger"] == expected
+    assert parse_config(contract_defaults()).champion_challenger.model_dump() == expected
+
+
+def test_a_config_without_champion_challenger_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("champion_challenger", None)
+
+    assert parse_config(data) == parse_config(contract_defaults())
+
+
+def test_no_challenger_at_all_is_allowed() -> None:
+    data = contract_defaults()
+    data["champion_challenger"] = {"max_challengers": 0}
+
+    assert parse_config(data).champion_challenger.max_challengers == 0
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_challengers", -1),
+        ("min_shadow_sessions", 0),
+        ("non_inferiority_margin", -0.001),
+        ("surprise", 1),
+    ],
+)
+def test_bad_champion_challenger_values_are_rejected_with_their_path(key: str, value: Any) -> None:
+    data = contract_defaults()
+    data["champion_challenger"] = {key: value}
+
+    assert f"champion_challenger.{key}" in issue_paths(data)
+
+
+# --- monitoring.sequential, alerting.push (spec 003, US6) ----------------------------------------
+
+
+def test_sequential_monitoring_and_push_have_the_defaults_of_the_plan() -> None:
+    sequential = {"enabled": True, "arl0_sessions": 500, "trigger_safe_mode": False}
+    push = {
+        "enabled": False,
+        "min_severity": "alert",
+        "telegram": {"enabled": False},
+        "email": {"enabled": False},
+    }
+    data = contract_defaults()
+    assert data["monitoring"]["sequential"] == sequential
+    assert data["alerting"] == {"push": push}
+
+    config = parse_config(data)
+
+    assert config.monitoring.sequential.model_dump() == sequential
+    assert config.alerting.push.model_dump() == push
+
+
+def test_a_config_without_sequential_and_alerting_is_still_valid() -> None:
+    data = contract_defaults()
+    data["monitoring"].pop("sequential", None)
+    data.pop("alerting", None)
+
+    assert parse_config(data) == parse_config(contract_defaults())
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("monitoring.sequential.arl0_sessions", 0),
+        ("monitoring.sequential.trigger_safe_mode", "yes"),
+        ("monitoring.sequential.surprise", 1),
+        ("alerting.surprise", 1),
+        ("alerting.push.min_severity", "loud"),
+        ("alerting.push.surprise", 1),
+        ("alerting.push.telegram.token", "x"),
+        ("alerting.push.email.password", "x"),
+    ],
+)
+def test_bad_sequential_and_push_values_are_rejected_with_their_path(path: str, value: Any) -> None:
+    data = contract_defaults()
+    *parents, last = path.split(".")
+    target = data
+    for part in parents:
+        target = target.setdefault(part, {})
+    target[last] = value
+
+    assert path in issue_paths(data)
+
+
+def test_sequential_and_push_do_not_change_the_model_spec() -> None:
+    changed = contract_defaults()
+    changed["monitoring"]["sequential"] = {"arl0_sessions": 200, "trigger_safe_mode": True}
+    changed["alerting"] = {"push": {"enabled": True, "telegram": {"enabled": True}}}
 
     assert_only_config_version_changes(changed)
 

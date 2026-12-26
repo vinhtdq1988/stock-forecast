@@ -91,6 +91,22 @@ def test_the_monitor_commands_have_an_english_part() -> None:
             assert ENGLISH_MARK in (items[name] or ""), name
 
 
+def test_the_challenger_and_promotion_commands_have_an_english_part() -> None:
+    items = dict(walk(typer.main.get_command(app), ("sa",)))
+
+    wanted = {f"sa challenger {name}" for name in ("add", "list", "close")}
+    wanted |= {
+        "sa challenger add --overlay",
+        "sa backtest --overlay",
+        "sa experiment new --overlay",
+    }
+    wanted |= {f"sa promote --{name}" for name in ("spec", "dry-run", "confirm", "note", "by")}
+    assert wanted <= set(items)
+    for name in items:
+        if name.startswith(("sa challenger", "sa promote")) or name.endswith("--overlay"):
+            assert ENGLISH_MARK in (items[name] or ""), name
+
+
 def test_reconcile_and_its_options_have_an_english_part() -> None:
     items = dict(walk(typer.main.get_command(app), ("sa",)))
 

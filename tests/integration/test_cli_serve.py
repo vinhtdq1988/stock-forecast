@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from stock_analysis.cli.app import app
@@ -134,6 +135,23 @@ def test_it_logs_apart_from_the_pipeline(ready: Started, temp_config: Path, work
 
     assert (workdir / "logs" / "web" / "stock_analysis.jsonl").is_file()
     assert not (workdir / "logs" / "stock_analysis.jsonl").exists()
+
+
+def test_it_starts_without_the_variables_of_the_enabled_channels(
+    ready: Started, temp_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dịch vụ web không được nhận bí mật của kênh gửi, nên không được đòi chúng."""
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_HOST", "SMTP_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    data = yaml.safe_load(temp_config.read_text(encoding="utf-8"))
+    on = {"enabled": True}
+    data["alerting"] = {"push": {**on, "telegram": on, "email": on}}
+    temp_config.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    done = run(temp_config)
+
+    assert done.exit_code == 0, done.output
+    assert ready.app is not None
 
 
 def test_the_login_is_off_only_when_asked_for(

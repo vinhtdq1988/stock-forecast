@@ -3,9 +3,9 @@
 
 | Mục | Nội dung |
 |---|---|
-| Tài liệu nguồn | [requirements.md](requirements.md) v0.8 |
-| Phiên bản | 0.9 |
-| Ngày | 2026-12-19 |
+| Tài liệu nguồn | [requirements.md](requirements.md) v0.8; riêng F7.07 và F8.06 theo v0.11 |
+| Phiên bản | 0.10 |
+| Ngày | 2026-12-26 |
 | Mục đích | Chuyển các yêu cầu (FR/NFR) thành **tính năng phát triển được**, mỗi tính năng có: input, output, hành động xử lý, tiêu chí chấp nhận, phụ thuộc |
 
 ### Lịch sử thay đổi
@@ -20,6 +20,7 @@
 | 0.7 | Theo plan của `specs/001-trend-forecast-poc`, chủ dự án duyệt ngày 2026-12-19: cường độ của nhận định đi ngang (F5.02); `min_train_sessions` từ 500 thành 400 (F7.01); giờ chạy từ 17:30 thành 21:45 (F9.02); thêm lệnh `sa run auto`, `sa schedule`, `sa experiment edit` (F8.01); cách đếm `min_signals` và cách tính `confidence` khi bất định (F6.02, F7.02). Bản trước: `archive/features-v0.6.md`. |
 | 0.8 | Sửa theo kết quả `/speckit-analyze` của spec 001: công thức cường độ và độ tin cậy của ba phương pháp (F5.02–F5.04); ngày nghỉ vẫn chạy bù phiên chưa xong (F9.02); nạp sự kiện trước khi kiểm tra chất lượng (F9.01); chỉ phân tích dữ liệu đã qua `quality` và `adjust` (F3.02); lệnh chạy lại không mở cửa sổ khóa (F7.04); thêm `--data-region` (F8.01, F11.05). Bản trước: `archive/features-v0.7.md`. |
 | 0.9 | Sửa theo lần `/speckit-analyze` thứ hai của spec 001. **Bỏ khỏi Phase 1:** file `.parquet` và dấu hàng nghìn (F1.02), điểm chất lượng theo mã (dời sang F3.04), trợ giúp tiếng Anh (F8.01), cột “người chạy” (F7.01). **Sửa chỗ lệch:** bố cục kho thô và file trùng nội dung (F2.02); quy đổi phiên thiếu trước khi kiểm tra chất lượng (F3.02, F3.03, F9.01); bỏ qua mã khi sự kiện vừa đổi (F3.02); nơi ghi báo cáo (F3.02, F3.03); cấu hình mẫu, chuỗi giá tính nhãn và phạm vi khi mở cửa sổ khóa (F7.01); khi nào nêu bước tiếp theo (F7.04); bảng lệnh (F8.01); trạng thái `waiting` và định nghĩa phiên đã xong (F9.01, F9.02); hai số biến thể (F11.05). Bản trước: `archive/features-v0.8.md`. |
+| 0.10 | Viết lại F7.07 theo requirements v0.11 và [brief của spec 004](../specs/004-vn30-scaleup-release/brief.md): làm trước khi Phase 3 nghiệm thu, luật giao dịch theo ngày hiệu lực, quản trị rủi ro tối thiểu, quy tắc quyết định, không dùng điểm tin cậy chưa hiệu chỉnh. Mốc `vn30_hold` được dùng quỹ `E1VFVN30` khi thiếu chỉ số (F7.03). Cổng phát hành cần ít nhất 250 phiên dự báo thật và xác suất đã hiệu chỉnh (F8.06). Bản trước: `archive/features-v0.9.md`. |
 
 ---
 
@@ -132,7 +133,7 @@ Mọi câu hỏi 13.2 đã chốt (v0.5). Các tính năng dùng **giá trị m�
 | F7.04 | Báo cáo backtest tái lập & cảnh báo bias | FR-710, FR-711, mục 1.4 | M | 1 | F7.02, F7.03 |
 | F7.05 | Đánh giá từng Analyzer & ablation | FR-708 | M | 2 | F7.02 |
 | F7.06 | Kiểm định ý nghĩa thống kê | FR-707 | S | 2 | F7.02 |
-| F7.07 | Mô phỏng chiến lược & mô hình chi phí | FR-704, FR-705 | S | 4 | F7.01 |
+| F7.07 | Mô phỏng chiến lược & mô hình chi phí | FR-704, FR-705 | S | 4 | F7.01, F11.05 |
 | F7.08 | Độ nhạy tham số & cảnh báo overfitting | FR-709 | S | 2 | F7.01 |
 | F7.09 | Chấm điểm dự báo đáo hạn (forward test) | FR-712, FR-1101, FR-1102 | M | 2 | F2.03, F6.01, F7.03 |
 | **E8 – Phân phối kết quả (M8)** |||||
@@ -141,7 +142,7 @@ Mọi câu hỏi 13.2 đã chốt (v0.5). Các tính năng dùng **giá trị m�
 | F8.03 | REST API (chỉ đọc) | FR-803 | M | 2 | F2.01, F11.01 |
 | F8.04 | Thông báo đẩy Telegram/Email (tùy chọn) | FR-804, FR-806 | C | 3 | F11.02, F10.03 |
 | F8.05 | Dashboard web (kênh chính) | FR-805, NFR-12 | M | 2 (tối thiểu), 3 (đầy đủ) | F8.03, F6.05, F11.01 |
-| F8.06 | Cổng điều kiện phát hành ra bên ngoài | FR-807, C-07 | C | 4+ | F8.05, F11.01 |
+| F8.06 | Cổng điều kiện phát hành ra bên ngoài | FR-807, C-07 | C | 4+ | F6.08, F8.05, F11.01 |
 | **E9 – Điều phối & lập lịch (M9)** |||||
 | F9.01 | Pipeline hằng ngày | FR-901, FR-903 | M | 1 (bước 1–6), 2 (bước 7–10), 3 (bước 11) | E1–E6 |
 | F9.02 | Lập lịch theo ngày giao dịch | FR-902 | M | 1 | F9.01, F3.01 |
@@ -1493,7 +1494,7 @@ calibration:
 | `persistence` | Nhãn dự báo tại `t` = nhãn thực **đã biết gần nhất** (tức nhãn của `t − N`, vì nhãn của các ngày sau chưa biết tại `t`) |
 | `buy_hold` | Luôn dự báo `UP` (tương ứng nắm giữ) |
 | `climatology` | Xác suất mỗi lớp = tần suất lớp đó trong tập train tại mốc refit. Là mốc so sánh cho **Brier**, vì các baseline trên chỉ đưa ra một nhãn nên có Brier rất kém. Nhãn dự báo của nó trùng với `majority` |
-| `vn30_hold` | Luôn `UP` theo xu thế chỉ số VN30 – dùng cho so sánh chiến lược ở F7.07 (Phase 4) |
+| `vn30_hold` | Luôn `UP` theo xu thế chỉ số VN30 – dùng cho so sánh chiến lược ở F7.07 (Phase 4). Thiếu chỉ số thì dùng quỹ `E1VFVN30` và ghi rõ đây là quỹ |
 
 **Tiêu chí chấp nhận**
 - [ ] Baseline dùng đúng cùng khoảng thời gian/mã/nhãn như mô hình.
@@ -1568,20 +1569,46 @@ calibration:
 ---
 
 #### F7.07 – Mô phỏng chiến lược & mô hình chi phí
-**Truy vết:** FR-704, FR-705, C-05, 13.2-(9) | **Ưu tiên:** S | **Phase:** 4 (dời theo quyết định 13.2-9) | **Phụ thuộc:** F7.01
+**Truy vết:** FR-704, FR-705, FR-706, FR-1110, C-05, 13.2-(9) | **Ưu tiên:** S | **Phase:** 4, được làm trước trên 5 mã pilot theo ngoại lệ ở `requirements.md` mục 11 | **Phụ thuộc:** F7.01, F11.05
 
-**Input:** Forecast backtest; quy tắc chiến lược cấu hình (vd. mua khi `UP` và `confidence ≥ c`, bán khi `DOWN` hoặc hết horizon); vốn ban đầu; `market_rules` (phí mua/bán, thuế bán 0,1%, slippage, lô 100, biên độ ±7%, T+2.5 về hàng).
+Yêu cầu và tình huống ngoại lệ: [brief của spec 004](../specs/004-vn30-scaleup-release/brief.md), User Story 2.
+
+**Input:**
+- Forecast từ backtest, chỉ trên các cửa sổ dùng lại được.
+- Quy tắc chiến lược và vốn ban đầu trong cấu hình, ví dụ mua khi `UP`, thoát khi `DOWN` hoặc hết horizon. Quy tắc phải được đăng ký thí nghiệm trước khi chạy.
+- `market_rules`: phí mua/bán, thuế bán, lô, biên độ, T+. Lô, biên độ, thuế và T+ có **ngày hiệu lực** kèm văn bản nguồn.
+- Quy tắc rủi ro: mức cắt lỗ theo ATR, tỷ trọng tối đa mỗi mã và mỗi ngành.
+- Slippage và giới hạn mỗi lệnh theo tỷ lệ của giá trị giao dịch bình quân.
 
 **Hành động**
-1. Mô phỏng theo **giá gốc**: tín hiệu tại `t` → đặt lệnh khớp ở giá mở cửa `t+1` (không khớp ở giá đóng cửa `t`).
-2. Không khớp được khi giá mở cửa = trần (mua) / sàn (bán) và giá đứng nguyên (quy tắc đơn giản hóa, cấu hình được).
-3. Làm tròn khối lượng theo lô 100; không bán trước khi hàng về (T+).
-4. Áp phí, thuế, slippage; xử lý cổ tức tiền/cổ phiếu khi đang nắm giữ.
-5. Chỉ số: tổng lợi nhuận, CAGR, Sharpe, Sortino, max drawdown, win rate, profit factor, số lệnh, turnover, thời gian nắm giữ TB; so với `buy_hold` và `vn30_hold`.
+1. Từ chối chạy nếu quy tắc chưa được đăng ký thí nghiệm. Mỗi biến thể được đếm vào số biến thể đã thử.
+2. Mô phỏng theo **giá gốc**: tín hiệu tại `t` → đặt lệnh khớp ở giá mở cửa `t+1` (không khớp ở giá đóng cửa `t`).
+3. Chỉ mua rồi bán, không bán khống. `DOWN` chỉ dùng để thoát vị thế hoặc đứng ngoài.
+4. Không dùng `confidence` để chọn lệnh hay tăng tỷ trọng khi điểm này chưa được hiệu chỉnh (F6.08).
+5. Không khớp được khi giá mở cửa = trần (mua) / sàn (bán) (quy tắc đơn giản hóa, cấu hình được).
+6. Áp lô, biên độ, thuế và T+ có hiệu lực tại ngày khớp; không bán trước khi hàng về.
+7. Cắt lỗ:
+   - Giá mở cửa đã nhảy qua mức cắt lỗ thì khớp ở giá mở cửa.
+   - Hàng chưa về hoặc giá ở sàn thì chờ phiên bán được đầu tiên.
+   - Không biết giá chạm mức nào trước trong phiên thì tính theo trường hợp xấu hơn.
+   - Qua ngày không hưởng quyền thì điều chỉnh mức cắt lỗ theo hệ số giá của ngày đó, để không cắt lỗ giả.
+8. Lệnh vượt tỷ trọng tối đa hoặc giới hạn thanh khoản thì giảm khối lượng hoặc bỏ, có ghi lý do.
+9. Áp phí, thuế, slippage; chạy ở ít nhất ba mức chi phí.
+10. Đang giữ cổ phiếu qua ngày hưởng quyền: có sự kiện thật thì cộng đúng tiền hoặc số cổ phiếu; chỉ có hệ số suy ra thì dùng lợi suất điều chỉnh và ghi rõ là gần đúng.
+11. Chạy so sánh có và không có quản trị rủi ro, có và không có bộ lọc xu hướng VN-Index.
+12. Tính chỉ số: tổng lợi nhuận, CAGR, Sharpe, Sortino, max drawdown, win rate, profit factor, số lệnh, turnover, thời gian nắm giữ TB; tách theo năm và theo ngành.
+13. So với mua và giữ từng mã, mua và giữ cả nhóm mã, và `vn30_hold`; kèm khoảng tin cậy 95% của chênh lệch so với mua và giữ.
+14. Ghi quyết định theo “Quy tắc quyết định sau mô phỏng” ở `requirements.md` mục 11.
 
-**Output:** Đường equity, nhật ký lệnh, bảng chỉ số trong báo cáo.
+**Output:** Đường equity, nhật ký lệnh (gồm lý do không khớp hoặc bị giảm khối lượng), bảng chỉ số và quyết định trong báo cáo.
 
-**Tiêu chí chấp nhận:** unit test từng quy tắc (lô, T+, trần/sàn, phí/thuế) với kịch bản tính tay; chi phí thay đổi qua cấu hình; báo cáo nêu rõ các giả định đơn giản hóa.
+**Tiêu chí chấp nhận**
+- [ ] Unit test từng quy tắc (lô, T+, trần/sàn, phí/thuế, cắt lỗ, tỷ trọng, thanh khoản) với kịch bản tính tay.
+- [ ] Có test với hai lệnh nằm ở hai phía của một ngày đổi luật; mỗi lệnh dùng đúng luật của ngày đó.
+- [ ] Quy tắc chưa đăng ký, hoặc quy tắc dùng `confidence` chưa hiệu chỉnh, thì bị từ chối.
+- [ ] Không mở cửa sổ khóa; chạy lại cho kết quả giống hệt.
+- [ ] Chi phí thay đổi được qua cấu hình; báo cáo nêu rõ các giả định đơn giản hóa.
+- [ ] Mức lợi nhuận không phải tiêu chí chấp nhận.
 
 ---
 
@@ -1776,15 +1803,20 @@ calibration:
 ---
 
 #### F8.06 – Cổng điều kiện phát hành ra bên ngoài
-**Truy vết:** FR-807, C-07, R-14, mục 1.4 | **Ưu tiên:** C | **Phase:** 4+ | **Phụ thuộc:** F8.05, F11.01
+**Truy vết:** FR-807, FR-610, C-07, R-14, mục 1.4 | **Ưu tiên:** C | **Phase:** 4+ | **Phụ thuộc:** F6.08, F8.05, F11.01
 
 **Mục tiêu:** Không phát hành kết quả cho người khác trước khi đủ điều kiện pháp lý, dữ liệu, bảo mật và bằng chứng.
 
 **Hành động**
-1. Danh sách kiểm tra có người ký xác nhận, lưu trong `docs/release-gate.md`: (a) kết luận rà soát pháp lý; (b) nguồn dữ liệu có quyền tái phân phối kết quả phái sinh (đổi adapter nguồn nếu cần, không sửa lõi); (c) xác thực, phân quyền nhiều người dùng, giới hạn truy cập; (d) disclaimer và điều khoản sử dụng song ngữ đã duyệt; (e) forward test đủ dài, phần hiệu quả chỉ trình bày kết quả thực tế.
+1. Danh sách kiểm tra có người ký xác nhận, lưu trong `docs/release-gate.md`: (a) kết luận rà soát pháp lý; (b) nguồn dữ liệu có quyền tái phân phối kết quả phái sinh (đổi adapter nguồn nếu cần, không sửa lõi); (c) xác thực, phân quyền nhiều người dùng, giới hạn truy cập; (d) disclaimer và điều khoản sử dụng song ngữ đã duyệt; (e) forward test ít nhất 250 phiên, phần hiệu quả chỉ trình bày kết quả dự báo thật, không trình bày backtest như hiệu quả thực; (f) xác suất hiển thị đã được hiệu chỉnh (F6.08).
 2. Cờ cấu hình `delivery.public` mặc định `false`. Ứng dụng từ chối khởi động ở chế độ công khai khi danh sách kiểm tra chưa đủ xác nhận.
 
-**Tiêu chí chấp nhận:** `delivery.public: true` khi danh sách chưa đủ → ứng dụng từ chối khởi động và nêu mục còn thiếu.
+**Lưu ý:** 250 phiên là mức tối thiểu đề xuất, khoảng một năm giao dịch, chưa đủ để chứng minh một lợi thế nhỏ (`requirements.md` mục 23). Phần hiệu quả phải kèm khoảng tin cậy.
+
+**Tiêu chí chấp nhận**
+- [ ] `delivery.public: true` khi danh sách chưa đủ → ứng dụng từ chối khởi động và nêu mục còn thiếu.
+- [ ] Chưa đủ 250 phiên dự báo thật, hoặc xác suất chưa hiệu chỉnh → vẫn bị từ chối, dù đã có người ký.
+- [ ] Người ngoài phải đăng nhập, luôn thấy tuyên bố miễn trừ, và không duyệt, khôi phục, promotion hay xem cấu hình và bí mật được.
 
 ---
 

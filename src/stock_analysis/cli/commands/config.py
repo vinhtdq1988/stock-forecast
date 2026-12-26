@@ -28,6 +28,7 @@ def validate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
 
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
+            context.check_notifiers()
             version = context.config_version
             logger.info("cấu hình hợp lệ", extra={"config_version": version})
             result.items.append({"valid": True, "config_version": version})

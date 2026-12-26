@@ -146,14 +146,18 @@ def analyze(
     def action(result: CommandResult) -> None:
         with open_app(config) as context:
             context.repository.migrate()
+            as_of = None if date_ is None else date_.date()
+            chosen = _names(analyzers)
+            # `--analyzers` chọn trong cấu hình gốc; không có thì dùng champion của ngày phân tích.
+            source = context if chosen is not None else context.champion(as_of)
             report = run_analyze(
-                context.analysis_setup(_names(analyzers)),
+                source.analysis_setup(chosen),
                 repository=context.repository,
                 calendar=context.calendar,
                 clock=context.clock,
                 manual=context.manual_actions(),
                 symbols=parse_symbols(symbols),
-                as_of=None if date_ is None else date_.date(),
+                as_of=as_of,
                 horizons=_names(horizons),
             )
             fill_result(result, report)

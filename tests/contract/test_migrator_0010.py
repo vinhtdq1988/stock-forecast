@@ -44,7 +44,7 @@ def rows(connection: sqlite3.Connection) -> list[tuple[object, ...]]:
 def test_upgrading_from_version_9_keeps_every_experiment(connection: sqlite3.Connection) -> None:
     before = rows(connection)
 
-    assert migrator.migrate(connection) == migrator.latest_version() == 11
+    assert migrator.migrate(connection) == migrator.latest_version()
 
     assert rows(connection) == before
     assert [row[0] for row in before] == ["a", "exploration"]

@@ -35,6 +35,7 @@ def forecast(**changes: Any) -> Forecast:
         {"calibrated": True, "learned_state_version": "state"},
         {"learned_state_version": "state"},
         {"safe_mode": True, "uncertain": True},
+        {"role": "challenger", "experiment_id": "e1"},
     ],
 )
 def test_the_learning_fields_accept_real_values(changes: dict[str, Any]) -> None:
@@ -48,6 +49,7 @@ def test_phase_1_values() -> None:
 
     assert (built.role, built.calibrated, built.safe_mode) == ("champion", False, False)
     assert built.learned_state_version is None
+    assert built.experiment_id is None
     assert built.live_eligible is False
     assert built.key_levels.supports == ()
 
@@ -60,7 +62,10 @@ def test_phase_1_values() -> None:
         {"confidence": 1.5},
         {"agreement": -0.1},
         {"label": "FLAT"},
-        {"role": "challenger"},
+        {"role": "other"},
+        {"role": "challenger"},  # challenger mà không gắn thí nghiệm
+        {"role": "challenger", "experiment_id": ""},
+        {"experiment_id": "e1"},  # champion thì không gắn thí nghiệm
         {"calibrated": True},  # hiệu chỉnh mà không nói dùng trạng thái học nào
         {"safe_mode": True, "uncertain": False},
         {"learned_state_version": ""},

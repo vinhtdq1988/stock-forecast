@@ -67,6 +67,10 @@ class Analyzer(Protocol):
 | `bars` | Giá các phiên ≤ `as_of`, điều chỉnh bằng sự kiện có ngày không hưởng quyền ≤ `as_of` |
 | `index_bars` | VNINDEX đến `as_of` |
 | `indicator(id, **params)` | Chỉ báo đến `as_of`, có lưu đệm |
+| `model(horizon)` | Mô hình học máy đã duyệt của khung; `None` khi chưa có hoặc mốc học sau `as_of` |
+| `extra` | Dữ liệu bổ sung đã biết tại `as_of`: `flows`, `breadth`, `reports`. Rỗng khi không có |
+
+Phương pháp dùng `extra` phải khai báo `needs_extra_data = True`. Dữ liệu này chỉ được nạp khi có ít nhất một phương pháp đang bật khai báo như vậy. Nhờ đó, dấu vân tay dữ liệu của các mô hình khác không đổi.
 
 Đọc ngày sau `as_of` gây lỗi `LookAheadError`. Phương pháp không nhận đối tượng nào có thể gọi mạng hoặc cơ sở dữ liệu.
 
@@ -95,6 +99,49 @@ class Aggregator(Protocol):
 ```
 
 `Combination` gồm điểm ba lớp (tổng bằng 1) và trọng số hiệu dụng của từng phương pháp. Nhãn, mức đồng thuận, dấu “không chắc chắn”, vùng giá và phần đóng góp do khung chung tính, nên mọi cách tổng hợp có cùng ý nghĩa. Công thức ở F6.02 và F6.03.
+
+### Cách tổng hợp cần ngữ cảnh
+
+Cách tổng hợp cần biết chế độ thị trường hoặc tham số đã học thì khai báo `needs_extras = True`. Plugin cũ không phải sửa.
+
+```python
+class ExtrasAggregator(Protocol):
+    id: str
+    version: str
+    Params: type[BaseModel]
+    needs_extras: bool                    # phải là True
+    regime_params: RegimeParams           # cách nhận diện chế độ thị trường
+    def combine(self, signals, weights, extras: AggregatorExtras | None = None) -> Combination: ...
+    def weights_for(self, weights, extras: AggregatorExtras) -> Mapping[str, float]: ...
+```
+
+- `AggregatorExtras` có `regime` (chế độ của ngày dự báo) và `params` (tham số đã học của khung). Phần nào chưa có thì là `None`.
+- `weights_for` trả trọng số thật sự dùng, để ghi vào phần đóng góp của dự báo.
+
+## Kênh gửi thông báo
+
+```python
+@register_notifier("telegram")
+class TelegramNotifier:
+    version = "1"
+    VARIABLES = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")   # biến môi trường cần có
+    def __init__(self, values: Mapping[str, str]) -> None: ...
+    def send(self, message: Message) -> None: ...
+```
+
+- `Message` có `title` (một dòng) và `body` (chữ thuần, đã kèm tuyên bố miễn trừ hai ngôn ngữ).
+- Chắc chắn chưa gửi thì báo `NotSentError`; tin sẽ được thử lại. Không rõ đã gửi hay chưa thì báo `UnknownDeliveryError`; tin không được gửi lại.
+- Nội dung lỗi không được chứa token, mật khẩu hay địa chỉ.
+
+## Nguồn dữ liệu bổ sung
+
+```python
+class ExtraDataSource(Protocol):
+    id: str
+    def fetch(self, symbols: Sequence[str], start: date, end: date) -> ExtraBatch: ...
+```
+
+Một nguồn dữ liệu khai báo có dữ liệu này bằng phương thức `extra_data()` trả về một `ExtraDataSource`. Số liệu quý không rõ ngày công bố thì để trống `report_date`, **không được đoán**; hệ thống sẽ bỏ dòng đó và ghi lý do. Nguồn từ chối hoặc phản hồi không đọc được thì báo `SourceDataError`.
 
 ## Lưu trữ, đồng hồ và lịch
 

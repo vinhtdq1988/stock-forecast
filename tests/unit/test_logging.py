@@ -103,6 +103,7 @@ def test_extra_fields_and_exceptions_are_recorded(log_dir: Path) -> None:
         'api_key="sk-live-0123456789"',
         "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
         "bot 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+        "SMTP_PASSWORD=mat-khau-smtp-gia",
     ],
 )
 def test_secrets_are_masked_in_file_and_on_screen(
@@ -115,6 +116,30 @@ def test_secrets_are_masked_in_file_and_on_screen(
     text = (log_dir / LOG_FILE).read_text(encoding="utf-8") + screen.getvalue()
     assert value not in text
     assert "***" in text
+
+
+@pytest.mark.parametrize(
+    ("url", "secret"),
+    [
+        (
+            "https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage",
+            "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+        ),
+        (
+            "https://api.telegram.org/bot123456789%3AAAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/x",
+            "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+        ),
+        ("smtp://nguoi-gui:mat-khau-smtp-gia@smtp.vidu.test:587", "mat-khau-smtp-gia"),
+    ],
+)
+def test_a_secret_inside_a_url_is_masked(
+    log_dir: Path, screen: io.StringIO, url: str, secret: str
+) -> None:
+    log.warning("gọi %s không được", url)
+
+    text = (log_dir / LOG_FILE).read_text(encoding="utf-8") + screen.getvalue()
+    assert secret not in text
+    assert "không được" in text
 
 
 @pytest.fixture

@@ -6,9 +6,10 @@ tính ngưỡng từ dữ liệu phát triển. Quy tắc ở `contracts/monitor
 """
 
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 
 import pandas as pd
 
@@ -407,6 +408,7 @@ def _development_observations(
                 initial_weights=setup.model.weights,
                 aggregator=setup.model.aggregator,
                 settings=setup.model.settings,
+                regimes=found.regimes,
             )
         )
     return observed, spans, state.state_id if state else None
@@ -421,8 +423,11 @@ def calibrate(
     cache: SignalCache,
     model_factory: Callable[[], ForecastModel],
     session: date,
+    sequential: Mapping[str, Any] | None = None,
 ) -> DriftReference | None:
     """Đặt ngưỡng drift từ dữ liệu phát triển và lưu thành bản tham chiếu mới.
+
+    `sequential` là ngưỡng cảnh báo suy giảm (`pipeline/degradation.py`), lưu cùng bản này.
 
     Trả `None` và không ghi gì khi chưa đủ dữ liệu cho số đo nào. Tham chiếu của nhãn dự báo dựng
     theo trạng thái học đang dùng, nên nên hiệu chỉnh lại sau khi duyệt trạng thái mới.
@@ -454,6 +459,7 @@ def calibrate(
             "quantile": settings.quantile,
             "learned_state_version": state_id,
             "metrics": {name: item.model_dump(mode="json") for name, item in metrics.items()},
+            **({} if sequential is None else {"sequential": dict(sequential)}),
         },
         created_at=now,
     )

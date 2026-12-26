@@ -198,6 +198,35 @@ def test_the_web_service_gets_only_its_own_variables_by_name(compose: dict[str, 
     assert set(web["environment"]) == {*REQUIRED_VARIABLES, NO_LOGIN_VARIABLE}
 
 
+NOTIFIER_VARIABLES = {
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
+    "ALERT_EMAIL_FROM",
+    "ALERT_EMAIL_TO",
+}
+
+
+def test_the_variables_of_the_channels_are_named_but_left_empty() -> None:
+    text = (ROOT / "deploy" / "server.env.example").read_text(encoding="utf-8")
+    values = dict(
+        line.split("=", 1) for line in text.splitlines() if "=" in line and line[0] != "#"
+    )
+
+    assert values.keys() >= NOTIFIER_VARIABLES
+    assert not [name for name in NOTIFIER_VARIABLES if values[name].strip()]
+
+
+def test_the_web_service_never_gets_the_variables_of_the_channels(compose: dict[str, Any]) -> None:
+    web = service(compose, "web")
+
+    assert "env_file" not in web
+    assert not NOTIFIER_VARIABLES & set(web["environment"])
+
+
 def test_only_the_proxy_opens_a_port_to_the_outside(compose: dict[str, Any]) -> None:
     public = [
         name

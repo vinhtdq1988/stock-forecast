@@ -1,7 +1,8 @@
-"""Một chu kỳ của `sa run loop`: `auto` → `monitor` → sao lưu (nếu đến hạn).
+"""Một chu kỳ của `sa run loop`: `auto` → `monitor` → sao lưu (nếu đến hạn) → `notify`.
 
 Mỗi phần chạy riêng và cô lập lỗi: `auto` lỗi vẫn kiểm tra tình trạng và sao lưu; sao lưu lỗi
-không làm hỏng kết quả của `auto`. Lỗi được gom vào `CycleResult.failures` thay vì ném ra.
+không làm hỏng kết quả của `auto`. `notify` đứng cuối để gửi được cả cảnh báo “phiên bị lỡ” và
+“sao lưu lỗi” vừa mở. Lỗi được gom vào `CycleResult.failures` thay vì ném ra.
 """
 
 import logging
@@ -16,6 +17,7 @@ from stock_analysis.pipeline.auto import AutoResult
 from stock_analysis.pipeline.backup import STEP as BACKUP_STEP
 from stock_analysis.pipeline.backup import BackupResult
 from stock_analysis.pipeline.monitor import MonitorResult
+from stock_analysis.pipeline.notify import NotifyResult
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ class CycleResult:
     auto: AutoResult | None = None
     monitor: MonitorResult | None = None
     backup: BackupResult | None = None
+    notify: NotifyResult | None = None
     failures: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -54,12 +57,13 @@ def run_cycle(
     auto: Callable[[], AutoResult],
     monitor: Callable[[], MonitorResult],
     backup: Callable[[], BackupResult],
+    notify: Callable[[], NotifyResult],
     repository: RunRepository,
     clock: Clock,
     policy: BackupConfig,
     retry_minutes: int,
 ) -> CycleResult:
-    """Chạy `auto`, rồi `monitor`, rồi `backup` khi sao lưu tự động bật và đến hạn."""
+    """Chạy `auto`, `monitor`, `backup` (khi sao lưu tự động bật và đến hạn), rồi `notify`."""
     result = CycleResult(retry_minutes)
 
     def attempt[T](name: str, action: Callable[[], T]) -> T | None:
@@ -74,4 +78,5 @@ def run_cycle(
     result.monitor = attempt("monitor", monitor)
     if policy.enabled and backup_due(repository, clock.now(), every_hours=policy.every_hours):
         result.backup = attempt("backup", backup)
+    result.notify = attempt("notify", notify)
     return result

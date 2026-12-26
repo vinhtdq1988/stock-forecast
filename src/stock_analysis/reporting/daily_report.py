@@ -285,6 +285,8 @@ def build_daily_report(
         alerts=tuple(
             AlertRow(item.kind, item.subject, item.message, item.occurrences)
             for item in repository.list_alerts()
+            # Báo cáo nói về champion; challenger lỗi chỉ hiện ở `sa alerts` và dashboard.
+            if item.kind != "challenger_failed"
         ),
         horizons=horizons,
         learning=learning_status(

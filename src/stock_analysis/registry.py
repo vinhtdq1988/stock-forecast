@@ -1,5 +1,5 @@
-"""Sổ đăng ký plugin: đăng ký và tạo nguồn dữ liệu, chỉ báo, phương pháp, cách tổng hợp và kênh
-xuất báo cáo theo `id`.
+"""Sổ đăng ký plugin: đăng ký và tạo nguồn dữ liệu, chỉ báo, phương pháp, cách tổng hợp, kênh xuất
+báo cáo và kênh gửi thông báo theo `id`.
 
 Plugin có thuộc tính lớp `Params` (model pydantic) nhận một đối tượng tham số đã kiểm tra.
 Plugin không có `Params` nhận tham số dạng từ khóa. Sai tham số là lỗi ngay khi khởi tạo.
@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from stock_analysis.core.errors import ConfigError
 
-Kind = Literal["datasource", "indicator", "analyzer", "aggregator", "exporter"]
+Kind = Literal["datasource", "indicator", "analyzer", "aggregator", "exporter", "notifier"]
 BUILTIN = "builtin"
 
 
@@ -159,6 +159,11 @@ def register_datasource[T](plugin_id: str, *, registry: Registry | None = None) 
 def register_exporter[T](plugin_id: str, *, registry: Registry | None = None) -> Callable[[T], T]:
     """Đăng ký một kênh xuất báo cáo hằng ngày (`core.ports.Exporter`)."""
     return _class_decorator("exporter", plugin_id, registry)
+
+
+def register_notifier[T](plugin_id: str, *, registry: Registry | None = None) -> Callable[[T], T]:
+    """Đăng ký một kênh gửi thông báo (`core.notification.Notifier`)."""
+    return _class_decorator("notifier", plugin_id, registry)
 
 
 def register_indicator(

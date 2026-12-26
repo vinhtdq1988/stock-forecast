@@ -1,0 +1,37 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('history.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('history.title') }}</h1>
+<p class="muted">{{ t('history.intro') }}</p>
+<form method="get" action="/history">
+<label>{{ t('history.symbol') }} <select name="symbol">
+{% for name in view.symbols %}
+<option{% if name == view.symbol %} selected{% endif %}>{{ name }}</option>
+{% endfor %}
+</select></label>
+<label>{{ t('history.from') }} <input type="date" name="from" value="{{ view.start.isoformat() if view.start else '' }}"></label>
+<label>{{ t('history.to') }} <input type="date" name="to" value="{{ view.end.isoformat() if view.end else '' }}"></label>
+<button type="submit">{{ t('history.show') }}</button>
+</form>
+{% if not view.total %}
+<p>{{ t('history.empty') }}</p>
+{% else %}
+{% for figure in figures %}
+{{ figure }}
+{% endfor %}
+<p class="muted">{{ t('history.legend') }}</p>
+{% if view.rows %}
+<div class="scroll"><table>
+<thead><tr><th>{{ t('history.day') }}</th><th>{{ t('history.horizon') }}</th><th>{{ t('history.forecast') }}</th><th>{{ t('history.score') }}</th><th>{{ t('history.target') }}</th><th>{{ t('history.actual') }}</th><th>{{ t('history.change') }}</th><th>{{ t('history.result') }}</th></tr></thead>
+<tbody>
+{% for row in view.rows %}
+<tr><td>{{ row.as_of_date|day }}</td><td>{{ row.horizon }}</td><td>{{ label(row.label) }}</td><td>{{ term(calibrated=row.calibrated) }} {{ row.score|pct }}</td><td>{{ row.target_date|day }}</td><td>{{ label(row.actual) if row.actual else '—' }}</td><td>{{ '—' if row.period_return is none else '%+.1f%%'|format(row.period_return * 100) }}</td><td>{% if row.status == 'pending' %}<span class="muted">{{ t('history.pending') }}</span>{% elif row.status == 'suspect' %}<span class="muted">{{ t('history.suspect') }}</span>{% elif row.hit is none %}<span class="muted">{{ t('history.unevaluable') }}</span>{% elif row.hit %}<span class="up">{{ t('history.right') }}</span>{% else %}<span class="down">{{ t('history.wrong') }}</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+<p>{{ t('paging.page', page=view.page, pages=view.pages, total=view.total) }}
+{% if view.page > 1 %} <a href="{{ path }}?{{ query }}page={{ [view.page - 1, view.pages]|min }}&amp;lang={{ lang }}">{{ t('paging.newer') }}</a>{% endif %}
+{% if view.page < view.pages %} <a href="{{ path }}?{{ query }}page={{ view.page + 1 }}&amp;lang={{ lang }}">{{ t('paging.older') }}</a>{% endif %}</p>
+{% endif %}
+{% endblock %}

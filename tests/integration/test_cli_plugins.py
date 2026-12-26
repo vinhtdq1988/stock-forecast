@@ -55,7 +55,9 @@ def test_plugins_list_shows_every_plugin_with_its_columns(temp_config: Path) -> 
         "analyzer",
         "aggregator",
         "exporter",
+        "notifier",
     }
+    assert {item["id"] for item in found if item["kind"] == "notifier"} == {"telegram", "email"}
     assert {item["id"] for item in found if item["kind"] == "exporter"} == {"markdown", "html"}
     for item in found:
         assert set(item) == {"kind", "id", "version", "source", "enabled"}
@@ -67,16 +69,31 @@ def test_plugins_list_shows_every_plugin_with_its_columns(temp_config: Path) -> 
         "volume_wyckoff",
         "patterns",
         "quant",
+        "ml_trend",
+        "market_context",
+        "fundamental",
     }
-    off = {item["id"] for item in found if not item["enabled"]}
-    # Chỉ ba phương pháp mới đang tắt.
-    assert off == {"volume_wyckoff", "patterns", "quant"}
+    off = {item["id"] for item in found if not item["enabled"] and item["kind"] == "analyzer"}
+    # Ba phương pháp chờ ablation và ba phương pháp của spec 003 đang tắt.
+    assert off == {
+        "volume_wyckoff",
+        "patterns",
+        "quant",
+        "ml_trend",
+        "market_context",
+        "fundamental",
+    }
 
 
 def test_plugins_list_filters_by_kind(temp_config: Path) -> None:
     found = items(temp_config, "plugins", "list", "--kind", "aggregator")
 
-    assert [(item["kind"], item["id"]) for item in found] == [("aggregator", "weighted_vote")]
+    assert {item["kind"] for item in found} == {"aggregator"}
+    assert {item["id"]: item["enabled"] for item in found} == {
+        "weighted_vote": True,
+        "meta_model": False,
+        "regime_weighted": False,
+    }
 
 
 def test_plugins_list_shows_the_exporters(temp_config: Path) -> None:
@@ -89,10 +106,35 @@ def test_plugins_list_shows_the_exporters(temp_config: Path) -> None:
 
 
 def test_an_unknown_kind_is_a_usage_error(temp_config: Path) -> None:
-    result = sa(temp_config, "plugins", "list", "--kind", "notifier")
+    result = sa(temp_config, "plugins", "list", "--kind", "khong-co-loai-nay")
 
     assert result.exit_code == 2
     assert "analyzer" in result.output
+    assert "notifier" in result.output
+
+
+def test_the_notifiers_are_listed_as_off_by_default(temp_config: Path) -> None:
+    found = items(temp_config, "plugins", "list", "--kind", "notifier")
+
+    assert {item["id"]: item["enabled"] for item in found} == {"telegram": False, "email": False}
+
+
+@pytest.mark.parametrize(
+    ("enabled", "expected"),
+    [
+        (True, {"telegram": True, "email": False}),
+        # Công tắc chung tắt thì không kênh nào gửi, dù kênh đó bật.
+        (False, {"telegram": False, "email": False}),
+    ],
+)
+def test_a_notifier_is_on_only_when_both_switches_are_on(
+    temp_config: Path, enabled: bool, expected: dict[str, bool]
+) -> None:
+    override(temp_config, alerting={"push": {"enabled": enabled, "telegram": {"enabled": True}}})
+
+    found = items(temp_config, "plugins", "list", "--kind", "notifier")
+
+    assert {item["id"]: item["enabled"] for item in found} == expected
 
 
 def test_plugins_that_are_not_used_are_listed_as_off(temp_config: Path, plugins_dir: Path) -> None:
@@ -109,6 +151,9 @@ def test_plugins_that_are_not_used_are_listed_as_off(temp_config: Path, plugins_
         "volume_wyckoff": False,
         "patterns": False,
         "quant": False,
+        "ml_trend": False,
+        "market_context": False,
+        "fundamental": False,
     }
     assert found["dummy"]["source"] == module.as_posix()
 

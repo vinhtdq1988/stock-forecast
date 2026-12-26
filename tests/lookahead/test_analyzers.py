@@ -20,6 +20,8 @@ from stock_analysis.indicators.engine import IndicatorEngine
 from stock_analysis.registry import default_registry
 from tests.helpers.analysis import HORIZONS, price_table
 from tests.helpers.bars import falling, rising, sideways, squeeze_breakout
+from tests.helpers.extra_data import full_extra
+from tests.helpers.ml_world import model
 
 load_builtin_plugins()
 
@@ -31,6 +33,12 @@ SERIES = {
     "sideways": sideways(300),
 }
 CUTS = (160, 281, 299)
+# Mô hình cố định cho phương pháp cần học; các phương pháp khác không đọc.
+MODELS = dict.fromkeys(HORIZONS, model(date(2000, 1, 3)))
+# Dữ liệu bổ sung kéo dài hết chuỗi giá, nên ngữ cảnh phải tự cắt tại ngày phân tích.
+EXTRA = full_extra([day.date() for day in price_table(SERIES["rising"])["date"]])
+# Số liệu cơ bản chỉ dùng cho khung dài (FR-015).
+ONLY_HORIZONS = {"fundamental": ("h20",)}
 
 
 def analyzer(analyzer_id: str) -> Analyzer:
@@ -52,6 +60,8 @@ def signals(
         actions=actions,
         index_bars=bars,
         indicators=IndicatorEngine(),
+        models=MODELS,
+        extra=EXTRA,
     )
     found = analyzer(analyzer_id).analyze(context)
     assert all(isinstance(signal, Signal) for signal in found)
@@ -118,7 +128,9 @@ def test_the_output_follows_the_contract(analyzer_id: str, bars: pd.DataFrame) -
     found = signals(analyzer_id, bars, day)
 
     assert subject.requires.min_sessions <= 250
-    assert sorted(item["horizon"] for item in found) == sorted(HORIZONS)
+    assert sorted(item["horizon"] for item in found) == sorted(
+        ONLY_HORIZONS.get(analyzer_id, HORIZONS)
+    )
     for item in found:
         assert (item["symbol"], item["analyzer_id"]) == ("MBB", analyzer_id)
         assert item["analyzer_version"] == subject.version

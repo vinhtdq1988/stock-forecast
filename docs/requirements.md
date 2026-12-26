@@ -4,8 +4,8 @@
 | Mục | Nội dung |
 |---|---|
 | Tên mã dự án | `stock-analysis` |
-| Phiên bản tài liệu | 0.9 (mở cổng Phase 2 khi h5 chưa đủ dữ liệu) |
-| Ngày | 2026-12-22 |
+| Phiên bản tài liệu | 0.11 (cho làm mô phỏng chiến lược trước khi Phase 3 nghiệm thu) |
+| Ngày | 2026-12-26 |
 | Trạng thái | Draft – đã chốt phạm vi Phase 1 theo [spec 001](../specs/001-trend-forecast-poc/spec.md). |
 | Giai đoạn hiện tại | **PoC** – dùng nguồn dữ liệu **miễn phí**, **5 mã VN30** chọn ngẫu nhiên (xem 12.2) |
 
@@ -21,6 +21,8 @@
 | 0.7 | Ba quyết định ngày 2026-12-19 để không việc làm tay nào chặn Phase 1: thiếu thông tin sự kiện doanh nghiệp thì dùng hệ số suy ra từ CafeF (FR-105, FR-303, A-02, 12.1, R-04); mặc định tự tải file CafeF (FR-101, A-01, NFR-11); lịch nghỉ theo Nhà nước (FR-304). Chi tiết ở mục 20. |
 | 0.8 | Sửa mâu thuẫn trong FR-902: ngày nghỉ không tạo phiên mới, nhưng vẫn chạy bù phiên gần nhất chưa xong. Bản trước: `archive/requirements-v0.7.md`. |
 | 0.9 | Mục 11: khi h5 “chưa đủ dữ liệu”, làm Phase 2 đầy đủ thay vì chỉ làm chấm điểm. Quyết định của chủ dự án ngày 2026-12-22, sửa sau khi đã thấy kết quả backtest. Chi tiết ở mục 21. Bản trước: `archive/requirements-v0.8.md`. |
+| 0.10 | Mục 11: được viết code Phase 3 trước khi Phase 2 đạt nghiệm thu, nhưng chưa được dùng trên dữ liệu thật. Quyết định của chủ dự án ngày 2026-12-25. Chi tiết ở mục 22. Bản trước: `archive/requirements-v0.9.md`. |
+| 0.11 | Mô phỏng chiến lược được làm trước khi Phase 3 nghiệm thu, có quy tắc quyết định và quản trị rủi ro tối thiểu (1.3, C-05, FR-704, FR-705, FR-706, FR-807, mục 11, 12.1). Quyết định của chủ dự án ngày 2026-12-26. Chi tiết ở mục 23. Bản trước: `archive/requirements-v0.10.md`. |
 
 ---
 
@@ -40,7 +42,7 @@ Xây dựng một hệ thống chạy trên VPS, tự động thu thập dữ li
 ### 1.3 Ngoài phạm vi (Out of scope – giai đoạn này)
 - Dữ liệu real-time / intraday / sổ lệnh (order book).
 - **Tự động đặt lệnh** (auto-trading), kết nối tài khoản môi giới.
-- Quản trị danh mục, tư vấn đầu tư cá nhân hóa.
+- Quản trị danh mục, tư vấn đầu tư cá nhân hóa. Quy tắc cắt lỗ và tỷ trọng trong mô phỏng (FR-704) chỉ là giả lập trên quá khứ, không phải lời khuyên về danh mục.
 - Phái sinh, trái phiếu, chứng chỉ quỹ, ngoại hối, crypto.
 - Ứng dụng mobile native; giao diện web phức tạp. Dashboard web gọn, dùng được trên điện thoại, là kênh chính từ Phase 2 (FR-805).
 - Phát hành kết quả cho người khác trong giai đoạn PoC. Đây là mục tiêu cuối cùng, chỉ thực hiện khi đạt FR-807.
@@ -106,7 +108,7 @@ Kết quả của hệ thống là **thông tin tham khảo dựa trên thống 
 | C-02 | Không yêu cầu real-time; tác vụ chạy theo **lịch (batch)** sau khi đóng phiên (HOSE đóng cửa ~15:00, dữ liệu chốt thường sẵn sàng chiều/tối cùng ngày). |
 | C-03 | Giai đoạn PoC: **đúng 5 mã VN30 chọn ngẫu nhiên** (MBB, SSI, STB, VCB, VNM; quy trình chọn và hạn chế xem 12.2). Không chọn lại theo kết quả backtest. |
 | C-04 | PoC **chỉ dùng nguồn dữ liệu miễn phí** (chi phí dữ liệu = 0). Các nguồn miễn phí thường không chính thức, không có SLA, có thể đổi API, giới hạn tần suất, hoặc vi phạm điều khoản ⇒ phải cô lập sau adapter và lưu raw. Phase 1 chấp nhận chỉ có một nguồn là file CafeF; nguồn dự phòng và đối chiếu chéo (FR-110) làm từ Phase 2. Nếu kết luận PoC khả quan, việc chuyển sang nguồn trả phí được đánh giá lại ở cổng Phase 1→2. |
-| C-05 | Quy tắc thị trường VN phải được cấu hình được (biên độ giá HOSE ±7%, lô 100 CP, phí giao dịch, thuế bán 0,1%, lịch nghỉ lễ). Các thông số này có thể thay đổi theo quy định ⇒ không hard-code. |
+| C-05 | Quy tắc thị trường VN phải được cấu hình được (biên độ giá HOSE ±7%, lô 100 CP, phí giao dịch, thuế bán 0,1%, lịch nghỉ lễ). Các thông số này có thể thay đổi theo quy định ⇒ không hard-code. Mô phỏng trên quá khứ phải dùng đúng quy tắc có hiệu lực tại từng ngày. |
 | C-06 | Truy cập VPS qua **SSH cổng 22**; địa chỉ, người dùng, mật khẩu lấy từ biến môi trường `STOCK_IP`, `STOCK_USER`, `STOCK_PASS` trên máy triển khai. Các giá trị này không được ghi vào mã nguồn, cấu hình, log hay tài liệu (FR-1005). Hệ điều hành, cấu hình máy, Docker trên VPS chưa xác định ⇒ kiểm tra tự động ở lần triển khai đầu. |
 | C-07 | Giai đoạn đầu kết quả **chỉ dùng cá nhân**. Phát hành cho người khác là mục tiêu cuối cùng, chỉ thực hiện khi đạt các điều kiện FR-807. |
 
@@ -281,9 +283,9 @@ Ký hiệu ưu tiên (MoSCoW): **M** = Must, **S** = Should, **C** = Could. Cộ
 | FR-701 | Backtest **walk-forward / expanding-window** trên dữ liệu lịch sử; tại mỗi ngày chỉ dùng dữ liệu ≤ ngày đó (point-in-time). | M | 1 |
 | FR-702 | Chấm dự báo trên nhiều **cửa sổ kiểm tra 6 tháng** nối tiếp, không chồng nhau (12.3); mỗi cửa sổ chỉ được dự báo bằng dữ liệu có trước nó. Khi học hoặc chỉnh tham số phải tách train / validation theo thời gian, có *purging/embargo* khi nhãn chồng lấn (nhãn 20 phiên chồng lấn mạnh giữa các ngày liên tiếp). Các cửa sổ cuối được **khóa** (holdout): không dùng để chỉnh tham số, mở lần lượt từ cửa sổ sớm nhất, mỗi lần một cửa sổ, chỉ để xác nhận kết quả. Cửa sổ đã mở được coi là đã dùng và chuyển sang nhóm dùng lại được. Mỗi lần mở phải được ghi nhận (thời điểm, cấu hình) và nêu trong báo cáo. Dự báo có kết quả rơi sang cửa sổ còn khóa thì không được chấm. | M | 1 |
 | FR-703 | **Đánh giá chất lượng dự báo**: accuracy, balanced accuracy, precision/recall/F1 theo lớp, confusion matrix, Brier score / log-loss, calibration curve, hit-rate theo mức độ tin cậy. **Tỷ lệ đúng hướng** (directional accuracy) là tỷ lệ dự báo `UP`/`DOWN` có nhãn thực tế **trùng với hướng đó**; giá đi đúng chiều nhưng chưa vượt ngưỡng FR-602 là sai. Chỉ số này luôn đi kèm coverage và tỷ lệ nền trong cùng khoảng thời gian. Dự báo `uncertain` vẫn được tính vào mọi chỉ số; kết quả tách riêng hai nhóm chỉ để tham khảo. Hai chỉ số chính của G-03 phải có khoảng tin cậy 95% và số mẫu hiệu dụng ngay từ Phase 1, có tính đến nhãn chồng lấn và 5 mã tương quan cao. | M | 1 |
-| FR-704 | **Đánh giá chiến lược giao dịch mô phỏng** (nếu dùng dự báo để vào/ra lệnh): lợi nhuận, CAGR, Sharpe/Sortino, max drawdown, win rate, profit factor, số lệnh, turnover. Dời sang Phase 4: giai đoạn đầu chỉ đánh giá độ chính xác dự báo (13.2-9). | S | 4 |
-| FR-705 | Mô hình hóa chi phí: phí giao dịch, thuế bán, trượt giá (slippage), lô 100, biên độ ±7% (không khớp được ở giá trần/sàn), T+ thanh khoản – cấu hình được. Đi cùng FR-704. | S | 4 |
-| FR-706 | So sánh với **baseline**: dự báo ngẫu nhiên; majority-class (luôn chọn lớp phổ biến nhất); “nhãn đã biết gần nhất” (persistence – nhãn của *t − N*, vì nhãn của các ngày sau chưa biết tại *t*); luôn `UP` (tương ứng buy & hold); và **theo tần suất lịch sử** (climatology – xác suất mỗi lớp bằng tỷ lệ lớp đó trong dữ liệu đã biết). Climatology là mốc so sánh cho Brier, vì các baseline còn lại chỉ đưa ra một nhãn nên có Brier rất kém và dễ bị vượt. Baseline giữ VN30 chỉ cần khi có mô phỏng chiến lược (FR-704). | M | 1 |
+| FR-704 | **Đánh giá chiến lược giao dịch mô phỏng** (nếu dùng dự báo để vào/ra lệnh): lợi nhuận, CAGR, Sharpe/Sortino, max drawdown, win rate, profit factor, số lệnh, turnover. Chỉ mua rồi bán, **không bán khống**. Có quản trị rủi ro tối thiểu: cắt lỗ theo ATR, tỷ trọng tối đa mỗi mã và mỗi ngành. Quy tắc mua bán phải đăng ký thí nghiệm trước khi chạy (FR-1110). Thuộc Phase 4 (13.2-9), nhưng được làm trước theo ngoại lệ ở mục 11. | S | 4 |
+| FR-705 | Mô hình hóa chi phí: phí giao dịch, thuế bán, trượt giá (slippage), lô 100, biên độ ±7% (không khớp được ở giá trần/sàn), thời gian chờ cổ phiếu về (T+), giới hạn lệnh theo thanh khoản – cấu hình được, có ngày hiệu lực (C-05). Báo cáo kết quả ở nhiều mức chi phí. Đi cùng FR-704. | S | 4 |
+| FR-706 | So sánh với **baseline**: dự báo ngẫu nhiên; majority-class (luôn chọn lớp phổ biến nhất); “nhãn đã biết gần nhất” (persistence – nhãn của *t − N*, vì nhãn của các ngày sau chưa biết tại *t*); luôn `UP` (tương ứng buy & hold); và **theo tần suất lịch sử** (climatology – xác suất mỗi lớp bằng tỷ lệ lớp đó trong dữ liệu đã biết). Climatology là mốc so sánh cho Brier, vì các baseline còn lại chỉ đưa ra một nhãn nên có Brier rất kém và dễ bị vượt. Baseline giữ VN30 chỉ cần khi có mô phỏng chiến lược (FR-704); thiếu chỉ số VN30 thì được dùng quỹ `E1VFVN30` nếu ghi rõ đây là quỹ. | M | 1 |
 | FR-707 | Kiểm định ý nghĩa thống kê (vd. bootstrap/permutation test, so sánh với phân phối ngẫu nhiên) để tránh kết luận từ may rủi. Phải tính đến việc nhãn chồng lấn (block bootstrap) và 5 mã pilot tương quan cao (không coi là 5 mẫu độc lập). Phase 1 chỉ cần khoảng tin cậy (FR-703). | S | 2 |
 | FR-708 | Đánh giá **từng Analyzer riêng lẻ** và **ablation** (bỏ từng Analyzer khỏi ensemble) để biết đóng góp thực. | M | 2 |
 | FR-709 | Phân tích độ nhạy tham số; cảnh báo nguy cơ **overfitting** (số tham số/số quan sát, chênh lệch in-sample vs out-of-sample). | S | 2 |
@@ -301,7 +303,7 @@ Ký hiệu ưu tiên (MoSCoW): **M** = Must, **S** = Should, **C** = Could. Cộ
 | FR-804 | **Thông báo đẩy (tùy chọn)** qua Telegram và/hoặc Email: cảnh báo mức `alert`, pipeline không chạy, việc chờ duyệt quá hạn; tùy chọn tóm tắt ngày hoặc đổi trạng thái xu thế. **Mặc định tắt** (13.2-12: cảnh báo chỉ hiển thị trên dashboard). Bật lại chỉ cần đổi cấu hình, không sửa code. | C | 3 |
 | FR-805 | **Dashboard web – kênh nhận kết quả chính** (13.2-5): dự báo mới nhất theo mã/horizon kèm giải thích; biểu đồ giá, chỉ báo, mức hỗ trợ/kháng cự; lịch sử dự báo so với thực tế; scorecard thực tế (M11); trạng thái dữ liệu và sức khỏe hệ thống **tính tại thời điểm xem**, để vẫn báo được dữ liệu cũ khi pipeline không chạy; liệt kê các phiên bị lỡ hoặc lỗi kể từ lần chạy thành công gần nhất (dashboard là nơi duy nhất hiện cảnh báo, R-16); danh sách việc chờ duyệt (trạng thái học, promotion). Song ngữ; dùng được trên điện thoại; chỉ đọc (thao tác duyệt làm qua CLI); sau reverse proxy + TLS + xác thực. | M | 2 (tối thiểu), 3 (đầy đủ) |
 | FR-806 | Kênh phân phối là plugin `Notifier/Exporter`; thêm kênh mới không sửa lõi. | M | 2 |
-| FR-807 | **Điều kiện trước khi phát hành ra bên ngoài** (mục tiêu cuối cùng, 13.2-4). Chỉ phát hành khi đạt đủ: (a) rà soát pháp lý về việc cung cấp thông tin/nhận định chứng khoán cho người khác (vd. quy định về tư vấn đầu tư chứng khoán) và điều khoản sử dụng; (b) nguồn dữ liệu cho phép tái phân phối kết quả phái sinh – nguồn miễn phí của PoC thường **không** cho phép (NFR-11), nên nhiều khả năng cần nguồn có giấy phép; (c) xác thực, phân quyền, giới hạn truy cập cho nhiều người dùng; (d) disclaimer song ngữ trên mọi trang và kênh; (e) bằng chứng hiệu quả từ forward test đủ dài, không quảng bá kết quả backtest như hiệu quả thực. | C | 4+ |
+| FR-807 | **Điều kiện trước khi phát hành ra bên ngoài** (mục tiêu cuối cùng, 13.2-4). Chỉ phát hành khi đạt đủ: (a) rà soát pháp lý về việc cung cấp thông tin/nhận định chứng khoán cho người khác (vd. quy định về tư vấn đầu tư chứng khoán) và điều khoản sử dụng; (b) nguồn dữ liệu cho phép tái phân phối kết quả phái sinh – nguồn miễn phí của PoC thường **không** cho phép (NFR-11), nên nhiều khả năng cần nguồn có giấy phép; (c) xác thực, phân quyền, giới hạn truy cập cho nhiều người dùng; (d) disclaimer song ngữ trên mọi trang và kênh; (e) bằng chứng hiệu quả từ forward test ít nhất 250 phiên, không quảng bá kết quả backtest như hiệu quả thực; (f) xác suất hiển thị đã được hiệu chỉnh (FR-610). | C | 4+ |
 
 ### M9 – Điều phối & lập lịch (Orchestration)
 
@@ -492,6 +494,28 @@ data_source: {primary: csv_cafef, fallback: []}   # fallback dùng từ Phase 2
 
 **Cổng chuyển phase (gate):** chỉ sang phase kế tiếp khi phase hiện tại đạt tiêu chí nghiệm thu mục 12 tương ứng.
 
+**Ngoại lệ cho Phase 3 (v0.10).** Được viết code và chạy test Phase 3 trước khi Phase 2 đạt nghiệm thu. Cho tới khi chủ dự án xác nhận Phase 2 đạt, **không được**:
+
+- triển khai code Phase 3 lên máy chủ;
+- chạy code Phase 3 trên cơ sở dữ liệu thật, kể cả nâng schema;
+- bật challenger hoặc promotion trên dữ liệu thật.
+
+**Ngoại lệ cho mô phỏng chiến lược (v0.11).** Được làm FR-704 và FR-705 trên 5 mã pilot trước khi Phase 3 đạt nghiệm thu, vì phần này chỉ cần dự báo từ backtest. Khi dùng ngoại lệ này, **không được**:
+
+- triển khai lên máy chủ;
+- ghi vào cơ sở dữ liệu thật hoặc nâng schema của nó; cần ghi, kể cả sổ thí nghiệm, thì dùng một bản sao cố định cho mọi lần mô phỏng để đếm đủ số biến thể;
+- mở cửa sổ khóa.
+
+Các phần khác của Phase 4 vẫn chờ Phase 3 đạt nghiệm thu.
+
+**Quy tắc quyết định sau mô phỏng.** So lợi nhuận hằng năm **sau chi phí** của chiến lược khung h5 với mua và giữ cùng các mã, trên các cửa sổ dùng lại được. Quy tắc này phải được ghi vào sổ thí nghiệm trước lần mô phỏng đầu tiên.
+
+| Kết quả | Bước tiếp theo |
+|---|---|
+| Chênh lệch bằng 0 hoặc âm | Dừng mở rộng, sửa phương pháp phân tích rồi đánh giá lại |
+| Chênh lệch dương, khoảng tin cậy 95% còn chứa 0 | Được mở rộng ra 30 mã để có thêm mẫu; không được kết luận là có lời |
+| Chênh lệch dương, khoảng tin cậy 95% nằm hoàn toàn trên 0 | Được mở rộng ra 30 mã |
+
 **Quy tắc quyết định sau Phase 1.** Chất lượng dự báo không phải điều kiện nghiệm thu Phase 1, nhưng quyết định bước tiếp theo. Với mỗi baseline, backtest cho một trong ba kết luận, dựa trên khoảng tin cậy 95% của hai chỉ số chính ở G-03:
 
 - **Tốt hơn:** khoảng tin cậy của cả hai chỉ số nằm hoàn toàn về phía tốt hơn.
@@ -521,7 +545,7 @@ Mở Phase 2 khi h5 “chưa đủ dữ liệu” **không phải** kết luận
 | 1 | (a) Nạp ≥ 8 năm dữ liệu từ file CafeF cho **cả 5 mã pilot**, qua kiểm tra chất lượng và liệt kê mọi ngày thiếu; mọi chỗ lệch quá 0,5% giữa giá tự điều chỉnh và giá điều chỉnh của CafeF trong khoảng thời gian backtest, và mọi sự kiện chưa xác minh, được liệt kê trong báo cáo (thiếu lời giải thích không chặn nghiệm thu); (b) giá điều chỉnh đúng với ít nhất 3 sự kiện đối chiếu thủ công (gồm ít nhất 1 cổ tức bằng cổ phiếu/phát hành thêm); (c) ≥ 3 Analyzer chạy ra `Signal` hợp lệ; (d) backtest walk-forward chạy tái lập được trên ≥ 16 cửa sổ kiểm tra, xuất báo cáo so với baseline và có kết luận theo mục 11 cho mỗi khung; (e) test chống look-ahead đạt; (f) Forecast lưu đủ version kép và quy tắc nhãn (FR-1108), mọi backtest gắn với một thí nghiệm (FR-1110); (g) chạy thử tự động 10 phiên liên tiếp: mỗi phiên có đủ 10 dự báo thật (5 mã × 2 khung), hoặc có lý do rõ ràng cho từng dự báo bị thiếu. |
 | 2 | (a) ≥ 4 nguyên lý phân tích khác nhau hoạt động; (b) có kết quả ablation và đánh giá ý nghĩa thống kê; (c) pipeline hằng ngày tự chạy ≥ 14 ngày giao dịch liên tục không can thiệp; (d) dashboard hiển thị dự báo hằng ngày có giải thích, song ngữ, có cảnh báo dữ liệu cũ; (e) trong cùng các phiên đó, bước chấm điểm và scorecard chạy mỗi ngày, dashboard có mục “Hiệu quả thực tế”; (f) ≥ 1 chu kỳ tái học đã chạy tự động qua rào chắn, tạo trạng thái chờ duyệt, được duyệt và áp dụng; rollback đã được kiểm thử. |
 | 3 | (a) Mô hình ML được calibrate, lưu version; (b) forward-test tích lũy ≥ 60 ngày giao dịch, tính từ Phase 2 (≈ 12 mẫu hiệu dụng/mã cho h5, 3 cho h20 ⇒ cổng chỉ kiểm tra hệ thống chấm điểm đúng và kết quả không lệch khỏi dải kỳ vọng, không dùng để kết luận edge); (c) dashboard đầy đủ hoạt động (lịch sử, so sánh champion–challenger); thông báo đẩy hoạt động nếu được bật; (d) có giám sát & cảnh báo lỗi, đạt G-01 trong 30 ngày; (e) champion–challenger chạy với ≥ 1 challenger và cảnh báo suy giảm tuần tự hoạt động. |
-| 4 | (a) Chạy ổn định toàn VN30 trong ngưỡng hiệu năng NFR-01; (b) thêm một adapter/Analyzer mới chỉ bằng cách thêm module + cấu hình (kiểm chứng G-04); (c) mô phỏng chiến lược có kết quả kèm chi phí (FR-704, FR-705). Phát hành ra ngoài là cổng riêng theo FR-807. |
+| 4 | (a) Chạy ổn định toàn VN30 trong ngưỡng hiệu năng NFR-01; (b) thêm một adapter/Analyzer mới chỉ bằng cách thêm module + cấu hình (kiểm chứng G-04); (c) mô phỏng chiến lược có kết quả kèm chi phí (FR-704, FR-705) và có quyết định theo mục 11; bản thân mức lợi nhuận không phải điều kiện nghiệm thu. Phát hành ra ngoài là cổng riêng theo FR-807. |
 
 ### 12.2 Mã pilot (đã chốt cho PoC)
 
@@ -725,3 +749,36 @@ Chủ dự án quyết định ngày 2026-12-22.
 | Việc tiếp theo | Ghi thay đổi này vào sổ thí nghiệm (`sa experiment`). Lập plan US2–US6 của spec 002 |
 
 Bản trước lưu tại `archive/requirements-v0.8.md`.
+
+---
+
+## 22. Ghi chú cập nhật (v0.10) – viết code Phase 3 trước
+
+Chủ dự án quyết định ngày 2026-12-25.
+
+| Mục | Nội dung |
+|---|---|
+| Thay đổi | Mục 11: cổng Phase 2 → 3 không còn chặn việc viết code, chỉ chặn việc dùng code Phase 3 trên dữ liệu thật |
+| Lý do | Nghiệm thu Phase 2 cần khoảng 21 phiên chạy thật. Viết code song song thì không phải chờ |
+| Rủi ro | Lần chạy thật có thể lộ lỗi ở Phase 2, khi đó phải sửa lại cả code Phase 3 dựa trên phần đó |
+| Lưu ý khi triển khai | `scripts/deploy.py` đẩy commit hiện tại lên máy chủ, và `sa run` tự nâng schema. Trong lúc nghiệm thu Phase 2, chỉ triển khai từ commit chưa có code Phase 3 |
+| Không đổi | Tiêu chí nghiệm thu ở mục 12.1 |
+
+Bản trước lưu tại `archive/requirements-v0.9.md`.
+
+---
+
+## 23. Ghi chú cập nhật (v0.11) – mô phỏng chiến lược trước
+
+Chủ dự án quyết định ngày 2026-12-26.
+
+| Mục | Nội dung |
+|---|---|
+| Thay đổi | Mô phỏng chiến lược không còn chờ Phase 3 nghiệm thu; thêm quy tắc quyết định, quản trị rủi ro tối thiểu và quy tắc thị trường theo ngày hiệu lực |
+| Lý do | Trong backtest 2017–2024, sau dự báo tăng ở khung h5, giá chỉ tăng hơn mức trung bình khoảng 0,20 điểm %. Một vòng mua bán tốn khoảng 0,4% (giả định phí 0,15% mỗi chiều và thuế bán 0,1%). Cần biết sớm dự báo có đủ bù chi phí không |
+| Rủi ro | Quy tắc được đặt sau khi đã thấy kết quả backtest, nên không coi là đăng ký độc lập với dữ liệu. Thử nhiều quy tắc mua bán dễ chọn nhầm quy tắc may mắn; vì vậy mọi biến thể phải được đếm (FR-1110) |
+| Hạn chế dữ liệu | Cả 133 sự kiện quyền đang lưu đều là suy ra, chỉ có hệ số. Muốn cộng đúng cổ tức khi đang giữ cổ phiếu thì phải nhập sự kiện thật (FR-105) |
+| Giá trị đề xuất | Mức 250 phiên ở FR-807 là mức tối thiểu đề xuất, khoảng một năm giao dịch. Theo bảng ở đầu mục M11, chứng minh một lợi thế nhỏ ở h5 cần khoảng 2–5 năm |
+| Không đổi | Ngoại lệ v0.10, cách dùng cửa sổ khóa, và các mục ngoài phạm vi khác ở 1.3 |
+
+Chi tiết ở [brief của spec 004](../specs/004-vn30-scaleup-release/brief.md). Bản trước lưu tại `archive/requirements-v0.10.md`.

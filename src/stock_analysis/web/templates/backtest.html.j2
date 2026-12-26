@@ -1,0 +1,49 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('backtest.title') }}{% endblock %}
+{% macro number(value, form='%.3f') %}{{ '—' if value is none else form|format(value) }}{% endmacro %}
+{% macro interval(pair, form) %}{{ '—' if pair is none else (form ~ ' – ' ~ form)|format(pair[0], pair[1]) }}{% endmacro %}
+{% block content %}
+<p><a href="/backtests?lang={{ lang }}">{{ t('backtest.back') }}</a></p>
+<h1>{{ t('backtest.title') }}</h1>
+<ul>
+<li>{{ t('backtests.run') }}: <code>{{ view.run.run_id }}</code></li>
+<li>{{ t('backtests.created') }}: {{ view.run.created_at.strftime('%Y-%m-%d %H:%M') }}</li>
+<li>{{ t('backtests.experiment') }}: {{ view.run.experiment_id }}</li>
+<li>{{ t('backtests.model_spec') }}: <code>{{ view.run.model_spec_version }}</code></li>
+<li>{{ t('backtest.code') }}: <code>{{ view.run.code_version }}</code></li>
+<li>{{ t('backtests.period') }}: {{ view.run.period }}</li>
+<li>{{ t('backtest.windows') }}: {{ view.run.windows|length }}</li>
+<li>{{ t('backtests.status') }}: {% if view.run.status == 'ok' %}{{ t('backtests.ok') }}{% elif view.run.status == 'failed' %}{{ t('backtests.failed') }}{% else %}{{ t('backtests.partial') }}{% endif %}</li>
+</ul>
+{% if view.horizons %}
+<h2>{{ t('backtest.results') }}</h2>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('backtest.horizon') }}</th><th>{{ t('backtest.n') }}</th><th>{{ t('backtest.balanced') }}</th><th>{{ t('backtest.interval') }}</th><th>{{ t('backtest.brier') }}</th><th>{{ t('backtest.verdict') }}</th></tr></thead>
+<tbody>
+{% for row in view.horizons %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.n }}</td><td>{{ number(row.balanced_accuracy) }}</td><td>{{ interval(row.balanced_ci, '%.3f') }}</td><td>{{ number(row.brier) }}</td><td>{% if row.verdict == 'better' %}{{ t('backtest.better') }}{% elif row.verdict == 'not_better' %}{{ t('backtest.not_better') }}{% else %}{{ t('backtest.inconclusive') }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% if view.comparison %}
+<h2>{{ t('backtest.versus') }} <code>{{ view.champion_spec }}</code></h2>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('backtest.horizon') }}</th><th>{{ t('backtest.sessions') }}</th><th>{{ t('backtest.improvement') }}</th><th>{{ t('backtest.interval') }}</th><th>{{ t('backtest.p') }}</th></tr></thead>
+<tbody>
+{% for row in view.comparison %}
+<tr><td>{{ row.horizon }}</td><td>{{ row.sessions }}</td><td>{{ number(row.improvement, '%+.4f') }}</td><td>{{ interval(row.ci, '%+.4f') }}</td><td>{{ number(row.p, '%.2g') }}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+<h2>{{ t('backtest.report') }}</h2>
+{% if view.report is none %}
+<p>{{ t('backtest.no_report') }}</p>
+{% else %}
+{% if lang != 'vi' %}
+<p class="muted">{{ t('backtest.report_language') }}</p>
+{% endif %}
+<div class="scroll"><pre>{{ view.report }}</pre></div>
+{% endif %}
+{% endblock %}

@@ -5,7 +5,7 @@ qua các bước sau cho mã đó, mã khác vẫn tiếp tục.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -24,6 +24,7 @@ from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.adjust import run_adjust
 from stock_analysis.pipeline.analyze import AnalysisSetup, AnalyzeResult, run_analyze
 from stock_analysis.pipeline.auto_decision import SymbolFacts, pending_symbols
+from stock_analysis.pipeline.challengers import ChallengerResult, ChallengerRun, run_challengers
 from stock_analysis.pipeline.evaluate import EvaluateResult, run_evaluate
 from stock_analysis.pipeline.ingest import (
     IngestReport,
@@ -88,10 +89,18 @@ def run_daily(
     post_steps: Sequence[PostStep] = (),
     backfill: bool = False,
     fallbacks: Sequence[MarketDataSource] = (),
+    challengers: Sequence[ChallengerRun] = (),
+    extra_data: Callable[[date], object] | None = None,
 ) -> DailyResult:
     """Chạy các bước cho `session`, chỉ với `symbols` (mặc định: mọi mã trong cấu hình).
 
     `source` là nguồn chính; nó `failed` thì thử lần lượt `fallbacks` (FR-021).
+
+    `challengers` chạy sau khi dự báo của champion và dòng tổng đã lưu, cho các mã champion vừa
+    phân tích. Lỗi của chúng không đổi trạng thái của phiên.
+
+    `extra_data` nạp dữ liệu bổ sung của phiên. Nó chạy sau khi có giá và trước khi phân tích, để cả
+    champion lẫn challenger dùng được; chạy bù thì không gọi, vì dữ liệu chỉ nói về hiện tại.
 
     `steps` chọn bước nào được chạy. `post_steps` là các bước phụ chạy sau `evaluate`, mỗi bước
     cô lập lỗi. `backfill` đánh dấu chạy bù: dự báo bù không bao giờ là dự báo thật, nên `status`
@@ -135,6 +144,7 @@ def run_daily(
             wanted=frozenset(steps),
             backfill=backfill,
             fallbacks=fallbacks,
+            extra_data=extra_data,
         )
     except Exception as error:
         total_row("failed", f"{type(error).__name__}: {error}")
@@ -147,7 +157,28 @@ def run_daily(
     else:
         # Mọi mã đã xong, kể cả lúc có phương pháp lỗi.
         total_row("ok", result.message)
-    context = StepContext(session, run_id, trigger, notify=not backfill, symbols=tuple(selected))
+    shadow: list[ChallengerResult] = []
+    # Chạy lại phiên cũ có thể gặp challenger từng là champion của phiên đó: không so với chính nó.
+    rivals = [run for run in challengers if run.challenger.model_spec_version != version]
+    if rivals and result.analysis is not None:
+        shadow = run_challengers(
+            rivals,
+            repository=repository,
+            calendar=calendar,
+            clock=clock,
+            manual=sources.manual,
+            symbols=[item.symbol for item in result.analysis.symbols],
+            session=session,
+            trigger=trigger,
+        )
+    context = StepContext(
+        session,
+        run_id,
+        trigger,
+        notify=not backfill,
+        symbols=tuple(selected),
+        challengers=tuple(shadow),
+    )
     wanted = [step for step in ordered(post_steps) if step.name in steps]
     result.post_steps = [
         PostStepResult(step.name, "ok", SKIPPED_IN_BACKFILL)
@@ -201,6 +232,7 @@ def _run_steps(
     wanted: frozenset[str],
     backfill: bool,
     fallbacks: Sequence[MarketDataSource],
+    extra_data: Callable[[date], object] | None,
 ) -> DailyResult:
     config = setup.config
     version = setup.version.model_spec_version
@@ -250,6 +282,8 @@ def _run_steps(
         item.symbol: "; ".join(item.errors) for item in report.symbols if item.errors
     }
 
+    if extra_data is not None and "analyze" in wanted and not backfill:
+        extra_data(session)
     analysis = _analyze(
         setup,
         selected=[s for s in selected if s not in reasons],

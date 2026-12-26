@@ -13,6 +13,7 @@ from stock_analysis.cli.app import app
 from stock_analysis.core.learned import state_statuses
 from tests.helpers.backtest_world import BacktestWorld
 from tests.helpers.learning_world import REFITS, after, analyze, evening, learn, learning_world
+from tests.helpers.ml_learning import open_ml_challenger
 
 SetClock = Callable[[datetime], None]
 
@@ -91,6 +92,29 @@ def test_rolling_back_uses_the_older_state_and_keeps_old_forecasts(
         before, key=lambda f: f.forecast_id or ""
     )
     assert sa(world, "state", "rollback", "--to", first, "--note", "x").exit_code == 2
+
+
+def test_the_list_shows_the_numbers_of_a_learned_model(world: BacktestWorld) -> None:
+    """Spec 003, US2: chỉ số mô hình, khoảng ngày học và spec của bản."""
+    world.clock.set(evening(REFITS[0]))
+    spec = open_ml_challenger(world)
+    world.context().learn(session=REFITS[0], spec=spec)
+    [state] = world.repository.load_learned_states()
+
+    text = sa(world, "state", "list").stdout
+
+    assert spec in text
+    for horizon, params in state.params.items():
+        model = params.ml_trend
+        assert model is not None
+        [line] = [item for item in text.splitlines() if f"{horizon} ml_trend" in item]
+        for piece in (
+            f"{model.metrics['brier']:.4f}",
+            f"{model.metrics['brier_climatology']:.4f}",
+            model.trained[0].isoformat(),
+            model.trained[1].isoformat(),
+        ):
+            assert piece in line
 
 
 def test_the_list_shows_the_whole_history(world: BacktestWorld, fixed_clock: SetClock) -> None:

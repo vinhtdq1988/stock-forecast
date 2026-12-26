@@ -4,7 +4,8 @@ Mỗi view là dữ liệu thuần; template và API chỉ việc hiện ra. Vie
 giải thích và scorecard đều là thứ đã được lưu (hoặc `build_daily_report` đã dựng từ thứ đã lưu).
 """
 
-from collections.abc import Mapping, Sequence
+import logging
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -13,14 +14,19 @@ from typing import Any
 from stock_analysis.backtest.learning import normalized
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.challenger import open_challengers
+from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.learned import LearnedState, active_state
 from stock_analysis.core.models import Forecast, Language, ScorecardSnapshot, Signal
 from stock_analysis.core.ports import (
+    Clock,
     ExperimentRepository,
     LearnedStateRepository,
     ReportRepository,
 )
+from stock_analysis.pipeline.ingest import latest_session as latest_session_at
 from stock_analysis.pipeline.monitor import waiting_approvals
+from stock_analysis.pipeline.promotion import PromotionRepository, assess
 from stock_analysis.pipeline.report import DAILY_DIR, FIGURES_DIR
 from stock_analysis.reporting.daily_report import (
     DailyReportData,
@@ -34,6 +40,8 @@ from stock_analysis.reporting.disclaimer import add_to_json
 from stock_analysis.reporting.locales import Locales
 from stock_analysis.reporting.scorecard_report import ScorecardView, scorecard_view
 from stock_analysis.web.banner import Banner
+
+logger = logging.getLogger(__name__)
 
 # Hướng của nhãn dự báo, để tìm lý do ngược chiều.
 _LABEL_DIRECTION = {"UP": 1, "SIDEWAYS": 0, "DOWN": -1}
@@ -246,10 +254,76 @@ class ApprovalView:
     """Các trạng thái học chờ duyệt. Khung của mỗi mục ở `contracts/dashboard.md`."""
 
     items: tuple[Mapping[str, Any], ...] = ()
+    candidates: tuple["PromotionCandidate", ...] = ()
 
     @property
     def pending(self) -> int:
         return len(self.items)
+
+
+@dataclass(frozen=True)
+class PromotionCandidate:
+    """Một challenger đã đạt mọi điều kiện trừ việc có người duyệt. `sessions` là số phiên shadow
+    đã đếm của từng khung, `command` là lệnh để chép."""
+
+    model_spec_version: str
+    experiment_id: str
+    sessions: Mapping[str, int]
+    command: str
+
+
+def promotion_candidates(
+    *,
+    repository: PromotionRepository,
+    config: AppConfig,
+    calendar: TradingCalendar,
+    clock: Clock,
+    champion_spec: str,
+    overlay_version: Callable[[Mapping[str, Any]], str],
+) -> tuple[PromotionCandidate, ...]:
+    """Các challenger đang mở đã đủ điều kiện, xét bằng đúng cổng của `sa promote`.
+
+    Challenger không xét được (file phủ hỏng, thí nghiệm đã đóng) thì không có trong danh sách.
+    """
+    session = latest_session_at(clock, calendar, config)
+    found = []
+    for item in open_challengers(
+        repository.load_challengers(), repository.load_challenger_events()
+    ):
+        spec = item.model_spec_version
+        try:
+            result = assess(
+                repository,
+                spec,
+                champion_spec=champion_spec,
+                computed_spec=overlay_version(item.overlay),
+                config=config,
+                session=session,
+                confirm=False,
+                note="",
+            )
+        except ConfigError:
+            logger.warning(
+                "không xét được challenger %s",
+                spec,
+                exc_info=True,
+                extra={"event": "assess_failed"},
+            )
+            continue
+        conditions = {condition.name: condition for condition in result.conditions}
+        missing = [name for name, value in conditions.items() if not value.passed]
+        if result.blockers or missing != ["approver"]:
+            continue
+        shadow = conditions["shadow"].values["horizons"]
+        found.append(
+            PromotionCandidate(
+                model_spec_version=spec,
+                experiment_id=item.experiment_id,
+                sessions={name: values["sessions"] for name, values in shadow.items()},
+                command=f'sa promote --spec {spec} --confirm --note "..."',
+            )
+        )
+    return tuple(found)
 
 
 def _weight_changes(

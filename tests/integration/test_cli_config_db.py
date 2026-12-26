@@ -110,6 +110,15 @@ def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
             "revision_lookback": 5,
         },
         "safe_mode": {"enabled": True, "fallback": "previous_state"},
+        "sequential": {"enabled": True, "arl0_sessions": 500, "trigger_safe_mode": False},
+    }
+    assert item["config"]["alerting"] == {
+        "push": {
+            "enabled": False,
+            "min_severity": "alert",
+            "telegram": {"enabled": False},
+            "email": {"enabled": False},
+        }
     }
     assert item["config"]["explanation"] == {"max_same_direction": 3, "max_opposing": 2}
     assert item["config"]["delivery"] == {
@@ -124,6 +133,64 @@ def test_show_prints_both_versions_and_hides_secrets(temp_config: Path) -> None:
     }
     assert item["model_spec_version"] in result.stdout
     assert "history_start" in result.stdout
+
+
+CHANNEL_VALUES = {
+    "TELEGRAM_BOT_TOKEN": "123456789:AAFakeTokenOnlyForTests-000000000000",
+    "TELEGRAM_CHAT_ID": "-1009876543210",
+    "SMTP_HOST": "smtp.vidu.test",
+    "SMTP_PORT": "587",
+    "SMTP_USER": "nguoi-gui",
+    "SMTP_PASSWORD": "mat-khau-smtp-gia",
+    "ALERT_EMAIL_FROM": "bao@vidu.test",
+    "ALERT_EMAIL_TO": "mot@vidu.test",
+}
+
+
+def turn_on(config: Path, *channels: str) -> Path:
+    push = {"enabled": True, **{name: {"enabled": True} for name in channels}}
+    return override(config, {"alerting": {"push": push}})
+
+
+@pytest.fixture
+def no_channel_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in CHANNEL_VALUES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_validate_names_the_missing_variables_of_an_enabled_channel(
+    temp_config: Path, monkeypatch: pytest.MonkeyPatch, no_channel_variables: None
+) -> None:
+    turn_on(temp_config, "telegram")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", CHANNEL_VALUES["TELEGRAM_CHAT_ID"])
+
+    result = sa("config", "validate", "--config", str(temp_config))
+
+    assert result.exit_code == 2
+    assert "TELEGRAM_BOT_TOKEN" in result.output
+    # Biến đã có không bị nêu, giá trị không bao giờ được in, kênh tắt không bị đòi.
+    assert "TELEGRAM_CHAT_ID" not in result.output
+    assert CHANNEL_VALUES["TELEGRAM_CHAT_ID"] not in result.output
+    assert "SMTP_" not in result.output
+
+
+def test_validate_asks_for_nothing_while_every_channel_is_off(
+    temp_config: Path, no_channel_variables: None
+) -> None:
+    assert sa("config", "validate", "--config", str(temp_config)).exit_code == 0
+
+
+def test_the_variables_of_the_channels_are_not_read_as_configuration_keys(
+    temp_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in CHANNEL_VALUES.items():
+        monkeypatch.setenv(name, value)
+    turn_on(temp_config, "telegram", "email")
+
+    result = sa("config", "validate", "--config", str(temp_config))
+
+    assert result.exit_code == 0, result.output
+    assert not [value for value in CHANNEL_VALUES.values() if value in result.output]
 
 
 @pytest.mark.parametrize("command", [("config", "validate"), ("db", "migrate")])
@@ -171,7 +238,7 @@ def test_status_then_migrate_then_status(temp_config: Path, workdir: Path) -> No
     code, migrated = sa_json("db", "migrate", "--config", config)
     assert code == 0
     assert migrated["items"][0]["previous_version"] == 0
-    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"] == 11
+    assert migrated["items"][0]["version"] == before["items"][0]["latest_version"]
 
     _, after = sa_json("db", "status", "--config", config)
     assert after["items"][0]["pending"] == 0

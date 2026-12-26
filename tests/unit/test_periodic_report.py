@@ -21,7 +21,7 @@ from stock_analysis.core.models import (
     Experiment,
     Language,
 )
-from stock_analysis.pipeline.report import run_review, run_weekly
+from stock_analysis.pipeline.report import run_review, run_weekly, weekly_data
 from stock_analysis.pipeline.scorecard import run_scorecard
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from stock_analysis.reporting.locales import load_locales
@@ -29,10 +29,13 @@ from stock_analysis.reporting.periodic_report import (
     calibration_rows,
     removal_findings,
 )
+from stock_analysis.web.periodic import periodic_view
 from tests.helpers.backtest_frames import forecasts as scoring_frame
+from tests.helpers.challenger_world import sessions
 from tests.helpers.clock import FakeClock
 from tests.helpers.learned import event, params, state
 from tests.helpers.pipeline_world import ROOT
+from tests.helpers.promotion_world import fill_ready
 from tests.helpers.report_world import GENERATED_AT, SESSION, config, open_repository
 from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
 
@@ -238,6 +241,129 @@ def test_calibrated_and_uncalibrated_forecasts_are_never_mixed() -> None:
     ]
 
     assert [(row.calibrated, row.n) for row in calibration_rows(mixed)] == [(False, 6), (True, 4)]
+
+
+# --- champion–challenger, và dữ liệu dùng chung với trang web -----------------------------------
+
+
+def fill_challenger(repository: SqliteRepository) -> None:
+    fill_ready(repository, champion=SPEC, spec="specUNGVIEN1")
+
+
+@pytest.mark.parametrize("build", [weekly, review])
+def test_both_reports_compare_the_champion_with_each_challenger(
+    repository: SqliteRepository, tmp_path: Path, build: Any
+) -> None:
+    fill_challenger(repository)
+
+    vi, en = (build(repository, tmp_path / "reports", lang) for lang in LANGUAGES)
+
+    assert "Champion và challenger" in vi
+    assert "Champion and challengers" in en
+    [h5] = [line for line in vi.splitlines() if line.startswith("| `specUNGVIEN1` | h5 |")]
+    assert f"| {len(sessions()) - 5}/20 |" in h5
+    assert "không hỏng" in vi  # lưu ý của h20
+
+
+@pytest.mark.parametrize("build", [weekly, review])
+def test_without_a_challenger_both_reports_say_so(
+    repository: SqliteRepository, tmp_path: Path, build: Any
+) -> None:
+    assert "Không có challenger nào đang chạy" in build(repository, tmp_path / "reports")
+
+
+def test_an_older_week_counts_only_results_known_by_then(
+    repository: SqliteRepository, tmp_path: Path
+) -> None:
+    fill_challenger(repository)
+    day = date(2024, 5, 31)
+
+    data = weekly_data(
+        repository=repository,
+        config=learning_config(),
+        session=day,
+        now=GENERATED_AT,
+        current_version=SPEC,
+    )
+
+    known = [item for item in sessions() if CALENDAR.add_sessions(item, 5) <= day]
+    assert data.comparisons[0].horizons["h5"].sessions == len(known)
+
+
+def cells(sections: Any) -> list[str]:
+    return [
+        cell.strip("`")
+        for section in sections
+        if section.table
+        for row in section.table.rows
+        for cell in row
+    ]
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize("kind", ["weekly", "review"])
+def test_the_page_has_every_table_cell_of_the_file(
+    repository: SqliteRepository, tmp_path: Path, kind: Any, lang: Language
+) -> None:
+    fill_challenger(repository)
+    for number, item in enumerate(refits(3)):
+        repository.save_learned_state(item, [event(item.state_id, "created", number)])
+    text = {"weekly": weekly, "review": review}[kind](repository, tmp_path / "reports", lang)
+
+    page = periodic_view(
+        repository=repository,
+        config=learning_config(),
+        calendar=CALENDAR,
+        now=GENERATED_AT,
+        locales=LOCALES,
+        lang=lang,
+        current_version=SPEC,
+        kind=kind,
+        day=SESSION,
+    )
+
+    found = cells(page.sections)
+    assert len(found) > 10
+    assert [cell for cell in found if cell not in text] == []
+    headings = [line.removeprefix("## ") for line in text.splitlines() if line.startswith("## ")]
+    assert {section.title for section in page.sections} == set(headings)
+
+
+def test_the_page_lists_the_weeks_and_months_that_have_forecasts(
+    repository: SqliteRepository,
+) -> None:
+    fill_challenger(repository)
+    arguments: dict[str, Any] = {
+        "repository": repository,
+        "config": learning_config(),
+        "calendar": CALENDAR,
+        "now": GENERATED_AT,
+        "locales": LOCALES,
+        "lang": "vi",
+        "current_version": SPEC,
+    }
+
+    weeks = periodic_view(**arguments, kind="weekly")
+    months = periodic_view(**arguments, kind="review")
+
+    assert (weeks.period, weeks.day) == ("2024-W26", SESSION)
+    assert weeks.periods[0] == ("2024-W26", SESSION)
+    assert [name for name, _ in months.periods] == ["2024-06", "2024-05", "2024-04"]
+
+
+def test_the_page_is_empty_without_any_forecast(repository: SqliteRepository) -> None:
+    page = periodic_view(
+        repository=repository,
+        config=learning_config(),
+        calendar=CALENDAR,
+        now=GENERATED_AT,
+        locales=LOCALES,
+        lang="vi",
+        current_version=SPEC,
+        kind="weekly",
+    )
+
+    assert (page.day, page.sections, page.periods) == (None, (), ())
 
 
 # --- đề xuất loại phương pháp --------------------------------------------------------------------

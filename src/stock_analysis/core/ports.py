@@ -3,7 +3,7 @@
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -11,9 +11,12 @@ import pandas as pd
 from pydantic import BaseModel
 
 from stock_analysis.core.bar_merge import BarChanges, UpsertCount
+from stock_analysis.core.challenger import Challenger, ChallengerEvent, Promotion
 from stock_analysis.core.context import AnalysisContext
+from stock_analysis.core.extra_data import ExtraBatch, ExtraData
 from stock_analysis.core.learned import (
     DriftReference,
+    LearnedParams,
     LearnedState,
     MonitorEvent,
     MonitorEventKind,
@@ -38,6 +41,7 @@ from stock_analysis.core.models import (
     Forecast,
     ForecastExplanation,
     ForecastOutcome,
+    ForecastRole,
     HoldoutUsage,
     Instrument,
     Language,
@@ -47,6 +51,7 @@ from stock_analysis.core.models import (
     RawFile,
     RawFileSet,
     ReconcileResult,
+    Regime,
     RunRecord,
     RunStatus,
     ScorecardSnapshot,
@@ -54,6 +59,12 @@ from stock_analysis.core.models import (
     Signal,
     SignalOutcome,
 )
+from stock_analysis.core.notification import (
+    NotificationKey,
+    NotificationRecord,
+    NotificationStatus,
+)
+from stock_analysis.core.regime import RegimeParams
 
 
 class Clock(Protocol):
@@ -263,7 +274,10 @@ class Analyzer(Protocol):
 
 
 class Aggregator(Protocol):
-    """Cách tổng hợp tín hiệu. Nhãn, đồng thuận và đóng góp do khung chung tính."""
+    """Cách tổng hợp tín hiệu. Nhãn, đồng thuận và đóng góp do khung chung tính.
+
+    Cách tổng hợp cần chế độ thị trường hoặc tham số đã học thì cài thêm `ExtrasAggregator`.
+    """
 
     id: str
     version: str
@@ -271,6 +285,49 @@ class Aggregator(Protocol):
 
     def combine(self, signals: Sequence[Signal], weights: Mapping[str, float]) -> Combination:
         """`weights` là trọng số trong cấu hình, theo `id` phương pháp."""
+        ...
+
+
+@dataclass(frozen=True)
+class AggregatorExtras:
+    """Ngữ cảnh cho cách tổng hợp khai báo `needs_extras`: chế độ thị trường của ngày dự báo và tham
+    số đã học của khung đó. Phần nào chưa có thì trống."""
+
+    regime: Regime | None = None
+    params: LearnedParams | None = None
+
+
+class ExtrasAggregator(Protocol):
+    """Cách tổng hợp cần ngữ cảnh (spec 003, US3). `needs_extras` phải là `True`.
+
+    `regime_params` là cách nhận diện chế độ của cách tổng hợp này.
+    """
+
+    id: str
+    version: str
+    Params: type[BaseModel]
+    needs_extras: bool
+    regime_params: RegimeParams
+
+    def combine(
+        self,
+        signals: Sequence[Signal],
+        weights: Mapping[str, float],
+        extras: AggregatorExtras | None = None,
+    ) -> Combination: ...
+
+    def weights_for(
+        self, weights: Mapping[str, float], extras: AggregatorExtras
+    ) -> Mapping[str, float]:
+        """Trọng số thật sự dùng, để ghi vào phần đóng góp của dự báo."""
+        ...
+
+    def missing(self, extras: AggregatorExtras) -> str | None:
+        """Lý do chưa tổng hợp được, ví dụ chưa có mô hình được duyệt; dùng được thì `None`."""
+        ...
+
+    def before_learning(self) -> Aggregator:
+        """Cách tổng hợp dùng trong backtest khi chưa học được gì."""
         ...
 
 
@@ -321,8 +378,13 @@ class ForecastRepository(Protocol):
         symbol: str | None = None,
         as_of: date | None = None,
         run_id: str | None = None,
+        role: ForecastRole | None = "champion",
     ) -> list[Forecast]:
-        """Các dự báo khớp điều kiện, tạo sớm nhất trước."""
+        """Các dự báo khớp điều kiện, tạo sớm nhất trước.
+
+        Mọi hàm đọc dự báo và kết quả mặc định chỉ trả champion, để đầu ra chính không lẫn
+        challenger. Cần challenger thì ghi rõ `role`; `None` là cả hai vai trò.
+        """
         ...
 
     def scoring_forecasts(
@@ -331,6 +393,7 @@ class ForecastRepository(Protocol):
         model_spec_version: str | None = None,
         symbol: str | None = None,
         as_of: date | None = None,
+        role: ForecastRole | None = "champion",
     ) -> list[Forecast]:
         """Với mỗi (mã, ngày, khung, phiên bản mô hình, vai trò): dự báo thật tạo sớm nhất."""
         ...
@@ -356,6 +419,7 @@ class OutcomeRepository(Protocol):
         forecast_id: str | None = None,
         scoring_only: bool = False,
         history: bool = False,
+        role: ForecastRole | None = "champion",
     ) -> list[ForecastOutcome]:
         """Kết quả hiện hành (chưa bị thay thế), cũ nhất trước.
 
@@ -371,11 +435,18 @@ class OutcomeRepository(Protocol):
         """Kết quả từng baseline của một dòng kết quả."""
         ...
 
-    def forecasts_without_outcome(self, *, symbol: str | None = None) -> list[Forecast]:
+    def forecasts_without_outcome(
+        self, *, symbol: str | None = None, role: ForecastRole | None = "champion"
+    ) -> list[Forecast]:
         """Dự báo chưa có dòng kết quả nào (kể cả `unevaluable`), tạo sớm nhất trước."""
         ...
 
-    def scoring_rows(self, *, model_spec_version: str | None = None) -> list[ScoredForecast]:
+    def scoring_rows(
+        self,
+        *,
+        model_spec_version: str | None = None,
+        role: ForecastRole | None = "champion",
+    ) -> list[ScoredForecast]:
         """Các dòng thống kê chính cho scorecard, trong một truy vấn nối (không N+1).
 
         Chỉ kết quả `ok` hiện hành của dự báo thật đầu tiên mỗi khóa; loại `suspect`,
@@ -490,6 +561,59 @@ class AlertRepository(Protocol):
         ...
 
 
+class NotificationRepository(AlertRepository, Protocol):
+    """Cảnh báo và nhật ký gửi thông báo (spec 003, US6). Không có hàm xóa."""
+
+    def reserve_notification(
+        self, key: NotificationKey, *, at: datetime, max_attempts: int, retry_after: timedelta
+    ) -> bool:
+        """Giữ chỗ trước khi gửi. Trả đúng khi được phép gửi: khóa chưa có, hoặc lần trước chắc
+        chắn chưa gửi (`failed`). Đã đủ `max_attempts` lần thì phải cách lần trước ít nhất
+        `retry_after`."""
+        ...
+
+    def finish_notification(
+        self, key: NotificationKey, status: NotificationStatus, detail: str, *, at: datetime
+    ) -> None:
+        """Ghi kết quả của một chỗ đã giữ; chưa giữ chỗ thì báo `ValueError`."""
+        ...
+
+    def list_notifications(self) -> list[NotificationRecord]:
+        """Theo thứ tự ghi."""
+        ...
+
+
+class ExtraDataSource(Protocol):
+    """Nguồn dữ liệu bổ sung (spec 003, US4).
+
+    Nguồn giá (`MarketDataSource`) khai báo có dữ liệu này bằng phương thức `extra_data()` trả về
+    một `ExtraDataSource`.
+    """
+
+    id: str
+
+    def fetch(self, symbols: Sequence[str], start: date, end: date) -> ExtraBatch:
+        """Dữ liệu của `symbols` trong khoảng ngày. Số liệu quý không rõ ngày công bố thì để trống
+        `report_date`, không được đoán. Dòng hỏng nằm trong `problems`. Nguồn từ chối hoặc phản hồi
+        không đọc được là `SourceDataError`."""
+        ...
+
+
+class ExtraDataRepository(Protocol):
+    """Dữ liệu bổ sung đã lưu. Chỉ thêm: không có hàm sửa hoặc xóa."""
+
+    def save_extra_data(self, batch: ExtraBatch, *, source: str, at: datetime) -> int:
+        """Lưu trong một transaction; dòng đã có khóa thì giữ bản cũ. Trả số dòng mới.
+
+        Số liệu quý thiếu ngày công bố là `ValueError` và không lưu gì.
+        """
+        ...
+
+    def load_extra_data(self, symbol: str) -> ExtraData:
+        """Mọi dữ liệu đã lưu của mã, chưa cắt theo ngày phân tích."""
+        ...
+
+
 class AnalysisRepository(
     QualityRunRepository,
     ForecastRepository,
@@ -497,6 +621,7 @@ class AnalysisRepository(
     LearnedStateRepository,
     MonitorRepository,
     AlertRepository,
+    ExtraDataRepository,
     Protocol,
 ):
     """Những gì bước phân tích, chấm điểm và chạy hằng ngày cần.
@@ -611,6 +736,35 @@ class ExperimentRepository(Protocol):
         ...
 
 
+class ChallengerRepository(Protocol):
+    """Challenger, nhật ký mở đóng và promotion (spec 003, US1). Chỉ thêm."""
+
+    def save_challenger(self, challenger: Challenger, event: ChallengerEvent) -> None:
+        """Lưu challenger (đã có thì giữ nguyên) và ghi sự kiện mở, trong một transaction."""
+        ...
+
+    def save_challenger_event(self, event: ChallengerEvent) -> None: ...
+
+    def load_challengers(self) -> list[Challenger]:
+        """Theo thứ tự ghi."""
+        ...
+
+    def load_challenger_events(self) -> list[ChallengerEvent]:
+        """Theo thứ tự ghi."""
+        ...
+
+    def save_promotion(
+        self, promotion: Promotion, experiment: Experiment, event: ChallengerEvent
+    ) -> None:
+        """Ghi promotion, cập nhật thí nghiệm và ghi sự kiện trong một transaction; lỗi thì không
+        ghi gì."""
+        ...
+
+    def load_promotions(self) -> list[Promotion]:
+        """Theo thứ tự ghi."""
+        ...
+
+
 class ArtifactStore(Protocol):
     """Kết quả đầy đủ của mỗi lần backtest, mỗi lần một thư mục; không bao giờ ghi đè."""
 
@@ -633,15 +787,21 @@ class ArtifactStore(Protocol):
         figures: Mapping[str, bytes],
         signals: pd.DataFrame | None = None,
         extra_reports: Mapping[str, str] | None = None,
+        learned_forecasts: pd.DataFrame | None = None,
     ) -> str:
         """Ghi trọn thư mục hoặc không ghi gì. Trả đường dẫn thư mục.
 
         `signals` (bảng tín hiệu của ablation) và `extra_reports` (`{tên file: nội dung}`, ví dụ
         `ablation.md`) chỉ có khi lần chạy cần; thiếu thì không có file tương ứng.
+        `learned_forecasts` là dự báo bằng tham số đã học, chỉ có khi cách tổng hợp phải học.
         """
         ...
 
     def load_forecasts(self, run_id: str) -> pd.DataFrame: ...
+
+    def load_learned_forecasts(self, run_id: str) -> pd.DataFrame | None:
+        """Dự báo bằng tham số đã học; `None` khi lần chạy không lưu bảng này."""
+        ...
 
     def load_metrics(self, run_id: str) -> dict[str, Any] | None: ...
 

@@ -34,7 +34,10 @@ _SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
         rf"\1{MASK}",
     ),
     (re.compile(r"(\bBearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE), rf"\1{MASK}"),
-    (re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{30,}"), MASK),  # token bot Telegram
+    # Token bot Telegram, kể cả trong địa chỉ `/bot<token>/` và khi dấu hai chấm bị mã hóa.
+    (re.compile(r"(?<!\d)\d{6,}(?::|%3A)[A-Za-z0-9_-]{30,}", re.IGNORECASE), MASK),
+    # Mật khẩu trong địa chỉ dạng `smtp://người-dùng:mật-khẩu@máy-chủ`.
+    (re.compile(r"(://[^\s/:@]*:)[^\s/@]+(?=@)"), rf"\1{MASK}"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), MASK),
 )
 MIN_SECRET_LENGTH = 4

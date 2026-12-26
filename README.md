@@ -66,6 +66,9 @@ Không cần nhập cổ tức hay phát hành thêm trước. Chỗ nào chưa 
 | `sa experiment` | Đăng ký và xem thí nghiệm backtest |
 | `sa backtest` | Kiểm định trên quá khứ và ghi báo cáo |
 | `sa report --run-id <mã>` | In lại báo cáo của một lần backtest |
+| `sa challenger add`, `list`, `close` | Chạy thử mô hình mới song song với mô hình chính |
+| `sa promote --spec <mã>` | Đưa mô hình thử lên làm mô hình chính khi đủ bằng chứng; `--dry-run` chỉ kiểm |
+| `sa monitor status`, `calibrate` | Xem và đặt ngưỡng cảnh báo mô hình kém dần. Hướng dẫn ở [docs/operations.md](docs/operations.md#thử-mô-hình-mới-và-promotion) |
 | `sa serve` | Chạy dashboard chỉ đọc; cách bật xem [docs/operations.md](docs/operations.md#dashboard) |
 | `sa plugins list`, `sa indicators list` | Xem phương pháp, chỉ báo và nguồn dữ liệu đang có |
 | `sa config show` | Xem cấu hình đang dùng |
@@ -113,6 +116,8 @@ Cơ sở dữ liệu nằm ở `data/db/`, file giá gốc ở `data/raw/`. Cả
 ```powershell
 uv run python scripts/check.py   # định dạng, lint, kiểu, test và độ phủ
 ```
+
+Lệnh trên chạy khoảng 40 phút. Khi đang viết code, chỉ cần chạy phần liên quan: xem [Quy tắc chạy test](CLAUDE.md#quy-tắc-chạy-test).
 
 | Muốn biết | Đọc |
 |---|---|

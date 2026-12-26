@@ -106,6 +106,38 @@ def test_without_an_older_state_the_initial_weights_are_used(
     assert not any(f.calibrated for f in made)
 
 
+@pytest.mark.parametrize("fallback", ["previous_state", "equal_weights"])
+def test_a_meta_model_without_a_spare_state_votes_instead_of_going_silent(
+    world: BacktestWorld, fallback: str
+) -> None:
+    world.reload(
+        aggregator={"id": "meta_model", "params": {}},
+        monitoring={"safe_mode": {"enabled": True, "fallback": fallback}},
+    )
+    approve(world, "only", 10)
+    revise(world, DAY)
+    check(world, DAY)
+
+    made = analyze(world, after(DAY))
+
+    assert flags(made) == {(True, None)}
+    assert {f.aggregator_id for f in made} == {"weighted_vote"}
+    assert all(f.uncertain for f in made)
+
+
+def test_outside_safe_mode_a_meta_model_without_a_model_stays_silent(
+    world: BacktestWorld,
+) -> None:
+    world.reload(aggregator={"id": "meta_model", "params": {}})
+
+    with pytest.raises(AssertionError, match="chưa có bản nào được duyệt"):
+        analyze(world, DAY)
+
+    runs = [run for run in world.repository.list_runs(step="analyze") if run.target_session == DAY]
+    assert {run.status for run in runs} == {"skipped"}
+    assert all("chưa có bản nào được duyệt" in (run.message or "") for run in runs)
+
+
 def test_a_backfill_of_an_earlier_day_is_not_flagged(world: BacktestWorld) -> None:
     approve(world, "first", 20)
     revise(world, DAY)

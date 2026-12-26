@@ -2,7 +2,7 @@
 
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import pytest
@@ -90,6 +90,11 @@ def forecasts(connection: sqlite3.Connection, table: str = "forecasts") -> list[
     return [dict(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY forecast_id")]
 
 
+def only_columns(found: list[dict[str, object]], columns: Iterable[str]) -> list[dict[str, object]]:
+    names = list(columns)
+    return [{name: row[name] for name in names} for row in found]
+
+
 def rows(connection: sqlite3.Connection, table: str) -> list[tuple[object, ...]]:
     return [tuple(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY 1, 2")]
 
@@ -112,12 +117,14 @@ def test_upgrading_from_version_10_keeps_every_row(
     old_scoring = forecasts(connection, "scoring_forecasts")
     ids = connection.execute("SELECT rowid, forecast_id FROM forecasts").fetchall()
 
-    assert migrator.migrate(connection) == migrator.latest_version() == 11
+    assert migrator.migrate(connection) == migrator.latest_version()
 
     assert {name: rows(connection, name) for name in KEPT} == before
-    assert forecasts(connection) == old_forecasts
+    # Migration sau được phép thêm cột, nên chỉ so các cột đã có.
+    assert only_columns(forecasts(connection), old_forecasts[0]) == old_forecasts
     assert len(old_forecasts) == 2
-    assert forecasts(connection, "scoring_forecasts") == old_scoring
+    scoring = forecasts(connection, "scoring_forecasts")
+    assert only_columns(scoring, old_scoring[0]) == old_scoring
     assert [row["forecast_id"] for row in old_scoring] == ["f1"]
     assert [tuple(r) for r in connection.execute("SELECT rowid, forecast_id FROM forecasts")] == [
         tuple(r) for r in ids

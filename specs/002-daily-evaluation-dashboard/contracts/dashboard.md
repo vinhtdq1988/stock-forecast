@@ -24,7 +24,12 @@ Dashboard cho người dùng xem dự báo, giải thích và hiệu quả thự
 | `GET /` | Phiên | Tổng quan 5 mã × 2 khung |
 | `GET /symbols/{mã}` | Phiên | Giải thích, lý do ngược chiều, vùng giá, đóng góp từng phương pháp, biểu đồ |
 | `GET /performance` | Phiên | Bảng điểm, baseline, dải kỳ vọng |
-| `GET /approvals` | Phiên | Trạng thái học chờ duyệt; chỉ xem, không có nút hay form duyệt |
+| `GET /approvals` | Phiên | Trạng thái học chờ duyệt và challenger đủ điều kiện promotion; chỉ xem, không có nút hay form duyệt |
+| `GET /history?symbol=&from=&to=&page=` | Phiên | Dự báo thật của champion cạnh kết quả thực, lọc theo mã và khoảng ngày |
+| `GET /comparison` | Phiên | Champion và các challenger đang chạy |
+| `GET /weights` | Phiên | Trọng số qua các mốc học, của champion và challenger |
+| `GET /reports?type=weekly\|review&date=` | Phiên | Báo cáo tuần hoặc gói xem xét tháng chứa ngày đã chọn; không có ngày thì lấy kỳ mới nhất |
+| `GET /backtests?page=`, `GET /backtests/{run_id}` | Phiên | Danh sách và chi tiết backtest |
 | `GET /figures/{ngày}/{mã}.svg` | Phiên | Hình đã vẽ sẵn; kiểm ngày và mã theo danh sách cấu hình |
 | `GET /api/...` | Phiên hoặc khóa API | JSON, xem dưới |
 
@@ -45,6 +50,8 @@ Tiền tố `/api`. Mọi phản hồi có `lang` và `disclaimer` (cả hai ng�
 | `GET /api/approvals` | `items`: các trạng thái học chờ duyệt, xem khung bên dưới |
 | `GET /api/experiments` | Sổ thí nghiệm |
 | `GET /api/backtests`, `/api/backtests/{run_id}` | Các lần backtest |
+| `GET /api/history` | Lọc bằng `symbol`, `from`, `to`; chia trang bằng `page`. Có `start`, `end`, `page`, `page_size`, `total`, `items`. Mỗi mục có dự báo và kết quả: `status`, `target_date`, `actual`, `period_return`, `hit` |
+| `GET /api/comparison` | `champion_spec` và `items`: các challenger đang chạy, chia trang bằng `page`, xem khung bên dưới |
 | `GET /api/data-status` | Tình trạng dữ liệu từng mã: `last_bar`, `quality_checked`, `adjusted`, `stale` |
 
 Một mục của `/api/approvals`:
@@ -57,7 +64,18 @@ Một mục của `/api/approvals`:
 | `guards` | Kết quả rào chắn, khung ở [learning.md](./learning.md) |
 | `command` | Lệnh `sa state approve` để chép |
 
-Chỉ có bản chờ của `model_spec_version` hiện hành. Tự học đang tắt thì `items` rỗng, `pending_approvals` là 0 và `safe_mode` là `null`.
+Một mục của `/api/comparison`:
+
+| Trường | Nội dung |
+|---|---|
+| `model_spec_version`, `experiment_id` | Mã challenger và thí nghiệm của nó |
+| `after` | Chỉ tính các phiên sau ngày này |
+| `min_sessions`, `margin` | Số phiên shadow cần có và δ, lấy từ bản đã đăng ký |
+| `horizons` | Mỗi khung: `sessions` (phiên đã đếm), `pairs`, `enough`, `improvement` (Brier của champion trừ Brier của challenger), `ci`, `p`, `significant`, `block`, `samples`. Rỗng khi không so được |
+
+Số phiên dùng chung hàm đếm với cổng promotion, nên luôn bằng số mà `sa promote --dry-run` in ra.
+
+Chỉ có bản chờ của `model_spec_version` hiện hành. Champion hiện tại (gồm cả file phủ của lần promotion đang có hiệu lực) không bật tự học thì `items` rỗng, `pending_approvals` là 0 và `safe_mode` là `null`.
 
 Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chuỗi ISO khi trả JSON. Mã hoặc id không có thì trả 404, tham số sai thì 422. Phản hồi lỗi là `{"lang", "error", "disclaimer"}`.
 
@@ -82,7 +100,7 @@ Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chu
 | `Referrer-Policy` | `no-referrer` |
 | `Cache-Control` | `no-store` cho trang và API |
 
-Trang HTML không có thẻ `<script>`. Mọi giá trị chèn vào trang được thoát ký tự. Biểu đồ nhúng bằng thẻ ảnh, nên trình duyệt coi SVG là ảnh và không chạy mã trong đó.
+Trang HTML không có thẻ `<script>`. Mọi giá trị chèn vào trang được thoát ký tự. Biểu đồ của từng mã nhúng bằng thẻ ảnh, nên trình duyệt coi SVG là ảnh và không chạy mã trong đó. Hình của trang Lịch sử và Trọng số là SVG do server tự ghép, nằm thẳng trong trang; mọi chữ trong hình đều được thoát ký tự.
 
 ## Biến môi trường
 
@@ -112,7 +130,13 @@ Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
 | Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất |
 | Chi tiết mã | Thiếu hình thì ghi “chưa có biểu đồ”, trang vẫn hiện |
 | Hiệu quả thực tế | Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy, **không có lớp CSS tốt hay xấu** |
-| Chờ duyệt | Mỗi bản chờ: mốc `T`, số phiên đã chờ, thay đổi trọng số, kết quả rào chắn và lệnh duyệt. Không có bản nào thì ghi rõ. Luôn nhắc duyệt bằng dòng lệnh |
+| Chờ duyệt | Mỗi bản chờ: mốc `T`, số phiên đã chờ, thay đổi trọng số, kết quả rào chắn và lệnh duyệt. Không có bản nào thì ghi rõ. Luôn nhắc duyệt bằng dòng lệnh. Challenger đã đạt ba điều kiện (a), (b), (c) của cổng promotion thì hiện kèm lệnh `sa promote` để chép |
+| Lịch sử | Dòng chưa đáo hạn ghi rõ. Form chọn mã và khoảng ngày dùng `GET`, không ghi gì |
+| So sánh mô hình | Khung chưa đủ phiên ghi “chưa kết luận được”. Với h20 luôn nhắc bước shadow chỉ xác nhận “không hỏng” |
+| Báo cáo kỳ | Dùng cùng dữ liệu với file Markdown do `sa report` ghi |
+| Chi tiết backtest | Báo cáo đã lưu hiện nguyên văn tiếng Việt, ở mọi ngôn ngữ. Chỉ đọc được `report.md` của mã có trong sổ backtest |
+
+Tham số sai trên trang trả trang lỗi 422; mã hoặc `run_id` lạ trả 404.
 
 ## Khung `payload` của snapshot bảng điểm
 

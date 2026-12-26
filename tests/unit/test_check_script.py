@@ -8,7 +8,7 @@ from types import ModuleType
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check.py"
-EXPECTED_ORDER = ["ruff format", "ruff check", "mypy", "pytest"]
+EXPECTED_ORDER = ["ruff format", "ruff check", "mypy", "pytest -n", "pytest tests"]
 
 
 def step_name(command: Sequence[str]) -> str:
@@ -62,3 +62,12 @@ def test_stops_at_first_failing_step(
 
     assert check.main() != 0
     assert runner.steps == EXPECTED_ORDER[: position + 1]
+
+
+def test_speed_tests_run_alone_and_none_is_skipped(check: ModuleType) -> None:
+    """File bị loại khỏi lượt song song phải đúng là file chạy riêng ở bước cuối."""
+    parallel, alone = check.STEPS[-2:]
+    ignored = [part.removeprefix("--ignore=") for part in parallel if part.startswith("--ignore")]
+
+    assert alone == ("pytest", *ignored)
+    assert all((SCRIPT.parents[1] / path).is_file() for path in ignored)

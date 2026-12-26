@@ -174,9 +174,10 @@ def test_the_web_package_never_reaches_into_adapters_or_the_cli() -> None:
     assert {name: modules for name, modules in found.items() if modules} == {}
 
 
-US4_PURE_FILES = ("core/reconcile.py", "core/quality/gate.py")
+US4_PURE_FILES = ("core/reconcile.py", "core/quality/gate.py", "core/extra_data.py")
 SOURCE_LIBRARY = "httpx"
 SOURCE_LIBRARY_HOME = "stock_analysis.adapters.datasource"
+TELEGRAM_CHANNEL = "stock_analysis.adapters.notifier.telegram"
 
 
 def test_the_reconcile_and_gate_rules_are_pure_functions_of_the_core() -> None:
@@ -190,8 +191,8 @@ def test_the_reconcile_and_gate_rules_are_pure_functions_of_the_core() -> None:
     assert found == {name: [] for name in US4_PURE_FILES}
 
 
-def test_only_datasource_adapters_import_the_http_library() -> None:
-    """Thư viện gọi mạng của nguồn dữ liệu chỉ nằm trong `adapters/datasource/`."""
+def test_only_datasource_adapters_and_the_telegram_channel_import_the_http_library() -> None:
+    """Thư viện gọi mạng chỉ nằm trong `adapters/datasource/` và đúng một kênh gửi."""
     users = sorted(
         module_of(path)
         for path in PACKAGE.rglob("*.py")
@@ -199,7 +200,9 @@ def test_only_datasource_adapters_import_the_http_library() -> None:
     )
 
     assert users
-    assert [name for name in users if not is_inside(name, SOURCE_LIBRARY_HOME)] == []
+    assert [name for name in users if not is_inside(name, SOURCE_LIBRARY_HOME)] == [
+        TELEGRAM_CHANNEL
+    ]
 
 
 US5_PURE_BACKTEST = ("significance", "ablation", "sensitivity", "pattern_stats")
@@ -212,6 +215,9 @@ ANALYZER_METHODS = (
     "volume_wyckoff",
     "quant",
     "patterns",
+    "ml_trend",
+    "market_context",
+    "fundamental",
 )
 
 
@@ -237,6 +243,13 @@ def test_significance_is_pure_and_the_other_validation_modules_stay_clear_of_the
 
 US6_PURE_FILES = (
     "core/learned.py",
+    "core/ml_features.py",
+    "core/linear_model.py",
+    "core/regime.py",
+    "backtest/softmax_fit.py",
+    "backtest/ml_training.py",
+    "backtest/meta_learning.py",
+    "backtest/regime_learning.py",
     "backtest/learning.py",
     "backtest/calibration.py",
     "backtest/refit.py",
@@ -258,6 +271,28 @@ def test_learning_and_drift_are_pure_functions() -> None:
     }
 
     assert {name: bad for name, bad in found.items() if bad} == {}
+
+
+PROMOTION_PURE_FILES = (
+    "core/challenger.py",
+    "core/severity.py",
+    "core/notification.py",
+    "backtest/comparison.py",
+    "backtest/sequential.py",
+)
+
+
+def test_the_promotion_and_monitoring_rules_are_pure_functions() -> None:
+    found = {
+        name: sorted(
+            module
+            for module in imports_of(PACKAGE / name)
+            if any(is_inside(module, bad) for bad in US5_FORBIDDEN)
+        )
+        for name in PROMOTION_PURE_FILES
+    }
+
+    assert found == {name: [] for name in PROMOTION_PURE_FILES}
 
 
 def test_analyzer_methods_do_not_import_each_other() -> None:

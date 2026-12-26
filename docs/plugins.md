@@ -263,6 +263,57 @@ Chỉ nguồn khai báo `symbols` mới nhận nó. Nguồn như `plain_csv` ở
 
 **Giới hạn hiện tại:** nguồn ngoài chưa có mục cấu hình riêng, nên `settings` luôn là `None`. Địa chỉ hay khóa truy cập phải đặt trong module hoặc đọc từ biến môi trường. Đừng ghi khóa bí mật vào file đưa lên git.
 
+### Dữ liệu bổ sung
+
+Nguồn có thêm khối ngoại, độ rộng toàn sàn hoặc số liệu quý thì khai báo phương thức `extra_data()` trả về một đối tượng có `id` và `fetch(symbols, start, end)`. Bật bằng:
+
+```yaml
+data_source:
+  extra: {enabled: true, source: plain_csv}
+```
+
+Số liệu quý phải có ngày công bố thật. Không biết ngày này thì để `report_date=None`; dòng đó sẽ bị bỏ, kèm lý do. Đừng thay bằng ngày kết thúc quý, vì như vậy mô hình thấy số liệu trước khi thị trường biết.
+
+Phương pháp muốn đọc dữ liệu này khai báo `needs_extra_data = True` rồi dùng `ctx.extra`. Không có dữ liệu thì trả danh sách rỗng, đừng báo lỗi.
+
+## Cách tổng hợp cần ngữ cảnh
+
+Cách tổng hợp thường chỉ nhận tín hiệu và trọng số. Nếu cần biết chế độ thị trường của ngày dự báo hoặc tham số đã học, khai báo `needs_extras = True`:
+
+```python
+from typing import ClassVar
+
+from stock_analysis.core.regime import RegimeParams
+from stock_analysis.registry import register_aggregator
+
+
+@register_aggregator("my_regime_vote")
+class MyRegimeVote:
+    id = "my_regime_vote"
+    version = "1"
+    Params = RegimeParams
+    needs_extras: ClassVar[bool] = True
+
+    def __init__(self, params: RegimeParams) -> None:
+        self.params = params
+        self.regime_params = params
+
+    def weights_for(self, weights, extras): ...          # trọng số thật sự dùng
+    def combine(self, signals, weights, extras=None): ...  # trả về Combination
+```
+
+`extras.regime` và `extras.params` có thể là `None`, ví dụ khi chưa có bản học nào được duyệt. Xem bản đầy đủ ở `src/stock_analysis/aggregators/regime_weighted.py`. Cách tổng hợp mới nên được thử bằng challenger trước, xem [operations.md](operations.md#thử-mô-hình-mới-và-promotion).
+
+## Kênh gửi thông báo (notifier)
+
+Một kênh gửi là lớp có `version`, `VARIABLES` (tên các biến môi trường cần có) và hàm `send(message)`, đăng ký bằng `register_notifier`. Mẫu ngắn nhất là `src/stock_analysis/adapters/notifier/telegram.py`.
+
+- Chắc chắn tin chưa đi thì báo `NotSentError`. Không rõ thì báo `UnknownDeliveryError`, để hệ thống không gửi trùng.
+- Không đưa token, mật khẩu hay địa chỉ vào nội dung lỗi hoặc log.
+- Không đặt tên biến bắt đầu bằng `SA_`, vì chương trình đọc các biến đó thành khóa cấu hình.
+
+**Giới hạn hiện tại:** cấu hình `alerting.push` chỉ có công tắc cho `telegram` và `email`. Muốn thêm kênh khác thì phải sửa cả `config/schema.py` và `pipeline/notify.py`.
+
 ## Kênh xuất báo cáo (exporter)
 
 Bước `report` dựng báo cáo hằng ngày một lần rồi đưa cho **mọi** exporter đã đăng ký. Muốn thêm một kênh (ví dụ gửi thư), bạn chỉ viết thêm một exporter; không sửa file nào trong `src/`.

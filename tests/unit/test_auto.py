@@ -195,7 +195,8 @@ class Setup:
             "lock": self.lock,
             "reports_dir": self.world.reports,
         }
-        return run_auto(setup, **{**arguments, **changes})
+        arguments["config"] = self.world.config
+        return run_auto(lambda _session: setup, **{**arguments, **changes})
 
     def forecasts(self) -> list[Any]:
         return self.world.repository.load_forecasts()

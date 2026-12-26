@@ -139,6 +139,68 @@ def test_changed_thresholds_stop_a_named_experiment_but_not_exploration(
     assert "aggregator.p_min" in report
 
 
+def overlay_file(world: BacktestWorld, p_min: float = 0.5) -> str:
+    path = world.directory / f"phu-{p_min}.yaml"
+    path.write_text(f"aggregator: {{p_min: {p_min}}}\n", encoding="utf-8")
+    return str(path)
+
+
+def test_an_overlay_is_measured_next_to_the_current_champion(world: BacktestWorld) -> None:
+    overlay = overlay_file(world)
+    assert sa(world, *NEW, "--overlay", overlay).exit_code == 0
+    named = ["backtest", "--experiment", "phase1", "--overlay", overlay]
+
+    code, payload = sa_json(world, *named)
+
+    assert code == 0, payload
+    [run] = world.repository.list_backtest_runs()
+    champion = world.context().model_spec_version
+    world.repository.close()
+    comparison = run.metrics["comparison"]
+    assert run.model_spec_version != champion
+    assert comparison["champion_spec"] == champion
+    assert comparison["n_variants_total"] == run.metrics["n_variants_total"]
+    assert comparison["threshold"] == pytest.approx(0.05 / (comparison["n_variants_total"] * 2))
+    assert set(comparison["horizons"]) == {"h5", "h20"}
+    for found in comparison["horizons"].values():
+        assert found["sessions"] > 0
+        # File phủ chỉ đổi ngưỡng gắn nhãn, không đổi xác suất, nên Brier hai bên bằng nhau.
+        assert found["improvement"] == pytest.approx(0)
+        assert found["significant"] is False
+    assert payload["items"][0]["comparison"] == comparison
+    assert opened(world) == []
+    assert champion in sa(world, *named).stdout
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason"),
+    [
+        (["--experiment", "phase1", "--overlay", "KHAC"], "đã đăng ký"),
+        (["--overlay", "DUNG"], "exploration"),
+        (["--experiment", "phase1", "--overlay", "DUNG", "--open-holdout", "--yes"], "--overlay"),
+        (["--experiment", "phase1", "--overlay", "DUNG", "--ablation"], "--overlay"),
+        (["--experiment", "phase1", "--overlay", "GOC"], "champion"),
+    ],
+)
+def test_a_wrong_overlay_run_is_refused_and_leaves_no_trace(
+    world: BacktestWorld, arguments: list[str], reason: str
+) -> None:
+    files = {
+        "DUNG": overlay_file(world),
+        "KHAC": overlay_file(world, 0.45),
+        "GOC": overlay_file(world, 0.4),
+    }
+    registered = files["GOC"] if "GOC" in arguments else files["DUNG"]
+    assert sa(world, *NEW, "--overlay", registered).exit_code == 0
+
+    result = sa(world, "backtest", *(files.get(part, part) for part in arguments))
+
+    assert result.exit_code == 2, result.output
+    assert reason in result.output
+    assert runs(world) == 0
+    assert opened(world) == []
+
+
 @pytest.mark.parametrize(
     ("arguments", "reason"),
     [

@@ -7,7 +7,13 @@ from datetime import date
 from typing import Any
 
 from stock_analysis.adapters.storage.sqlite.connection import SqliteDatabase, transaction
-from stock_analysis.core.models import Forecast, ForecastExplanation, RawFile, Signal
+from stock_analysis.core.models import (
+    Forecast,
+    ForecastExplanation,
+    ForecastRole,
+    RawFile,
+    Signal,
+)
 
 _EXPLANATION_COLUMNS = ("forecast_id", "lang", "text", "template_version", "backfilled")
 # Số mã dự báo tối đa trong một câu `IN (...)`.
@@ -49,6 +55,8 @@ _FORECAST_COLUMNS = (
     "calibrated",
     "safe_mode",
     "role",
+    "experiment_id",
+    "regime",
     "learned_state_version",
     "model_spec_version",
     "config_version",
@@ -189,9 +197,11 @@ class SqliteForecasts(SqliteDatabase):
         symbol: str | None = None,
         as_of: date | None = None,
         run_id: str | None = None,
+        role: ForecastRole | None = "champion",
     ) -> list[Forecast]:
         clause, params = _where(
             {
+                "role": role,
                 "forecast_id": forecast_id,
                 "symbol": symbol,
                 "as_of_date": _day(as_of),
@@ -206,9 +216,11 @@ class SqliteForecasts(SqliteDatabase):
         model_spec_version: str | None = None,
         symbol: str | None = None,
         as_of: date | None = None,
+        role: ForecastRole | None = "champion",
     ) -> list[Forecast]:
         clause, params = _where(
             {
+                "role": role,
                 "model_spec_version": model_spec_version,
                 "symbol": symbol,
                 "as_of_date": _day(as_of),

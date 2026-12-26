@@ -25,6 +25,7 @@ from stock_analysis.pipeline.session_state import (
     message_text,
     message_version,
 )
+from stock_analysis.pipeline.success_rate import SuccessRate, success_rate
 
 SessionStatus = Literal["waiting", "complete", "partial", "failed"]
 INSTALL_STEP = "schedule_install"
@@ -55,6 +56,8 @@ class HealthReport:
     # Phiên đầu tiên được xét; `None` khi chưa cài lịch và cấu hình không đặt `active_from`.
     start: date | None
     sessions: list[SessionHealth]
+    # Chỉ tính phiên đã có kết luận; phiên còn kịp chạy thì chưa tính.
+    success: SuccessRate = SuccessRate()
 
     @property
     def problems(self) -> list[SessionHealth]:
@@ -135,7 +138,12 @@ def build_health(
     logged = [run for run in runs if run.step != INSTALL_STEP]
     # `reversed` để cùng thời điểm thì lấy dòng ghi sau.
     last_run = max(reversed(logged), key=lambda run: run.started_at, default=None)
-    return HealthReport(last_run, latest_data, raw_bytes, start, sessions)
+    settled = {
+        item.session: item.status == "complete" for item in sessions if item.status != "waiting"
+    }
+    return HealthReport(
+        last_run, latest_data, raw_bytes, start, sessions, success_rate(settled, runs)
+    )
 
 
 def collect_health(

@@ -9,6 +9,7 @@ from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.errors import ConfigError
+from stock_analysis.pipeline.notify import enabled_channels
 from stock_analysis.registry import Kind, PluginEntry, default_registry
 
 commands = typer.Typer(
@@ -25,6 +26,8 @@ def _enabled(entry: PluginEntry, config: AppConfig) -> bool:
         return entry.id == config.aggregator.id
     if entry.kind == "datasource":
         return entry.id in (config.data_source.primary, *config.data_source.fallback)
+    if entry.kind == "notifier":
+        return entry.id in enabled_channels(config.alerting.push)
     return True
 
 
@@ -41,8 +44,8 @@ def list_plugins(
         typer.Option(
             "--kind",
             help=bilingual(
-                "Chỉ một loại: datasource, indicator, analyzer, aggregator, exporter.",
-                "Only one kind: datasource, indicator, analyzer, aggregator, exporter.",
+                "Chỉ một loại: datasource, indicator, analyzer, aggregator, exporter, notifier.",
+                "Only one kind: datasource, indicator, analyzer, aggregator, exporter, notifier.",
             ),
         ),
     ] = None,

@@ -1,0 +1,22 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('weights.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('weights.title') }}</h1>
+{% for section in view.sections %}
+<h2>{% if section.role == 'champion' %}{{ t('weights.champion') }}{% else %}{{ t('weights.challenger') }}{% endif %} <code>{{ section.model_spec_version }}</code></h2>
+{% for item in section.horizons %}
+<h3>{{ t('weights.horizon', horizon=item.horizon) }}</h3>
+{{ figures[(section.model_spec_version, item.horizon)] }}
+<div class="scroll"><table>
+<thead><tr><th>{{ t('weights.cutoff') }}</th><th>{{ t('weights.state') }}</th><th>{{ t('weights.status') }}</th>{% for name in item.methods %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in item.rows|reverse %}
+<tr><td>{{ row.cutoff|day }}</td><td><code>{{ row.state_id }}</code></td><td>{% if row.status == 'active' %}{{ t('weights.active') }}{% elif row.status == 'superseded' %}{{ t('weights.superseded') }}{% elif row.status == 'rejected' %}{{ t('weights.rejected') }}{% else %}{{ t('weights.pending') }}{% endif %}</td>{% for name in item.methods %}<td>{{ '%.3f'|format(row.weights[name]) if name in row.weights else '—' }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% else %}
+<p>{{ t('weights.empty') }}</p>
+{% endfor %}
+{% endfor %}
+{% endblock %}

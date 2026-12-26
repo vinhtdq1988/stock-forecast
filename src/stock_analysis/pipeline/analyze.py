@@ -20,8 +20,14 @@ from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
 from stock_analysis.core.explain import ExplainTemplates, explain
+from stock_analysis.core.extra_data import cut_extra
 from stock_analysis.core.fingerprint import data_fingerprint
-from stock_analysis.core.forecasting import DayResult, ForecastModel, forecast_days
+from stock_analysis.core.forecasting import (
+    DayResult,
+    ForecastModel,
+    forecast_days,
+    usable_without_learning,
+)
 from stock_analysis.core.learned import LearnedState, active_state
 from stock_analysis.core.live import is_live_eligible
 from stock_analysis.core.models import (
@@ -29,6 +35,7 @@ from stock_analysis.core.models import (
     ConfigVersion,
     Forecast,
     ForecastExplanation,
+    ForecastRole,
     Instrument,
     Language,
     RunRecord,
@@ -45,6 +52,7 @@ from stock_analysis.pipeline.safe_mode import fallback_state, safe_mode_in_effec
 
 logger = logging.getLogger(__name__)
 
+STEP = "analyze"
 StepStatus = Literal["ok", "partial", "failed"]
 # Bước nạp dữ liệu: dữ liệu sau lần chạy gần nhất của chúng là dữ liệu chưa kiểm tra.
 _LOADING_STEPS = ("ingest", "reprocess")
@@ -182,6 +190,8 @@ class _Analysis:
     index_bars: pd.DataFrame
     raw_files_until: pd.Timestamp
     safe_mode: bool = False
+    role: ForecastRole = "champion"
+    experiment_id: str | None = None
 
     def eligibility(self, instrument: Instrument, bars: pd.DataFrame) -> tuple[str, ...]:
         repository, symbol = self.repository, instrument.symbol
@@ -236,8 +246,14 @@ class _Analysis:
             item.status = "blocked"
             return
         actions = repository.load_actions(symbol)
+        # Chỉ đọc khi phương pháp đang bật có dùng, để dấu vân tay của mô hình khác không đổi.
+        extra = (
+            cut_extra(repository.load_extra_data(symbol), self.as_of)
+            if self.model.needs_extra_data
+            else None
+        )
         [day] = forecast_days(
-            self.model,
+            self.model if extra is None else replace(self.model, extra={symbol: extra}),
             instrument=instrument,
             bars=bars,
             actions=actions,
@@ -246,6 +262,9 @@ class _Analysis:
             min_history_sessions=config.quality.min_history_sessions,
             history_start=config.analysis.history_start,
         )
+        if day.skip_reasons:
+            item.status, item.skip_reasons = "skipped", day.skip_reasons
+            return
         item.analyzer_skips, item.analyzer_errors = day.skipped_analyzers, day.analyzer_errors
         input_hash = data_fingerprint(
             bars=bars,
@@ -253,6 +272,7 @@ class _Analysis:
             index_bars=self.index_bars,
             history_start=config.analysis.history_start,
             as_of=self.as_of,
+            extra=extra,
         )
         signals, forecasts = self._with_provenance(day, input_hash)
         stored = self._explanations(signals, forecasts)
@@ -319,6 +339,8 @@ class _Analysis:
                     update={
                         "forecast_id": str(uuid.uuid4()),
                         "run_id": self.run_id,
+                        "role": self.role,
+                        "experiment_id": self.experiment_id,
                         "signals_ref": references,
                         "model_spec_version": setup.version.model_spec_version,
                         "config_version": setup.version.config_version,
@@ -367,6 +389,25 @@ def _traceability_warnings(setup: AnalysisSetup, items: Sequence[SymbolAnalysis]
     ]
 
 
+def _extra_data_warnings(model: ForecastModel, items: Sequence[SymbolAnalysis]) -> list[str]:
+    """Phương pháp cần dữ liệu bổ sung nhưng không cho tín hiệu ở mã nào thì nêu ra (FR-016)."""
+    found = []
+    for analyzer in model.analyzers:
+        if getattr(analyzer, "needs_extra_data", False) is not True:
+            continue
+        silent = [
+            item.symbol
+            for item in items
+            if item.forecasts and all(s.analyzer_id != analyzer.id for s in item.signals)
+        ]
+        if silent:
+            found.append(
+                f"phương pháp {analyzer.id} không có tín hiệu cho {', '.join(silent)}: "
+                "thiếu dữ liệu bổ sung"
+            )
+    return found
+
+
 def run_analyze(
     setup: AnalysisSetup,
     *,
@@ -378,8 +419,14 @@ def run_analyze(
     as_of: date | None = None,
     horizons: Sequence[str] | None = None,
     trigger: Trigger = "manual",
+    role: ForecastRole = "champion",
+    experiment_id: str | None = None,
+    step: str = STEP,
 ) -> AnalyzeResult:
     """Phân tích `as_of` (mặc định: phiên gần nhất) cho các mã và lưu kết quả.
+
+    Challenger truyền `role`, `experiment_id` và `step` riêng, để dòng nhật ký của nó không ghi đè
+    dòng `analyze` của champion trong cùng lần chạy.
 
     Ngày không phải ngày giao dịch, ngày chưa có dữ liệu cuối ngày hoặc khung không có trong
     cấu hình là `ConfigError`.
@@ -392,6 +439,8 @@ def run_analyze(
         setup, repository, as_of=target, now=started_at, calendar=calendar
     )
     model = replace(_model_for(setup.model, horizons), learned=learned)
+    if safe and learned is None:
+        model = usable_without_learning(model)
     run_id = run_context.current().run_id or str(uuid.uuid4())
 
     raw_files = repository.load_raw_files()
@@ -412,6 +461,8 @@ def run_analyze(
         index_bars=repository.load_index_bars(setup.index_code),
         raw_files_until=max(pd.Timestamp(file.fetched_at) for file in raw_files),
         safe_mode=safe,
+        role=role,
+        experiment_id=experiment_id,
     )
 
     items = []
@@ -429,7 +480,7 @@ def run_analyze(
         repository.save_run(
             RunRecord(
                 run_id=run_id,
-                step="analyze",
+                step=step,
                 symbol=item.symbol,
                 target_session=target,
                 trigger=trigger,
@@ -443,6 +494,6 @@ def run_analyze(
         run_id=run_id,
         as_of=target,
         symbols=items,
-        warnings=_traceability_warnings(setup, items),
+        warnings=[*_traceability_warnings(setup, items), *_extra_data_warnings(model, items)],
         language=config.delivery.language,
     )

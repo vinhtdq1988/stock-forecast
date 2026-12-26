@@ -14,7 +14,13 @@ from stock_analysis.core.models import (
     OutcomeBatch,
     SignalOutcome,
 )
-from tests.contract.test_repository_forecasts import NOW, prepare, run_of, save
+from tests.contract.test_repository_forecasts import (
+    NOW,
+    prepare,
+    run_of,
+    save,
+    save_challenger_copy,
+)
 
 TARGET = date(2024, 7, 5)
 
@@ -290,6 +296,33 @@ def test_forecasts_without_outcome_lists_only_the_unscored_ones(
     # Dòng `unevaluable` cũng là đã có kết quả.
     repository.save_outcomes([batch(second, "o-2", status="unevaluable", reason="tạm ngừng")])
     assert repository.forecasts_without_outcome() == []
+
+
+def test_reading_outcomes_returns_only_the_champion_by_default(
+    repository: SqliteRepository, forecast: Forecast
+) -> None:
+    challenger = save_challenger_copy(repository, forecast)
+    waiting = repository.forecasts_without_outcome
+    assert waiting() == [forecast]
+    assert waiting(role="challenger") == [challenger]
+    assert len(waiting(role=None)) == 2
+
+    repository.save_outcomes([batch(forecast, "o-1"), batch(challenger, "o-2")])
+
+    def found(**options: Any) -> list[str | None]:
+        return [item.outcome_id for item in repository.load_outcomes(**options)]
+
+    for options in ({}, {"scoring_only": True}, {"history": True}):
+        assert found(**options) == ["o-1"]
+        assert found(**options, role="challenger") == ["o-2"]
+        assert sorted(str(name) for name in found(**options, role=None)) == ["o-1", "o-2"]
+    assert found(forecast_id="forecast-challenger") == []
+    assert [row.outcome.outcome_id for row in repository.scoring_rows()] == ["o-1"]
+    [row] = repository.scoring_rows(role="challenger")
+    assert (row.outcome.outcome_id, row.forecast.experiment_id) == ("o-2", "e1")
+    spec = forecast.model_spec_version
+    assert len(repository.scoring_rows(model_spec_version=spec)) == 1
+    assert len(repository.scoring_rows(model_spec_version=spec, role=None)) == 2
 
 
 # --- T025: ghi cả bộ trong một transaction ---

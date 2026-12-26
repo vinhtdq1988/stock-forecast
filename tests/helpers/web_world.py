@@ -1,9 +1,9 @@
 """Dashboard chạy trong bộ nhớ trên dữ liệu mẫu: không mở cổng, không cần trình duyệt."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,12 +13,15 @@ from fastapi.testclient import TestClient
 from stock_analysis.adapters.storage.sqlite.repository import RequestRepository, SqliteRepository
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.ports import ChallengerRepository
 from stock_analysis.reporting.locales import load_locales
 from stock_analysis.web.app import DashboardContext, create_app
 from stock_analysis.web.auth import hash_password
 from stock_analysis.web.settings import DashboardCredentials
 from tests.helpers.clock import FakeClock
+from tests.helpers.learned import event, params, state
 from tests.helpers.pipeline_world import ROOT
+from tests.helpers.promotion_world import backtest_run, fill_ready
 from tests.helpers.report_world import (
     GENERATED_AT,
     SPEC,
@@ -35,6 +38,12 @@ SECRET = "khoa-ky-phien-mau-zq81-du-ba-muoi-hai-ky-tu"
 # Băm một lần cho cả tiến trình: mỗi lần băm tốn vài chục mili giây.
 PASSWORD_HASH = hash_password(PASSWORD)
 API_KEY_HASH = hash_password(API_KEY)
+CANDIDATE = "specUNGVIEN1"
+STATES = (
+    ("state-old", date(2024, 4, 30), (0.5, 0.3, 0.2)),
+    ("state-new", date(2024, 5, 31), (0.6, 0.25, 0.15)),
+)
+BACKTEST_REPORT = "# Báo cáo backtest\n\n| h5 | <b>0,41</b> |\n"
 
 
 @dataclass
@@ -46,6 +55,10 @@ class WebWorld:
     clock: FakeClock = field(default_factory=lambda: FakeClock(GENERATED_AT))
     repositories: list[SqliteRepository] = field(default_factory=list)
     with_login: bool = True
+    # Champion lúc xem; nhận kho của yêu cầu, như `AppContext.champion_version`.
+    champion_version: Callable[[ChallengerRepository], str] = lambda _repository: SPEC
+    # Mã mô hình mà một file phủ cho ra, như `AppContext.with_overlay(...).model_spec_version`.
+    overlay_version: Callable[[Mapping[str, Any]], str] = lambda _overlay: CANDIDATE
 
     @property
     def db_path(self) -> Path:
@@ -55,6 +68,10 @@ class WebWorld:
     def reports_dir(self) -> Path:
         return self.directory / "reports"
 
+    @property
+    def backtests_dir(self) -> Path:
+        return self.directory / "backtests"
+
     def seed(self, **options: Any) -> None:
         """Năm mã × hai khung, đã lưu vào kho."""
         repository = open_repository(self.db_path.parent)
@@ -62,6 +79,32 @@ class WebWorld:
             store(repository, options.pop("forecasts", None) or default_forecasts(), **options)
         finally:
             repository.close()
+
+    def seed_months(self) -> str:
+        """Ba tháng dự báo đã chấm, một challenger đủ điều kiện, hai mốc học và một lần backtest có
+        báo cáo. Trả mã lần backtest."""
+        repository = open_repository(self.db_path.parent)
+        run = backtest_run(CANDIDATE, SPEC)
+        try:
+            fill_ready(repository, champion=SPEC, spec=CANDIDATE, run=run)
+            for number, (name, cutoff, weights) in enumerate(STATES):
+                chosen = params(*weights)
+                repository.save_learned_state(
+                    state(
+                        name,
+                        model_spec_version=SPEC,
+                        cutoff=cutoff,
+                        params={"h5": chosen, "h20": chosen},
+                    ),
+                    [event(name, "created", number)],
+                )
+            repository.save_state_events([event(STATES[0][0], "approved", 5)])
+        finally:
+            repository.close()
+        report = self.backtests_dir / run.run_id / "report.md"
+        report.parent.mkdir(parents=True)
+        report.write_text(BACKTEST_REPORT, encoding="utf-8")
+        return run.run_id
 
     @contextmanager
     def open_repository(self) -> Iterator[SqliteRepository]:
@@ -81,7 +124,9 @@ class WebWorld:
                 clock=self.clock,
                 locales=load_locales(),
                 reports_dir=self.reports_dir,
-                current_version=SPEC,
+                backtests_dir=self.backtests_dir,
+                champion_version=self.champion_version,
+                overlay_version=self.overlay_version,
                 credentials=(
                     DashboardCredentials(USER, PASSWORD_HASH, SECRET, API_KEY_HASH)
                     if self.with_login

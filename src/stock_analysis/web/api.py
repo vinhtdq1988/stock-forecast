@@ -13,7 +13,9 @@ from pydantic import BaseModel, ConfigDict
 
 from stock_analysis.core.models import Language
 from stock_analysis.web import views
+from stock_analysis.web.comparison import comparison_payload, comparison_view
 from stock_analysis.web.context import DashboardContext
+from stock_analysis.web.history import history_payload, history_view
 
 API_PREFIX = "/api"
 
@@ -161,6 +163,71 @@ class ApprovalsAnswer(Answer):
     items: list[ApprovalItem]
 
 
+class HistoryItem(BaseModel):
+    """Một dự báo cạnh kết quả thực; `hit` chỉ có khi `status` là `ok`."""
+
+    forecast_id: str
+    symbol: str
+    as_of_date: date
+    horizon: str
+    label: str
+    score: float
+    calibrated: bool
+    model_spec_version: str | None
+    status: str
+    target_date: date | None
+    actual: str | None
+    period_return: float | None
+    hit: bool | None
+
+
+class HistoryAnswer(Answer):
+    """Một trang lịch sử, mới nhất trước."""
+
+    start: date | None
+    end: date | None
+    page: int
+    page_size: int
+    total: int
+    items: list[HistoryItem]
+
+
+class ComparedHorizon(BaseModel):
+    """Mức cải thiện Brier của challenger ở một khung; số dương là tốt hơn champion."""
+
+    horizon: str
+    sessions: int
+    pairs: int
+    enough: bool
+    improvement: float | None
+    ci: tuple[float, float] | None
+    p: float | None
+    significant: bool
+    block: int
+    samples: int
+
+
+class ComparisonItem(BaseModel):
+    """Một challenger đang chạy; `horizons` rỗng khi không so được."""
+
+    model_spec_version: str
+    experiment_id: str
+    after: date | None
+    min_sessions: int
+    margin: float
+    horizons: list[ComparedHorizon]
+
+
+class ComparisonAnswer(Answer):
+    """Champion hiện tại và các challenger đang chạy."""
+
+    champion_spec: str
+    page: int
+    page_size: int
+    total: int
+    items: list[ComparisonItem]
+
+
 class ItemsAnswer(Answer):
     """Danh sách bản ghi trong sổ (thí nghiệm, lần backtest), giữ nguyên trường của bản ghi."""
 
@@ -258,12 +325,43 @@ def create_router(context: DashboardContext, language: Callable[[Request], Langu
         with context.open_repository() as repository:
             view = views.approvals_view(
                 repository=repository,
-                config=config,
+                config=context.champion_config(repository),
                 calendar=context.calendar,
                 now=context.clock.now(),
-                current_version=context.current_version,
+                current_version=context.champion_version(repository),
             )
             return views.approvals_payload(view, language(request))
+
+    @router.get("/history", response_model=HistoryAnswer)
+    def history(
+        request: Request,
+        symbol: str | None = None,
+        start: Annotated[date | None, Query(alias="from")] = None,
+        end: Annotated[date | None, Query(alias="to")] = None,
+        page: Annotated[int, Query(ge=1)] = 1,
+    ) -> Any:
+        with context.open_repository() as repository:
+            view = history_view(
+                repository=repository, config=config, symbol=symbol, start=start, end=end, page=page
+            )
+            return history_payload(view, language(request))
+
+    @router.get("/comparison", response_model=ComparisonAnswer)
+    def comparison(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> Any:
+        with context.open_repository() as repository:
+            view = comparison_view(
+                repository=repository,
+                config=config,
+                calendar=context.calendar,
+                clock=context.clock,
+                champion_spec=context.champion_version(repository),
+            )
+            return comparison_payload(
+                view,
+                language(request),
+                page=page,
+                page_size=config.delivery.dashboard.page_size,
+            )
 
     @router.get("/experiments", response_model=ItemsAnswer)
     def experiments(request: Request) -> Any:

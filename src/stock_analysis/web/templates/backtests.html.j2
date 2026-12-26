@@ -1,0 +1,22 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('backtests.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('backtests.title') }}</h1>
+{% if view.items %}
+<div class="scroll"><table>
+<thead><tr><th>{{ t('backtests.created') }}</th><th>{{ t('backtests.run') }}</th><th>{{ t('backtests.experiment') }}</th><th>{{ t('backtests.model_spec') }}</th><th>{{ t('backtests.period') }}</th><th>{{ t('backtests.status') }}</th></tr></thead>
+<tbody>
+{% for run in view.items %}
+<tr><td>{{ run.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td><a href="/backtests/{{ run.run_id }}?lang={{ lang }}">{{ run.run_id[:8] }}</a></td><td>{{ run.experiment_id }}</td><td><code>{{ run.model_spec_version }}</code></td><td>{{ run.period }}</td><td>{% if run.status == 'ok' %}{{ t('backtests.ok') }}{% elif run.status == 'failed' %}{{ t('backtests.failed') }}{% else %}{{ t('backtests.partial') }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% elif not view.total %}
+<p>{{ t('backtests.empty') }}</p>
+{% endif %}
+{% if view.total %}
+<p>{{ t('paging.page', page=view.page, pages=view.pages, total=view.total) }}
+{% if view.page > 1 %} <a href="/backtests?page={{ [view.page - 1, view.pages]|min }}&amp;lang={{ lang }}">{{ t('paging.newer') }}</a>{% endif %}
+{% if view.page < view.pages %} <a href="/backtests?page={{ view.page + 1 }}&amp;lang={{ lang }}">{{ t('paging.older') }}</a>{% endif %}</p>
+{% endif %}
+{% endblock %}

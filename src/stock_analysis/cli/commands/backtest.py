@@ -11,6 +11,7 @@ from stock_analysis.cli.commands.analyze import run_with_disclaimer
 from stock_analysis.cli.composition import open_app
 from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, ErrorItem, JsonOption
+from stock_analysis.config.overlay import read_overlay
 from stock_analysis.core.models import EXPLORATION
 from stock_analysis.pipeline.backtest import BacktestOutcome, BacktestRequest, run_backtest
 from stock_analysis.reporting.backtest_report import percent
@@ -47,7 +48,30 @@ def _item(outcome: BacktestOutcome) -> dict[str, Any]:
         "holdout_remaining": outcome.holdout_remaining,
         "report_path": None if directory is None else str(Path(directory) / "report.md"),
         "ablation_path": _ablation_path(outcome),
+        "comparison": metrics.get("comparison"),
     }
+
+
+def _comparison_lines(outcome: BacktestOutcome) -> list[str]:
+    """So với champion hiện tại; mức cải thiện dương nghĩa là ứng viên tốt hơn."""
+    comparison = outcome.metrics.get("comparison")
+    if comparison is None:
+        return []
+    lines = [
+        f"So với champion {comparison['champion_spec']} (Brier, ngưỡng p "
+        f"{comparison['threshold']:.2g} sau {comparison['n_variants_total']} biến thể):"
+    ]
+    for name, found in comparison["horizons"].items():
+        if found["improvement"] is None or found["ci"] is None:
+            lines.append(f"  {name}: không có dự báo nào ghép cặp được")
+            continue
+        low, high = found["ci"]
+        verdict = "có ý nghĩa" if found["significant"] else "chưa có ý nghĩa"
+        lines.append(
+            f"  {name}: cải thiện {found['improvement']:+.4f} (khoảng {low:+.4f} đến "
+            f"{high:+.4f}), p = {found['p']:.2g}, {verdict}; {found['sessions']} phiên"
+        )
+    return lines
 
 
 def _ablation_path(outcome: BacktestOutcome) -> str | None:
@@ -106,7 +130,7 @@ def _lines(outcome: BacktestOutcome) -> list[str]:
         lines.append(f"result_hash: {run.result_hash}")
     if run.artifacts_path is not None:
         lines.append(f"Báo cáo: {Path(run.artifacts_path) / 'report.md'}")
-    return lines + _ablation_lines(outcome)
+    return lines + _comparison_lines(outcome) + _ablation_lines(outcome)
 
 
 def fill_result(result: CommandResult, outcome: BacktestOutcome) -> None:
@@ -184,6 +208,17 @@ def backtest(
             ),
         ),
     ] = None,
+    overlay: Annotated[
+        Path | None,
+        typer.Option(
+            "--overlay",
+            help=bilingual(
+                "File phủ của mô hình ứng viên; đo cùng champion hiện tại trên cùng dữ liệu.",
+                "Overlay file of a candidate model; measured next to the current champion on the "
+                "same data.",
+            ),
+        ),
+    ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
@@ -198,7 +233,9 @@ def backtest(
         with open_app(config) as context:
             context.repository.migrate()
             outcome = run_backtest(
-                context.backtest_setup(chosen),
+                context.backtest_setup(chosen)
+                if overlay is None
+                else context.challenger_backtest_setup(read_overlay(overlay)),
                 repository=context.repository,
                 artifacts=context.artifact_store(),
                 calendar=context.calendar,

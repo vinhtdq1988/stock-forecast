@@ -5,12 +5,13 @@ tiếp nên không bao giờ là dự báo thật; `build_health` vẫn coi phi�
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
+from stock_analysis.config.schema import AppConfig
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError
@@ -68,8 +69,9 @@ class RerunResult:
 
 
 def run_rerun(
-    setup: AnalysisSetup,
+    setup_for: Callable[[date], AnalysisSetup],
     *,
+    config: AppConfig,
     source: MarketDataSource,
     repository: EvaluationRepository,
     sources: ActionSources,
@@ -88,8 +90,10 @@ def run_rerun(
     `end` không được sau phiên gần nhất. Một ngày lỗi (ví dụ thiếu file) không chặn các ngày khác.
     Bước `monitor` chỉ chạy với phiên gần nhất, vì cảnh báo nói về hiện tại. Bước `learn` không
     chạy ở ngày nào; `run_daily` ghi rõ là đã bỏ qua khi `backfill=True`.
+
+    `setup_for` trả mô hình champion của một phiên. Mọi ngày được hỏi trước khi chạy ngày đầu, nên
+    champion sai cấu hình dừng cả lệnh khi chưa ghi gì.
     """
-    config = setup.config
     latest = latest_session(clock, calendar, config)
     if start > end:
         raise ConfigError(f"--from {start} sau --to {end}")
@@ -99,6 +103,8 @@ def run_rerun(
     if not days:
         raise ConfigError(f"Từ {start} đến {end} không có phiên giao dịch nào")
 
+    setups = {day: setup_for(day) for day in days}
+
     results: list[RerunDay] = []
     for day in days:
         run_id = run_context.start_run()
@@ -106,7 +112,7 @@ def run_rerun(
         entry = RerunDay(day, run_id)
         try:
             entry.daily = run_daily(
-                setup,
+                setups[day],
                 source=source,
                 repository=repository,
                 sources=sources,

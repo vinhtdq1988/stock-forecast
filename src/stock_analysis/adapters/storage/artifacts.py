@@ -14,6 +14,7 @@ from typing import Any
 import pandas as pd
 
 _FORECASTS = "forecasts.parquet"
+_LEARNED = "learned_forecasts.parquet"
 _METRICS = "metrics.json"
 _CONFIG = "config.yaml"
 _REPORT = "report.md"
@@ -55,9 +56,11 @@ class FileArtifactStore:
         figures: Mapping[str, bytes],
         signals: pd.DataFrame | None = None,
         extra_reports: Mapping[str, str] | None = None,
+        learned_forecasts: pd.DataFrame | None = None,
     ) -> str:
         """`signals` ghi thành `signals.parquet`; `extra_reports` là `{tên file: nội dung}`, ví
-        dụ `ablation.md`. Cả hai không vào `result_hash`."""
+        dụ `ablation.md`. `learned_forecasts` ghi thành `learned_forecasts.parquet`. Cả ba không
+        vào `result_hash`."""
         target = self.backtest_dir(run_id)
         if target.exists():
             raise FileExistsError(f"Đã có kết quả của lần chạy {run_id}: {target}")
@@ -72,6 +75,8 @@ class FileArtifactStore:
             self._write(temporary / _REPORT, report)
             if signals is not None:
                 signals.to_parquet(temporary / _SIGNALS, index=False)
+            if learned_forecasts is not None:
+                learned_forecasts.to_parquet(temporary / _LEARNED, index=False)
             for name, text in (extra_reports or {}).items():
                 self._write(temporary / name, text)
             if figures:
@@ -88,7 +93,15 @@ class FileArtifactStore:
         path.write_text(text, encoding="utf-8", newline="\n")
 
     def load_forecasts(self, run_id: str) -> pd.DataFrame:
-        frame = pd.read_parquet(self.backtest_dir(run_id) / _FORECASTS)
+        return self._table(run_id, _FORECASTS)
+
+    def load_learned_forecasts(self, run_id: str) -> pd.DataFrame | None:
+        if not (self.backtest_dir(run_id) / _LEARNED).is_file():
+            return None
+        return self._table(run_id, _LEARNED)
+
+    def _table(self, run_id: str, name: str) -> pd.DataFrame:
+        frame = pd.read_parquet(self.backtest_dir(run_id) / name)
         if "as_of_date" in frame and len(frame):
             frame["as_of_date"] = [
                 day if isinstance(day, date) else pd.Timestamp(day).date()

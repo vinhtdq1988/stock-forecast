@@ -9,9 +9,11 @@ from stock_analysis.adapters.storage.sqlite import migrator
 from stock_analysis.adapters.storage.sqlite.actions import SqliteActions
 from stock_analysis.adapters.storage.sqlite.alerts import SqliteAlerts
 from stock_analysis.adapters.storage.sqlite.bars import SqliteBars
-from stock_analysis.adapters.storage.sqlite.experiments import SqliteExperiments
+from stock_analysis.adapters.storage.sqlite.challengers import SqliteChallengers
+from stock_analysis.adapters.storage.sqlite.extra_data import SqliteExtraData
 from stock_analysis.adapters.storage.sqlite.learned import SqliteLearnedStates
 from stock_analysis.adapters.storage.sqlite.monitoring import SqliteMonitoring
+from stock_analysis.adapters.storage.sqlite.notifications import SqliteNotifications
 from stock_analysis.adapters.storage.sqlite.outcomes import SqliteOutcomes
 from stock_analysis.adapters.storage.sqlite.quality import SqliteQuality
 from stock_analysis.adapters.storage.sqlite.reconciliations import SqliteReconciliations
@@ -26,12 +28,14 @@ class SqliteRepository(
     SqliteActions,
     SqliteQuality,
     SqliteOutcomes,
-    SqliteExperiments,
+    SqliteChallengers,
     SqliteAlerts,
+    SqliteNotifications,
     SqliteScorecards,
     SqliteReconciliations,
     SqliteLearnedStates,
     SqliteMonitoring,
+    SqliteExtraData,
 ):
     """Kho dữ liệu trên một file SQLite."""
 

@@ -1,7 +1,7 @@
 """`run_evaluate` end-to-end trên dữ liệu giả: chấm lần đầu, chạy lại, chờ dữ liệu, nghi vấn."""
 
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -9,10 +9,12 @@ import pandas as pd
 import pytest
 
 from stock_analysis.backtest.baselines import BASELINES
-from stock_analysis.core.models import QualityIssue
+from stock_analysis.core import run_context
+from stock_analysis.core.models import Experiment, QualityIssue
 from stock_analysis.pipeline import evaluate as evaluate_module
+from stock_analysis.pipeline.analyze import run_analyze
 from stock_analysis.reporting import disclaimer
-from tests.helpers.backtest_world import BacktestWorld
+from tests.helpers.backtest_world import NOW, BacktestWorld
 from tests.helpers.clock import VIETNAM
 from tests.helpers.evaluation_world import (
     FORECAST_DAYS,
@@ -81,6 +83,71 @@ def test_the_first_run_scores_every_mature_forecast_with_five_baselines(
         assert len(world.repository.load_signal_outcomes(outcome.outcome_id or "")) == 3
     assert (result.scored, result.pending) == (MATURE, PENDING)
     assert (result.unevaluable, result.suspect, result.superseded) == (0, 0, 0)
+
+
+def shadow_day(world: BacktestWorld, day: date) -> None:
+    """Dự báo challenger của `day`, tạo ngay tối hôm đó. File phủ không đổi xác suất."""
+    world.clock.set(datetime.combine(day, time(20, 0), tzinfo=VIETNAM))
+    run_context.start_run()
+    context = world.context().with_overlay({"aggregator": {"p_min": 0.5}})
+    world.repository.create_experiment(
+        Experiment(experiment_id="thu", registered_at=NOW, hypothesis="h", success_criteria="c")
+    )
+    run_analyze(
+        context.analysis_setup(),
+        repository=world.repository,
+        calendar=context.calendar,
+        clock=world.clock,
+        manual=context.manual_actions(),
+        as_of=day,
+        role="challenger",
+        experiment_id="thu",
+        step="challenger:thu",
+    )
+    world.clock.set(NOW)
+
+
+def test_challengers_are_scored_like_the_champion_but_not_counted(world: BacktestWorld) -> None:
+    shadow_day(world, EARLY)
+
+    result = evaluate(world)
+
+    assert (result.scored, result.pending) == (MATURE, PENDING)
+    repository = world.repository
+    mine = repository.load_forecasts(role="challenger")
+    outcomes = {o.forecast_id: o for o in repository.load_outcomes(role=None)}
+    champion = {(f.symbol, f.horizon): f for f in repository.load_forecasts(as_of=EARLY)}
+    assert len(mine) == 4
+    for forecast in mine:
+        found = outcomes[forecast.forecast_id or ""]
+        other = outcomes[champion[forecast.symbol, forecast.horizon].forecast_id or ""]
+        assert (found.status, found.actual, found.thr) == ("ok", other.actual, other.thr)
+        assert found.brier == pytest.approx(other.brier)
+        assert len(repository.load_baseline_outcomes(found.outcome_id or "")) == len(BASELINES)
+
+    before = count(world, "forecast_outcomes")
+    evaluate(world)
+    assert count(world, "forecast_outcomes") == before
+
+
+def test_a_challenger_that_cannot_be_scored_does_not_fail_the_champion(
+    world: BacktestWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shadow_day(world, EARLY)
+    original = evaluate_module.score_forecast
+
+    def broken(forecast: Any, *args: Any, **kwargs: Any) -> Any:
+        if forecast.role == "challenger":
+            raise RuntimeError("hỏng")
+        return original(forecast, *args, **kwargs)
+
+    monkeypatch.setattr(evaluate_module, "score_forecast", broken)
+
+    result = evaluate(world)
+
+    assert (result.failed, result.scored) == ([], MATURE)
+    assert world.repository.load_outcomes(role="challenger") == []
+    assert any("challenger" in text for text in result.warnings)
 
 
 def test_a_forecast_not_yet_mature_has_no_outcome_and_is_listed_with_a_reason(

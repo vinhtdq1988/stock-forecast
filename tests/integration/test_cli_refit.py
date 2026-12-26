@@ -11,6 +11,7 @@ from typer.testing import CliRunner, Result
 from stock_analysis.cli.app import app
 from tests.helpers.backtest_world import BacktestWorld
 from tests.helpers.learning_world import REFITS, evening, learning_world
+from tests.helpers.ml_learning import open_ml_challenger
 
 
 @pytest.fixture
@@ -45,6 +46,32 @@ def test_a_refit_leaves_a_state_waiting_and_the_json_is_valid(world: BacktestWor
     assert payload["items"][0]["outcome"] == "candidate"
     assert payload["items"][0]["state_id"] == state.state_id
     assert payload["items"][0]["guards"]
+
+
+def test_one_challenger_can_be_refitted(world: BacktestWorld) -> None:
+    """Spec 003, US2: `--spec` chọn challenger, champion không bị đụng tới."""
+    world.clock.set(evening(REFITS[0]))
+    spec = open_ml_challenger(world)
+
+    tried = refit(world, "--spec", spec, "--dry-run")
+
+    assert tried.exit_code == 0, tried.output
+    assert "ml_trend" in tried.stdout
+    assert world.repository.load_learned_states() == []
+    assert world.repository.load_state_events() == []
+    assert world.repository.load_monitor_events() == []
+    assert world.repository.list_alerts() == []
+
+    assert refit(world, "--spec", spec).exit_code == 0
+    [state] = world.repository.load_learned_states()
+    assert state.model_spec_version == spec
+
+
+def test_an_unknown_challenger_is_refused(world: BacktestWorld) -> None:
+    result = refit(world, "--spec", "khong-co")
+
+    assert result.exit_code == 2
+    assert "khong-co" in result.output
 
 
 def test_learning_switched_off_is_said_clearly(world: BacktestWorld) -> None:

@@ -48,6 +48,7 @@ data_source:
   primary: csv_cafef
   fallback: []
   refetch_sessions: 5            # số phiên gần nhất luôn lấy lại từ nguồn API (FR-020)
+  extra: {enabled: false, source: null, lookback_days: 30}   # khối ngoại, độ rộng toàn sàn, số liệu quý; chưa có nguồn được xác nhận (spec 003)
   csv_cafef:
     auto_download: true          # tự kiểm tra và tải sau mỗi phiên; false = chỉ nạp tay
     base_url: "https://cafef1.mediacdn.vn/data/ami_data"
@@ -176,12 +177,28 @@ monitoring:
   min_effective_samples: 30
   drift: {window: 60, quantile: 0.99, consecutive_sessions: 5, revision_lookback: 5}   # giá trị khởi điểm
   safe_mode: {enabled: true, fallback: previous_state}   # previous_state | equal_weights; chỉ có tác dụng khi learning.enabled
+  sequential:                    # cảnh báo mô hình kém dần (CUSUM); cần chạy `sa monitor calibrate` trước
+    enabled: true
+    arl0_sessions: 500           # số phiên trung bình giữa hai báo động giả của cả hệ thống
+    trigger_safe_mode: false     # chỉ có tác dụng khi learning.enabled
+# Thông báo đẩy, mặc định tắt. Token, mật khẩu và địa chỉ nằm ở biến môi trường, không nằm ở đây.
+alerting:
+  push:
+    enabled: false
+    min_severity: alert          # info | warn | alert
+    telegram: {enabled: false}
+    email: {enabled: false}
 explanation: {max_same_direction: 3, max_opposing: 2}   # số lý do cùng hướng và ngược hướng trong câu giải thích
 delivery: {language: vi, dashboard: {session_hours: 12, cookie_secure: true, login_max_attempts: 5, login_window_minutes: 10, page_size: 50}}   # ngôn ngữ mặc định: vi | en; dashboard: hạn phiên (giờ), cookie Secure, giới hạn đăng nhập sai (số lần, số phút), cỡ trang API. Mật khẩu và khóa nằm ở biến môi trường
 # Sao lưu ra ngoài máy chủ. Địa chỉ và mật khẩu kho nằm ở biến môi trường, không nằm ở đây.
 backup: {enabled: false, every_hours: 24, max_age_hours: 36, keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
 significance: {alpha: 0.05, correction: holm, min_occurrences: 30, permutations: 2000}   # kiểm định ý nghĩa (ablation, mô hình nến): mức sai toàn nhóm, cách hiệu chỉnh, số lần xuất hiện tối thiểu, số lần hoán vị khối
 sensitivity: {oos_windows: 2, max_is_oos_gap: 0.05, stable_band: 0.01, min_stable_share: 0.25, max_param_ratio: 0.01}   # độ nhạy tham số: giá trị khởi điểm, chưa hiệu chỉnh
+# Chạy shadow và promotion mô hình (spec 003). δ và số phiên được chụp khi đăng ký thí nghiệm.
+champion_challenger:
+  max_challengers: 3
+  min_shadow_sessions: 60        # số phiên đã chấm tối thiểu, tính riêng từng khung
+  non_inferiority_margin: 0.0    # δ: mức Brier được phép kém hơn champion
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 ```
 
@@ -200,6 +217,10 @@ logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 - `holidays_vn.yaml` phải phủ cả khoảng dữ liệu. Khi cần một ngày ngoài `valid_from`–`valid_through`, lệnh dừng với thông báo cần bổ sung lịch.
 - Thiếu hoặc sai một mục trong `corporate_actions.yaml` chỉ gây cảnh báo, không làm dừng chương trình ([data-model.md](../data-model.md)). Chỉ khi file không đọc được dưới dạng YAML thì mới dừng với mã thoát 2.
 
+- `alerting.push`: một kênh chỉ gửi khi cả `alerting.push.enabled` và `enabled` của kênh đều là `true`. Kênh đang bật mà thiếu biến môi trường thì `sa config validate` báo tên biến, không in giá trị. Tên các biến ở [server.env.example](../../../deploy/server.env.example).
+- `data_source.extra`: `source` là `id` của một nguồn có khai báo `extra_data()`. Bật mà chưa có nguồn, hoặc nguồn lỗi, thì chỉ mở cảnh báo `extra_data_missing`; phiên vẫn chạy. Mục này không làm đổi `model_spec_version`.
+- `monitoring.sequential` và `alerting` không làm đổi `model_spec_version`.
+
 ## Ngưỡng phải đăng ký trước backtest
 
 `quality.*`, `analysis.history_start`, `aggregator.min_signals`, `aggregator.p_min`, `aggregator.agreement_min`, `dead_zone` của phương pháp `trend`, `labels.*`, và mọi khóa của `backtest` trừ `workers`, `seed`. Từ đợt US5 thêm `significance.*` (`alpha`, `correction`, `min_occurrences`, `permutations`); thí nghiệm đăng ký trước đợt này không có các khóa đó và không bị từ chối vì thiếu chúng.
@@ -209,6 +230,8 @@ logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 Từ đợt US6 thêm các số của rào chắn tự học: `learning.*` trừ `enabled`, `auto_apply` và `approval_reminder_sessions`. Thí nghiệm cũ không bị từ chối vì thiếu chúng.
 
 `learning`: `shrinkage` từ 0 đến 1; `weight_bounds` có dạng `[thấp, cao]` với 0 ≤ thấp < cao ≤ 1; các số còn lại không âm. Mục này chỉ được băm vào `model_spec_version` khi `enabled: true`, trừ `approval_reminder_sessions`. Đổi mục `monitoring` không đổi `model_spec_version`. Mọi số trong `learning` và `monitoring.drift` là giá trị khởi điểm, **chưa hiệu chỉnh** trên dữ liệu thật.
+
+Từ spec 003 thêm hai số của cổng promotion: `champion_challenger.min_shadow_sessions` và `champion_challenger.non_inferiority_margin` (δ). Mức ý nghĩa của cổng là `significance.alpha`, vốn đã phải đăng ký. Cổng promotion luôn dùng giá trị trong bản đăng ký. Thí nghiệm cũ thiếu hai khóa này vẫn chạy backtest được, nhưng không dùng để bật challenger. Mục `champion_challenger` không làm đổi `model_spec_version`.
 
 `seed` cũng được chụp lại. Đổi `seed` không bị từ chối, nhưng báo cáo phải nêu, vì thử nhiều seed có thể làm đổi một kết luận sát ngưỡng.
 

@@ -11,6 +11,7 @@ import pytest
 from stock_analysis.adapters.storage.artifacts import FileArtifactStore
 from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.learned import GuardResult, SafeModeEvent
 from stock_analysis.core.models import Contribution, KeyLevels, Reason, Signal
 from stock_analysis.pipeline.scorecard import run_scorecard
@@ -33,6 +34,7 @@ from stock_analysis.web.views import (
     monitor_payload,
     overview_view,
     performance_view,
+    promotion_candidates,
     scorecard_payload,
     symbol_view,
     symbols_payload,
@@ -41,6 +43,7 @@ from tests.helpers.backtest_frames import forecasts as scoring_frame
 from tests.helpers.clock import FakeClock
 from tests.helpers.learned import event, params, state
 from tests.helpers.pipeline_world import ROOT
+from tests.helpers.promotion_world import fill_ready
 from tests.helpers.report_world import (
     GENERATED_AT,
     PREVIOUS,
@@ -405,6 +408,44 @@ def test_a_waiting_state_shows_its_cutoff_weight_changes_guards_and_waiting_time
     ]
     assert item["command"].startswith("sa state approve waiting")
     assert approvals(repository, enabled=False).items == ()
+
+
+CANDIDATE = "specUNGVIEN1"
+
+
+def candidates(repository: SqliteRepository, version: Any = lambda _overlay: CANDIDATE) -> Any:
+    return promotion_candidates(
+        repository=repository,
+        config=config(),
+        calendar=CALENDAR,
+        clock=FakeClock(GENERATED_AT),
+        champion_spec=SPEC,
+        overlay_version=version,
+    )
+
+
+def test_a_challenger_that_meets_the_conditions_is_shown_with_its_command(
+    repository: SqliteRepository,
+) -> None:
+    fill_ready(repository, champion=SPEC, spec=CANDIDATE)
+
+    [found] = candidates(repository)
+
+    assert (found.model_spec_version, found.experiment_id) == (CANDIDATE, "ung-vien")
+    assert found.command == f'sa promote --spec {CANDIDATE} --confirm --note "..."'
+    assert set(found.sessions) == {"h5", "h20"}
+
+
+def test_a_challenger_missing_a_condition_is_not_offered(repository: SqliteRepository) -> None:
+    fill_ready(repository, champion=SPEC, spec=CANDIDATE)
+
+    def broken(_overlay: Any) -> str:
+        raise ConfigError("file phủ không còn hợp lệ")
+
+    assert candidates(repository, lambda _overlay: "specLECH") == ()
+    assert candidates(repository, broken) == ()
+    repository.raise_alert("degradation", "h5", "kém đi", at=GENERATED_AT)
+    assert candidates(repository) == ()
 
 
 def test_without_a_state_in_use_the_weights_are_compared_with_the_configuration(

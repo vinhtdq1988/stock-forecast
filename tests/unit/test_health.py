@@ -4,11 +4,14 @@ from collections.abc import Sequence
 from datetime import date, datetime, time
 from typing import Any
 
+from stock_analysis.cli.commands.health import fill_health
+from stock_analysis.cli.output import CommandResult
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.models import RunRecord, RunStatus
 from stock_analysis.pipeline.auto_decision import SymbolFacts
 from stock_analysis.pipeline.health import HealthReport, SessionHealth, build_health
 from stock_analysis.pipeline.session_state import daily_message
+from stock_analysis.pipeline.success_rate import SuccessRate
 from tests.helpers.clock import VIETNAM
 from tests.helpers.pipeline_world import ROOT
 
@@ -232,6 +235,58 @@ def test_without_a_start_there_is_nothing_to_list() -> None:
 
     assert report.sessions == []
     assert report.start is None
+
+
+def test_the_success_rate_splits_first_tries_retries_and_failures() -> None:
+    retried = [
+        daily(FRIDAY, "failed", text="lỗi nguồn").model_copy(
+            update={"started_at": at(FRIDAY, 21, 50)}
+        ),
+        daily(FRIDAY).model_copy(update={"started_at": at(FRIDAY, 23)}),
+    ]
+    complete: dict[tuple[date, str], Sequence[str]] = {
+        (THURSDAY, OLD): SYMBOLS,
+        (FRIDAY, OLD): SYMBOLS,
+    }
+
+    # 10 giờ thứ Ba: thứ Hai đã quá hạn và bị lỡ, thứ Bảy và Chủ nhật không phải phiên.
+    report = health(at(TUESDAY, 10), [daily(THURSDAY), *retried], complete)
+
+    assert report.success == SuccessRate(first_try=1, after_retry=1, failed=1)
+
+
+def test_a_session_that_can_still_be_run_is_not_counted_yet() -> None:
+    report = health(at(MONDAY, 8), [], start=FRIDAY)
+
+    assert of(report, FRIDAY).status == "waiting"
+    assert report.success.rate is None
+
+
+def test_the_command_shows_the_rate_in_text_and_json() -> None:
+    report = health(at(MONDAY, 10), [daily(THURSDAY)], {(THURSDAY, OLD): SYMBOLS})
+    result = CommandResult("run-1")
+
+    fill_health(result, report)
+
+    assert result.items[0]["success"] == {
+        "sessions": 2,
+        "first_try": 1,
+        "after_retry": 0,
+        "failed": 1,
+        "rate": 0.5,
+    }
+    [line] = [line for line in result.lines if "thành công" in line]
+    assert "1/2" in line
+    assert "50" in line
+
+
+def test_the_command_says_so_when_no_session_can_be_counted() -> None:
+    result = CommandResult("run-1")
+
+    fill_health(result, health(at(MONDAY, 10), [], start=None))
+
+    assert result.items[0]["success"]["rate"] is None
+    assert any("chưa có phiên nào" in line for line in result.lines)
 
 
 def test_missing_and_failed_sessions_are_the_problems() -> None:

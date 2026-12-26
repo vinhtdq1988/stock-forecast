@@ -18,16 +18,21 @@ import pandas as pd
 import pytest
 
 from stock_analysis.aggregators.frame import FRAME_VERSION
+from stock_analysis.aggregators.meta_model import META_FEATURE_VERSION, meta_names
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.adjustment.series import adjust_series
 from stock_analysis.core.analyzer import run_analyzers
 from stock_analysis.core.context import AnalysisContext
 from stock_analysis.core.forecasting import ForecastModel, forecast_days
 from stock_analysis.core.labels import LABELS_VERSION, make_labels
+from stock_analysis.core.learned import LearnedParams
 from stock_analysis.core.models import CorporateAction, Instrument, Signal
+from stock_analysis.core.ports import AggregatorExtras
 from stock_analysis.indicators.engine import IndicatorEngine
 from stock_analysis.registry import default_registry
+from tests.helpers.extra_data import full_extra
 from tests.helpers.indicators import load_builtin_plugins
+from tests.helpers.ml_world import model as fixed_model
 from tests.helpers.pipeline_world import SYMBOLS, World, create_world
 from tests.helpers.signals import signal
 
@@ -149,9 +154,14 @@ def _signal(item: Signal) -> dict[str, Any]:
 
 def _analyzers(data: _Data) -> Snapshot:
     model = _model(data, enabled_only=False)
-    result: Snapshot = {
-        f"analyzer:{a.id}": {"version": a.version, "values": {}} for a in model.analyzers
-    }
+    # `ml_trend` không có trong cấu hình gốc và cần mô hình, nên thêm riêng với một mô hình cố định.
+    learner = default_registry.create("analyzer", "ml_trend", {"top_features": 1})
+    analyzers = (*model.analyzers, learner)
+    # Mọi đặc trưng đều có hệ số khác 0, nên đổi cách tính một đặc trưng là lộ ra ngay.
+    up = tuple((position + 1) / 100 for position in range(10))
+    coefficients = (up, (0.0,) * 10, tuple(-value for value in up))
+    models = {"h5": fixed_model(date(2019, 12, 31), coefficients=coefficients)}
+    result: Snapshot = {f"analyzer:{a.id}": {"version": a.version, "values": {}} for a in analyzers}
     for symbol in SYMBOLS:
         for day in ANALYSIS_DAYS:
             ctx = AnalysisContext.from_raw(
@@ -164,15 +174,40 @@ def _analyzers(data: _Data) -> Snapshot:
                 actions=data.actions[symbol],
                 index_bars=data.index,
                 indicators=model.indicators,
+                models=models,
             )
             assert ctx.bars["date"].iloc[-1].date() == day, (symbol, day)
-            outcome = run_analyzers(model.analyzers, ctx)
+            outcome = run_analyzers(analyzers, ctx)
             assert not outcome.errors, outcome.errors
             # `quant` cần 250 phiên; mốc sớm nhất của dữ liệu mẫu chưa đủ nên được phép bỏ qua.
             assert set(outcome.skipped) <= {"quant"}, outcome.skipped
             for item in outcome.signals:
                 values = result[f"analyzer:{item.analyzer_id}"]["values"]
                 values[f"{symbol} {day} {item.horizon}"] = _signal(item)
+    return result
+
+
+def _extra_analyzers(data: _Data) -> Snapshot:
+    """Hai phương pháp dùng dữ liệu bổ sung, đo trên một mã và một ngày với dữ liệu cố định."""
+    bars = data.bars["MBB"]
+    bars = bars[bars["date"] >= pd.Timestamp(data.config.analysis.history_start)]
+    ctx = AnalysisContext.from_raw(
+        symbol="MBB",
+        as_of=AS_OF,
+        horizons=tuple(data.config.labels.horizons),
+        bars=bars,
+        actions=data.actions["MBB"],
+        index_bars=data.index,
+        indicators=IndicatorEngine(data.config.indicators),
+        extra=full_extra([day.date() for day in bars["date"]], net=1e10),
+    )
+    result: Snapshot = {}
+    for name in ("fundamental", "market_context"):
+        analyzer = default_registry.create("analyzer", name, {})
+        result[f"analyzer:{name}"] = {
+            "version": analyzer.version,
+            "values": {f"MBB {AS_OF} {s.horizon}": _signal(s) for s in analyzer.analyze(ctx)},
+        }
     return result
 
 
@@ -183,12 +218,34 @@ def _aggregator(data: _Data) -> Snapshot:
         signal("volatility_breakout", -1, 1.0, 0.5),
     ]
     model = _model(data, enabled_only=True)
-    combination = model.aggregator.combine(signals, model.weights)
+    # Hai cách tổng hợp đang tắt cần tham số đã học, nên dùng tham số cố định.
+    names = meta_names(sorted(model.weights))
+    up = tuple((position + 1) / 10 for position in range(len(names)))
+    zeros = (0.0,) * len(names)
+    params = LearnedParams(
+        weights=dict(model.weights),
+        meta_model=fixed_model(
+            feature_version=META_FEATURE_VERSION,
+            features=names,
+            means=zeros,
+            scales=(1.0,) * len(names),
+            coefficients=(up, zeros, tuple(-value for value in up)),
+        ),
+        regime_weights={"trending_up": {"trend": 0.6, "momentum": 0.3, "volatility_breakout": 0.1}},
+    )
+    extras = AggregatorExtras("trending_up", params)
+    found = {model.aggregator.id: model.aggregator.combine(signals, model.weights)}
+    versions = {model.aggregator.id: model.aggregator.version}
+    for name in ("meta_model", "regime_weighted"):
+        aggregator = default_registry.create("aggregator", name, {})
+        found[name] = aggregator.combine(signals, model.weights, extras)
+        versions[name] = aggregator.version
     return {
-        f"aggregator:{model.aggregator.id}": {
-            "version": model.aggregator.version,
+        f"aggregator:{name}": {
+            "version": versions[name],
             "values": combination.model_dump(mode="json"),
         }
+        for name, combination in found.items()
     }
 
 
@@ -238,6 +295,7 @@ def build_snapshot(directory: Path) -> Snapshot:
             "labels": _labels(data),
             **_indicators(data),
             **_analyzers(data),
+            **_extra_analyzers(data),
             **_aggregator(data),
         }
         versions = ",".join(

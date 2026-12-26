@@ -65,6 +65,11 @@ MismatchKind = Literal["missing_day", "price_mismatch", "inferred"]
 # Hướng của một phương pháp: tăng, không có hướng, giảm.
 Direction = Literal[-1, 0, 1]
 ForecastLabel = Literal["UP", "SIDEWAYS", "DOWN"]
+# `champion`: mô hình của đầu ra chính; `challenger`: mô hình chạy shadow để so.
+ForecastRole = Literal["champion", "challenger"]
+# Chế độ thị trường (spec 003, FR-011).
+Regime = Literal["trending_up", "trending_down", "ranging", "high_vol"]
+REGIMES: tuple[Regime, ...] = ("trending_up", "trending_down", "ranging", "high_vol")
 ExperimentStatus = Literal["registered", "locked", "closed"]
 Decision = Literal["accepted", "rejected", "inconclusive"]
 BacktestStatus = Literal["ok", "partial", "failed"]
@@ -414,11 +419,15 @@ class Forecast(Model):
     label_rule: LabelRule
     ref_close: _Price
     data_cutoff: date
-    # Ba trường của tự học (US6): mặc định như khi tự học tắt. Chưa có challenger.
+    # Ba trường của tự học (US6): mặc định như khi tự học tắt.
     calibrated: bool = False
     safe_mode: bool = False
-    role: Literal["champion"] = "champion"
     learned_state_version: str | None = Field(default=None, min_length=1)
+    # Challenger chạy shadow luôn gắn với một thí nghiệm đã đăng ký; champion thì không.
+    role: ForecastRole = "champion"
+    experiment_id: str | None = Field(default=None, min_length=1)
+    # Trống khi cách tổng hợp không dùng chế độ thị trường, hoặc chỉ số chưa đủ lịch sử.
+    regime: Regime | None = None
 
     forecast_id: str | None = None
     run_id: str | None = None
@@ -435,6 +444,12 @@ class Forecast(Model):
     @model_validator(mode="after")
     def _total(self) -> Self:
         _require_total_of_one((self.p_up, self.p_side, self.p_down))
+        return self
+
+    @model_validator(mode="after")
+    def _only_a_challenger_has_an_experiment(self) -> Self:
+        if (self.role == "challenger") != (self.experiment_id is not None):
+            raise ValueError("challenger phải có experiment_id, champion thì không")
         return self
 
     @model_validator(mode="after")
@@ -659,6 +674,12 @@ AlertKind = Literal[
     "data_revised",
     "drift",
     "safe_mode",
+    "degradation",
+    "degradation_warn",
+    "challenger_failed",
+    "training_failed",
+    "notify_failed",
+    "extra_data_missing",
 ]
 AlertStatus = Literal["open", "resolved"]
 # `auto`: hết điều kiện; `ack`: người dùng xác nhận.

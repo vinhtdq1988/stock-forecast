@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
+from stock_analysis.aggregators.frame import FRAME_VERSION
+from stock_analysis.cli.composition import load_builtin_plugins
 from stock_analysis.config.schema import AppConfig, parse_config
 from stock_analysis.config.version import (
     config_version,
@@ -15,6 +17,9 @@ from stock_analysis.config.version import (
     read_versioned_files,
     snapshot,
 )
+from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
+from stock_analysis.core.labels import LABELS_VERSION
+from stock_analysis.registry import default_registry
 
 CONTRACT = (
     Path(__file__).resolve().parents[2]
@@ -169,6 +174,46 @@ def test_reminders_and_monitoring_never_change_the_learning_model() -> None:
         model_spec_version(learning(enabled=True, approval_reminder_sessions=9), COMPONENTS) == on
     )
     assert model_spec_version(config(data), COMPONENTS) == on
+
+
+def registered_components(found: AppConfig) -> list[str]:
+    """`id@version` như `AppContext.component_versions`, chỉ tính plugin có sẵn của dự án.
+
+    Test khác có thể đăng ký plugin giả trong cùng tiến trình, nên lọc theo module.
+    """
+    load_builtin_plugins()
+    used = {("aggregator", found.aggregator.id)}
+    used |= {("analyzer", item.id) for item in found.analyzers if item.enabled}
+    plugins = [
+        f"{entry.id}@{entry.version}"
+        for entry in default_registry.entries()
+        if (entry.kind == "indicator" or (entry.kind, entry.id) in used)
+        # Chỉ báo được bọc trong `IndicatorDefinition`, nên phải xem module của hàm bên trong.
+        and getattr(entry.factory, "function", entry.factory).__module__.startswith(
+            "stock_analysis."
+        )
+    ]
+    return [*plugins, LABELS_VERSION, ADJUSTMENT_VERSION, FRAME_VERSION]
+
+
+# Mã của champion đang tích lũy dự báo thật. Test này đỏ nghĩa là chuỗi dự báo đó sẽ bị cắt: hãy
+# bỏ thay đổi đã gây ra, đừng sửa mã ở đây.
+CHAMPION_SPECS = {False: "f8afede867e2", True: "fafcae0b9e44"}
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_default_champion_keeps_its_model_spec(enabled: bool) -> None:
+    found = learning(enabled=enabled)
+
+    assert model_spec_version(found, registered_components(found)) == CHAMPION_SPECS[enabled]
+
+
+def test_champion_challenger_does_not_change_the_model() -> None:
+    data = defaults()
+    data["champion_challenger"] = {"max_challengers": 1, "non_inferiority_margin": 0.01}
+
+    assert model_spec_version(config(data), COMPONENTS) == model_spec_version(config(), COMPONENTS)
+    assert config_version(config(data), FILES) != config_version(config(), FILES)
 
 
 @pytest.mark.parametrize("name", ["calendar", "corporate_actions"])

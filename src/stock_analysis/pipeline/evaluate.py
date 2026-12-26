@@ -36,6 +36,7 @@ from stock_analysis.core.errors import StockAnalysisError
 from stock_analysis.core.models import (
     Forecast,
     ForecastOutcome,
+    ForecastRole,
     Instrument,
     OutcomeBatch,
     RunRecord,
@@ -174,16 +175,17 @@ def _evidence(
 
 
 def _candidates(
-    run: _Run, symbol: str, revisions: Sequence[PriceRevision]
+    run: _Run, symbol: str, revisions: Sequence[PriceRevision], role: ForecastRole
 ) -> tuple[list[Forecast], dict[str, ForecastOutcome], set[str]]:
     """Dự báo cần chấm, kết quả hiện hành của các dự báo chấm lại, và mã những dự báo phải chấm lại
     vì nguồn sửa giá."""
     repository = run.repository
-    forecasts = repository.forecasts_without_outcome(symbol=symbol)
+    forecasts = repository.forecasts_without_outcome(symbol=symbol, role=role)
     if not run.rescore and not revisions:
         return forecasts, {}, set()
-    current = {o.forecast_id: o for o in repository.load_outcomes()}
-    scored = [f for f in repository.load_forecasts(symbol=symbol) if f.forecast_id in current]
+    current = {o.forecast_id: o for o in repository.load_outcomes(role=role)}
+    stored = repository.load_forecasts(symbol=symbol, role=role)
+    scored = [f for f in stored if f.forecast_id in current]
     # Kết quả đã là “nghi vấn” thì không cần chấm lại: nó đã ra khỏi thống kê chính.
     revised = {
         f.forecast_id or ""
@@ -197,7 +199,10 @@ def _candidates(
     return forecasts, current, revised
 
 
-def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) -> None:
+def _evaluate_symbol(
+    run: _Run, item: SymbolEvaluation, instrument: Instrument, role: ForecastRole = "champion"
+) -> None:
+    """Chấm các dự báo của một vai trò. Chỉ champion mở cảnh báo `data_revised`."""
     repository, setup = run.repository, run.setup
     symbol = instrument.symbol
     bars = repository.load_bars(symbol)
@@ -206,7 +211,7 @@ def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) 
         bars,
         tolerance=setup.config.evaluation.revision_tolerance,
     )
-    forecasts, current, revised = _candidates(run, symbol, revisions)
+    forecasts, current, revised = _candidates(run, symbol, revisions, role)
     if not forecasts:
         return
     evidence = _evidence(repository, instrument, bars, revisions)
@@ -245,7 +250,7 @@ def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) 
     # Ghi cả mã trong một transaction; chỉ khi ghi xong mới cộng số liệu.
     repository.save_outcomes(batches)
     marked = [b for b in batches if b.outcome.supersedes and b.outcome.forecast_id in revised]
-    if marked:
+    if marked and role == "champion":
         repository.raise_alert(
             "data_revised",
             symbol,
@@ -278,6 +283,21 @@ def _evaluate_symbol(run: _Run, item: SymbolEvaluation, instrument: Instrument) 
             item.unevaluable += 1
         else:
             item.suspect += 1
+
+
+def _evaluate_challengers(run: _Run, instrument: Instrument) -> str | None:
+    """Chấm dự báo challenger của mã, ngoài số tổng kết. Lỗi chỉ trả về lời cảnh báo."""
+    try:
+        _evaluate_symbol(run, SymbolEvaluation(instrument.symbol), instrument, "challenger")
+    except Exception as error:  # challenger lỗi không được làm hỏng kết quả của champion
+        logger.exception(
+            "không chấm được dự báo challenger", extra={"event": "evaluate_challenger_failed"}
+        )
+        return (
+            f"{instrument.symbol}: không chấm được dự báo của challenger: "
+            f"{type(error).__name__}: {error}"
+        )
+    return None
 
 
 def _summary(
@@ -345,6 +365,7 @@ def run_evaluate(
     }
 
     items: list[SymbolEvaluation] = []
+    problems: list[str] = []
     for symbol in selected:
         item = SymbolEvaluation(symbol)
         items.append(item)
@@ -354,6 +375,8 @@ def run_evaluate(
             except Exception as error:  # cô lập lỗi theo mã
                 logger.exception("không chấm điểm được mã", extra={"event": "evaluate_failed"})
                 item.status, item.error = "failed", f"{type(error).__name__}: {error}"
+            if problem := _evaluate_challengers(run, instruments[symbol]):
+                problems.append(problem)
         repository.save_run(
             RunRecord(
                 run_id=run_id,
@@ -368,7 +391,7 @@ def run_evaluate(
             )
         )
 
-    result = EvaluateResult(run_id, day, items)
+    result = EvaluateResult(run_id, day, items, warnings=problems)
     if setup.code_dirty and result.scored:
         result.warnings.append(
             f"code chưa commit, {result.scored} kết quả chấm điểm không truy ngược được về đúng "

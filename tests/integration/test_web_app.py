@@ -1,6 +1,7 @@
 """Route HTML của dashboard (FR-015…FR-019): đăng nhập, chỉ đọc, tiêu đề bảo mật, miễn trừ."""
 
 import html
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -10,16 +11,20 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from stock_analysis.core.challenger import ChallengerEvent, Promotion
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from stock_analysis.web.views import figure_path
-from tests.helpers.report_world import GENERATED_AT, SESSION, symbols
-from tests.helpers.web_world import API_KEY, PASSWORD, USER, WebWorld, login
+from tests.helpers.promotion_world import EXPERIMENT
+from tests.helpers.report_world import GENERATED_AT, SESSION, SPEC, open_repository, symbols
+from tests.helpers.web_world import API_KEY, CANDIDATE, PASSWORD, USER, WebWorld, login
+from tests.unit.test_web_render import DIACRITICS
 from tests.unit.test_web_views import SIGNALS, detailed_forecasts
 
 # Vòng lặp asyncio trên Windows cần một cặp socket nội bộ; TestClient không mở cổng nào.
 pytestmark = pytest.mark.enable_socket
 
-PAGES = ("/", "/symbols/MBB", "/performance", "/approvals")
+REVIEW_PAGES = ("/history", "/comparison", "/weights", "/reports", "/backtests")
+PAGES = ("/", "/symbols/MBB", "/performance", "/approvals", *REVIEW_PAGES)
 PUBLIC = {"/healthz", "/login"}
 
 
@@ -341,6 +346,183 @@ def test_an_unknown_symbol_is_a_404_page(world: WebWorld) -> None:
 
     assert answer.status_code == 404
     assert "text/html" in answer.headers["content-type"]
+
+
+# --- các trang xem lại (spec 003, US5) --------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def months(tmp_path_factory: pytest.TempPathFactory) -> tuple[WebWorld, dict[str, str]]:
+    """Dữ liệu ba tháng, và đường dẫn của từng trang mới. Các test chỉ đọc nên dùng chung."""
+    found = WebWorld(tmp_path_factory.mktemp("months"))
+    run_id = found.seed_months()
+    return found, {
+        "history": "/history?symbol=MBB&from=2024-05-06&to=2024-06-28",
+        "comparison": "/comparison",
+        "weights": "/weights",
+        "weekly": "/reports?type=weekly&date=2024-06-28",
+        "review": "/reports?type=review",
+        "backtests": "/backtests",
+        "backtest": f"/backtests/{run_id}",
+        "approvals": "/approvals",
+    }
+
+
+def with_language(path: str, lang: str) -> str:
+    return f"{path}{'&' if '?' in path else '?'}lang={lang}"
+
+
+def visible(page: str) -> str:
+    """Nội dung chính: bỏ phần đầu trang, chân trang, và báo cáo backtest lưu bằng tiếng Việt."""
+    body = page[page.index("<h1>") :].partition('<footer class="disclaimer">')[0]
+    body = body.replace("mô hình mới tốt hơn", "")  # giả thuyết của thí nghiệm: dữ liệu nguồn
+    return re.sub(r"<pre>.*?</pre>", "", body, flags=re.S)
+
+
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_every_review_page_is_complete_in_both_languages(
+    months: tuple[WebWorld, dict[str, str]], lang: str
+) -> None:
+    world, paths = months
+    client = world.signed_in()
+    expected = {
+        "history": "2024-06-28",
+        "comparison": CANDIDATE,
+        "weights": "2024-05-31",
+        "weekly": "2024-W26",
+        "review": "2024-06",
+        "backtests": "ung-vien",
+        "backtest": CANDIDATE,
+        "approvals": f"sa promote --spec {CANDIDATE}",
+    }
+
+    for name, path in paths.items():
+        answer = client.get(with_language(path, lang))
+        assert answer.status_code == 200, name
+        assert has_disclaimer(answer.text), name
+        assert expected[name] in visible(answer.text), name
+        assert "ui." not in visible(answer.text), name
+        assert "<script" not in answer.text, name
+        if lang == "en":
+            assert DIACRITICS.findall(visible(answer.text)) == [], name
+
+
+def test_no_review_page_offers_an_approval_or_a_promotion(
+    months: tuple[WebWorld, dict[str, str]],
+) -> None:
+    world, paths = months
+    client = world.signed_in()
+
+    for name, path in paths.items():
+        content = visible(client.get(path).text)
+        assert 'method="post"' not in content, name
+        forms = re.findall(r"<form[^>]*>", content)
+        assert forms == (['<form method="get" action="/history">'] if name == "history" else [])
+        assert content.count("<button") == len(forms), name
+        assert not re.search(r'(href|action)="[^"]*(approve|promote)\b', content), name
+
+
+def test_every_review_page_needs_a_login(months: tuple[WebWorld, dict[str, str]]) -> None:
+    world, paths = months
+    stranger = world.client()
+
+    for path in paths.values():
+        assert stranger.get(path).status_code == 401
+        assert CANDIDATE not in stranger.get(path).text
+
+
+def test_the_menu_leads_to_every_review_page(world: WebWorld) -> None:
+    page = world.signed_in().get("/").text
+
+    for path in ("/history", "/comparison", "/weights", "/reports", "/backtests"):
+        assert f'href="{path}?lang=vi"' in page
+
+
+def test_the_language_switch_keeps_the_filters(
+    months: tuple[WebWorld, dict[str, str]],
+) -> None:
+    world, paths = months
+
+    page = html.unescape(world.signed_in().get(paths["history"]).text)
+
+    assert 'href="/history?symbol=MBB&from=2024-05-06&to=2024-06-28&lang=en"' in page
+
+
+def test_the_stored_report_of_a_backtest_is_escaped(
+    months: tuple[WebWorld, dict[str, str]],
+) -> None:
+    world, paths = months
+
+    page = world.signed_in().get(paths["backtest"]).text
+
+    assert "&lt;b&gt;0,41&lt;/b&gt;" in page
+    assert "<b>0,41</b>" not in page
+
+
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("/history?symbol=XXX", 404),
+        ("/history?from=hom-qua", 422),
+        ("/history?page=0", 422),
+        ("/history?page=99", 200),
+        ("/history?from=&to=", 200),
+        ("/reports?type=khac", 422),
+        ("/reports?date=hom-qua", 422),
+        ("/backtests/khong-co", 404),
+        ("/backtests/..%2f..%2fdb", 404),
+        ("/backtests?page=abc", 422),
+    ],
+)
+def test_a_bad_address_gives_a_page_not_a_crash(world: WebWorld, path: str, status: int) -> None:
+    answer = world.signed_in().get(path)
+
+    assert answer.status_code == status
+    assert "text/html" in answer.headers["content-type"]
+    assert has_disclaimer(answer.text)
+
+
+def test_the_review_pages_open_on_an_almost_empty_store(world: WebWorld) -> None:
+    client = world.signed_in()
+
+    for path in REVIEW_PAGES:
+        assert client.get(path).status_code == 200, path
+
+
+def test_a_champion_that_learns_shows_its_waiting_states(tmp_path: Path) -> None:
+    """Chỉ file phủ của champion bật tự học, cấu hình gốc thì không."""
+    world = WebWorld(tmp_path)
+    world.seed_months()
+    repository = open_repository(world.db_path.parent)
+    experiment = repository.get_experiment(EXPERIMENT)
+    assert experiment is not None
+    repository.save_promotion(
+        Promotion(
+            old_spec="specCU",
+            new_spec=SPEC,
+            experiment_id=EXPERIMENT,
+            overlay={"learning": {"enabled": True}},
+            conditions=(),
+            approver="vinh",
+            note="bật tự học",
+            at=GENERATED_AT - timedelta(days=9),
+            effective_from=SESSION - timedelta(days=7),
+        ),
+        experiment,
+        ChallengerEvent(
+            model_spec_version=CANDIDATE,
+            experiment_id=EXPERIMENT,
+            kind="opened",
+            actor="vinh",
+            at=GENERATED_AT,
+        ),
+    )
+    repository.close()
+
+    page = world.signed_in().get("/approvals").text
+
+    assert "sa state approve state-new" in page
+    assert "Có 1 mục đang chờ bạn duyệt." in page
 
 
 # --- lỗi trong máy chủ ------------------------------------------------------------------------

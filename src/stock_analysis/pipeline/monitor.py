@@ -16,6 +16,7 @@ from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.learned import (
     LearnedState,
+    MonitorEvent,
     SafeModeEvent,
     StateEvent,
     state_statuses,
@@ -32,6 +33,7 @@ from stock_analysis.core.models import (
 )
 from stock_analysis.core.ports import Clock, DailyRepository, DiskProbe
 from stock_analysis.pipeline.auto_decision import target_session
+from stock_analysis.pipeline.degradation import open_measures
 from stock_analysis.pipeline.drift import Streak, drift_streaks
 from stock_analysis.pipeline.health import HealthReport, collect_health
 from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
@@ -43,7 +45,8 @@ BACKUP_STEP = "backup"
 # Bước phụ mà lần chạy lỗi của phiên gần nhất được báo.
 WATCHED_STEPS = ("evaluate", "monitor", "learn", "report")
 # Loại cảnh báo tự đóng khi hết điều kiện. `pipeline_missed` không có trong danh sách này, cũng như
-# `data_revised`: việc nguồn sửa giá do bước kiểm drift và bước chấm điểm mở, chờ người đóng.
+# `data_revised`: việc nguồn sửa giá do bước kiểm drift và bước chấm điểm mở, chờ người đóng. Hai
+# loại suy giảm cũng chờ người đóng, vì mô hình đã kém đi thì không tự lành.
 AUTO_CLOSE_KINDS: tuple[AlertKind, ...] = (
     "pipeline_failed",
     "data_stale",
@@ -300,6 +303,26 @@ def _drift_conditions(streaks: Mapping[str, Streak], limit: int) -> list[Conditi
     ]
 
 
+def _degradation_conditions(measures: Sequence[MonitorEvent]) -> list[Condition]:
+    """Chạm nửa ngưỡng CUSUM là nhắc trước, chạm ngưỡng là cảnh báo suy giảm (FR-018)."""
+    found = []
+    for event in measures:
+        item = event.payload
+        horizon = event.key.rpartition(":")[2]
+        over = item["peak"] >= item["limit"]
+        found.append(
+            Condition(
+                "degradation" if over else "degradation_warn",
+                event.key,
+                f"Mô hình {'kém dần' if over else 'có dấu hiệu kém dần'} ở khung {horizon} so với "
+                f"baseline {item['baseline']}: CUSUM cao nhất {item['peak']:.2f} "
+                f"(ngưỡng {item['limit']:.2f}) sau {item['sessions']} phiên có kết quả. "
+                "Xem xét rồi đóng bằng: sa alerts ack <số>",
+            )
+        )
+    return found
+
+
 def safe_mode_condition(entered: SafeModeEvent) -> Condition:
     """Cảnh báo của lần bật safe mode chưa được thoát (bước `monitor` và banner dùng chung)."""
     return Condition(
@@ -327,6 +350,7 @@ def find_conditions(
     approval_limit: int = 0,
     drift: Mapping[str, Streak] | None = None,
     safe_mode: SafeModeEvent | None = None,
+    degradation: Sequence[MonitorEvent] = (),
 ) -> list[Condition]:
     """Mọi tình huống đang đúng lúc `now`.
 
@@ -336,6 +360,7 @@ def find_conditions(
     phòng (không có `primary_source` thì bỏ qua điều kiện này). `waiting_approvals` là số phiên đã
     chờ của từng trạng thái học chờ duyệt; quá `approval_limit` phiên thì nhắc. `drift` là chuỗi
     vượt ngưỡng của từng số đo; `safe_mode` là lần bật safe mode chưa được thoát.
+    `degradation` là các số đo CUSUM đã chạm ít nhất nửa ngưỡng.
     """
     found = _session_conditions(health, runs)
     found += _post_step_conditions(health, runs)
@@ -358,6 +383,7 @@ def find_conditions(
     found += _backup_condition(runs, now=now, max_age_hours=backup_max_age_hours)
     found += _approval_conditions(waiting_approvals or {}, approval_limit)
     found += _drift_conditions(drift or {}, monitoring.drift.consecutive_sessions)
+    found += _degradation_conditions(degradation)
     if safe_mode is not None:
         found.append(safe_mode_condition(safe_mode))
     return found
@@ -471,6 +497,13 @@ def _monitor(
         safe_mode=in_safe_mode(repository.load_safe_mode_events())
         if safe_mode_enabled(config)
         else None,
+        degradation=open_measures(
+            repository.load_monitor_events("sequential"),
+            repository.list_alerts(include_resolved=True),
+            current_version,
+        )
+        if config.monitoring.sequential.enabled
+        else (),
     )
     alerts = [repository.raise_alert(c.kind, c.subject, c.message, at=now) for c in found]
     resolved: list[Alert] = []

@@ -1,4 +1,4 @@
-"""Model cảnh báo: mười ba loại,bất biến, cấm trường lạ."""
+"""Model cảnh báo: danh sách loại cố định, bất biến, cấm trường lạ."""
 
 from datetime import UTC, datetime
 from typing import Any, get_args
@@ -23,8 +23,14 @@ def alert(**changes: Any) -> Alert:
     return Alert.model_validate(values)
 
 
-def test_there_are_exactly_thirteen_kinds() -> None:
+def test_the_kinds_are_exactly_these() -> None:
     assert set(get_args(AlertKind)) == {
+        "degradation",
+        "degradation_warn",
+        "challenger_failed",
+        "training_failed",
+        "notify_failed",
+        "extra_data_missing",
         "refit_rejected",
         "approval_overdue",
         "data_revised",

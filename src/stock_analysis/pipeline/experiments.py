@@ -39,6 +39,8 @@ LATE_KEYS: tuple[str, ...] = (
     "learning.noninferiority_window",
     "learning.noninferiority_margin",
     "learning.calibration",
+    "champion_challenger.min_shadow_sessions",
+    "champion_challenger.non_inferiority_margin",
 )
 # Cách vận hành, không phải ngưỡng: bật tự học đã làm đổi cấu trúc mô hình đã đăng ký.
 _LEARNING_OPERATION = ("enabled", "auto_apply", "approval_reminder_sessions")
@@ -76,6 +78,9 @@ def thresholds_snapshot(config: AppConfig) -> dict[str, Any]:
         for key, value in data["learning"].items()
         if key not in _LEARNING_OPERATION
     }
+    # `max_challengers` là cách vận hành, không phải ngưỡng của cổng promotion.
+    for key in ("min_shadow_sessions", "non_inferiority_margin"):
+        found[f"champion_challenger.{key}"] = data["champion_challenger"][key]
     found["phase_rule"] = dict(PHASE_RULE)
     return found
 
@@ -110,7 +115,8 @@ def require_same_structure(experiment: Experiment, spec_version: str) -> None:
     if registered is not None and registered != spec_version:
         raise ConfigError(
             f"Cấu trúc mô hình đã đăng ký của “{experiment.experiment_id}” là {registered}, "
-            f"cấu trúc đang dùng là {spec_version}. Hãy dùng đúng cấu trúc đó (`--analyzers`), "
+            f"cấu trúc đang dùng là {spec_version}. Hãy dùng đúng cấu trúc đó (`--analyzers` "
+            "hoặc `--overlay`), "
             "hoặc đăng ký thí nghiệm mới bằng `sa experiment new`."
         )
 

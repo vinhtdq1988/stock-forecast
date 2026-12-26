@@ -182,6 +182,7 @@ US4 bắt đầu bằng khảo sát nguồn miễn phí. Không có nguồn, ho�
 - `pipeline/success_rate.py` — thêm; tỷ lệ phiên chạy thành công.
 - `pipeline/health.py`, `cli/commands/health.py` — sửa; hiện tỷ lệ này.
 - `registry.py`, `logging_setup.py` — sửa; loại plugin `notifier`; che token và mật khẩu SMTP.
+- `cli/commands/plugins.py` — sửa; `sa plugins list` ghi đúng kênh gửi đang bật hay tắt.
 - `cli/commands/config.py` — sửa; báo tên biến môi trường còn thiếu của kênh đang bật.
 - `cli/commands/run.py` — sửa; truyền `notify` vào chu kỳ và hiện kết quả.
 - `deploy/server.env.example` — sửa; tên biến môi trường, không có giá trị thật. `docker-compose.yml` không phải sửa: dịch vụ `app` đã đọc cả file `.env`, còn dịch vụ `web` không được nhận các biến này.

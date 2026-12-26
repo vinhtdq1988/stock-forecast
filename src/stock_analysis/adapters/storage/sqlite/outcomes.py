@@ -11,6 +11,7 @@ from stock_analysis.core.models import (
     BaselineOutcome,
     Forecast,
     ForecastOutcome,
+    ForecastRole,
     OutcomeBatch,
     ScoredForecast,
     SignalOutcome,
@@ -108,15 +109,22 @@ class SqliteOutcomes(SqliteForecasts):
         forecast_id: str | None = None,
         scoring_only: bool = False,
         history: bool = False,
+        role: ForecastRole | None = "champion",
     ) -> list[ForecastOutcome]:
         if history:
             source, order = "forecast_outcomes", _ORDER
         else:
             source = "scoring_outcomes" if scoring_only else "current_outcomes"
             order = _VIEW_ORDER
-        clause, params = (
-            ("", []) if forecast_id is None else (" WHERE forecast_id = ?", [forecast_id])
-        )
+        conditions: list[str] = []
+        params: list[str] = []
+        if forecast_id is not None:
+            conditions.append("forecast_id = ?")
+            params.append(forecast_id)
+        if role is not None:
+            conditions.append("forecast_id IN (SELECT forecast_id FROM forecasts WHERE role = ?)")
+            params.append(role)
+        clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         rows = self.connection.execute(f"SELECT * FROM {source}{clause} {order}", params)
         return [_outcome(row) for row in rows.fetchall()]
 
@@ -132,15 +140,27 @@ class SqliteOutcomes(SqliteForecasts):
         )
         return [_baseline(row) for row in rows.fetchall()]
 
-    def scoring_rows(self, *, model_spec_version: str | None = None) -> list[ScoredForecast]:
-        filtered = model_spec_version is not None
-        rows = self.connection.execute(
-            _scoring_query(filtered=filtered), [model_spec_version] if filtered else []
-        ).fetchall()
+    def scoring_rows(
+        self,
+        *,
+        model_spec_version: str | None = None,
+        role: ForecastRole | None = "champion",
+    ) -> list[ScoredForecast]:
+        wanted = {"f.model_spec_version": model_spec_version, "f.role": role}
+        used = {name: value for name, value in wanted.items() if value is not None}
+        rows = self.connection.execute(_scoring_query(tuple(used)), list(used.values())).fetchall()
         return [_scored_forecast(row) for row in rows]
 
-    def forecasts_without_outcome(self, *, symbol: str | None = None) -> list[Forecast]:
-        clause, params = ("", []) if symbol is None else (" AND f.symbol = ?", [symbol])
+    def forecasts_without_outcome(
+        self, *, symbol: str | None = None, role: ForecastRole | None = "champion"
+    ) -> list[Forecast]:
+        used = {
+            name: value
+            for name, value in {"f.symbol": symbol, "f.role": role}.items()
+            if value is not None
+        }
+        clause = "".join(f" AND {name} = ?" for name in used)
+        params: list[Any] = list(used.values())
         return self._forecasts(
             "SELECT f.* FROM forecasts f WHERE NOT EXISTS "
             f"(SELECT 1 FROM forecast_outcomes o WHERE o.forecast_id = f.forecast_id){clause} "
@@ -149,15 +169,16 @@ class SqliteOutcomes(SqliteForecasts):
         )
 
 
-def _scoring_query(*, filtered: bool) -> str:
+def _scoring_query(columns: Sequence[str]) -> str:
     """Một truy vấn nối: dự báo thật đầu tiên, kết quả `ok` hiện hành, baseline và phương pháp.
 
+    `columns` là các cột phải bằng giá trị truyền vào; tên cột do `scoring_rows` đặt.
     Baseline và phương pháp gom thành JSON ngay trong câu lệnh, để không phải hỏi lại từng dòng.
     """
     outcome = ", ".join(f"o.{name} AS {_OUTCOME_PREFIX}{name}" for name in _OUTCOME_COLUMNS)
     baselines = ", ".join(f"'{name}', b.{name}" for name in _BASELINE_COLUMNS[1:])
     signals = ", ".join(f"'{name}', s.{name}" for name in _SIGNAL_COLUMNS[1:])
-    where = " WHERE f.model_spec_version = ?" if filtered else ""
+    where = f" WHERE {' AND '.join(f'{name} = ?' for name in columns)}" if columns else ""
     return (
         f"SELECT f.*, {outcome}, "
         f"(SELECT json_group_array(json_object({baselines})) FROM baseline_outcomes b "

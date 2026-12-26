@@ -5,19 +5,42 @@ Mọi chữ giao diện đi qua `t()` (mục `ui` của `locales/<ngôn ngữ>.y
 và trang lỗi, đều có chân trang miễn trừ trách nhiệm song ngữ và không có thẻ `<script>`.
 """
 
+from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote
 
 import jinja2
+from markupsafe import Markup
 
 from stock_analysis.core.models import Language
 from stock_analysis.reporting.disclaimer import add_to_html
+from stock_analysis.reporting.figures import history_svg, weights_svg
 from stock_analysis.reporting.locales import Locales
 from stock_analysis.reporting.scorecard_report import ScorecardView
+from stock_analysis.web.backtests import BacktestsView, BacktestView
 from stock_analysis.web.banner import Banner
+from stock_analysis.web.comparison import ComparisonView
+from stock_analysis.web.history import HistoryRow, HistoryView
 from stock_analysis.web.i18n import Translator
+from stock_analysis.web.periodic import PeriodicView
 from stock_analysis.web.views import ApprovalView, OverviewView, SymbolView
+from stock_analysis.web.weights import WeightsView
 
-_PAGES = ("overview", "performance", "approvals")
+_PAGES = (
+    "overview",
+    "performance",
+    "history",
+    "comparison",
+    "weights",
+    "periodic",
+    "backtests",
+    "approvals",
+)
+
+
+def _query(values: Mapping[str, object]) -> str:
+    """Phần đầu của chuỗi truy vấn, kết thúc bằng `&` để nối thêm tham số khác."""
+    return "".join(f"{quote(name)}={quote(str(value))}&" for name, value in values.items())
 
 
 class _Text:
@@ -64,8 +87,16 @@ class Renderer:
         self._environment = _environment()
 
     def _page(
-        self, name: str, lang: Language, *, path: str, banner: Banner | None, **variables: Any
+        self,
+        name: str,
+        lang: Language,
+        *,
+        path: str,
+        banner: Banner | None,
+        query: str = "",
+        **variables: Any,
     ) -> str:
+        """`query` là bộ lọc đang chọn (từ `_query`), để liên kết đổi ngôn ngữ giữ nguyên nó."""
         text = _Text(self._locales, lang)
         template = self._environment.get_template(f"{name}.html.j2")
         other: Language = "en" if lang == "vi" else "vi"
@@ -73,6 +104,7 @@ class Renderer:
             lang=lang,
             other_lang=other,
             path=path,
+            query=query,
             page=name,
             pages=_PAGES,
             banner=banner,
@@ -108,6 +140,69 @@ class Renderer:
 
     def approvals(self, lang: Language, view: ApprovalView, banner: Banner) -> str:
         return self._page("approvals", lang, path="/approvals", banner=banner, view=view)
+
+    def history(self, lang: Language, view: HistoryView, banner: Banner) -> str:
+        text = _Text(self._locales, lang)
+        names = {label: text.label(label) for label in ("UP", "SIDEWAYS", "DOWN")}
+        groups: dict[str, list[HistoryRow]] = {}
+        for row in view.points:
+            groups.setdefault(row.horizon, []).append(row)
+        figures = [
+            Markup(
+                history_svg(
+                    [(row.as_of_date, row.label, row.actual, row.hit) for row in rows],
+                    names=names,
+                    title=text.t("history.figure", symbol=view.symbol or "", horizon=horizon),
+                )
+            )
+            for horizon, rows in groups.items()
+        ]
+        chosen = {"symbol": view.symbol, "from": view.start, "to": view.end}
+        return self._page(
+            "history",
+            lang,
+            path="/history",
+            query=_query({name: value for name, value in chosen.items() if value is not None}),
+            banner=banner,
+            view=view,
+            figures=figures,
+        )
+
+    def comparison(self, lang: Language, view: ComparisonView, banner: Banner) -> str:
+        return self._page("comparison", lang, path="/comparison", banner=banner, view=view)
+
+    def weights(self, lang: Language, view: WeightsView, banner: Banner) -> str:
+        text = _Text(self._locales, lang)
+        figures = {
+            (section.model_spec_version, item.horizon): Markup(
+                weights_svg(
+                    [row.cutoff for row in item.rows],
+                    {name: [row.weights.get(name) for row in item.rows] for name in item.methods},
+                    title=text.t("weights.figure", horizon=item.horizon),
+                )
+            )
+            for section in view.sections
+            for item in section.horizons
+        }
+        return self._page(
+            "weights", lang, path="/weights", banner=banner, view=view, figures=figures
+        )
+
+    def periodic(self, lang: Language, view: PeriodicView, banner: Banner) -> str:
+        chosen = {"type": view.kind} | ({} if view.day is None else {"date": view.day})
+        return self._page(
+            "periodic", lang, path="/reports", query=_query(chosen), banner=banner, view=view
+        )
+
+    def backtests(self, lang: Language, view: BacktestsView, banner: Banner) -> str:
+        query = _query({"page": view.page})
+        return self._page(
+            "backtests", lang, path="/backtests", query=query, banner=banner, view=view
+        )
+
+    def backtest(self, lang: Language, view: BacktestView, banner: Banner) -> str:
+        path = f"/backtests/{view.run.run_id}"
+        return self._page("backtest", lang, path=path, banner=banner, view=view)
 
     def error(self, lang: Language, status: int, *, banner: Banner | None = None) -> str:
         """Trang lỗi 401/403/404/429/500; mã khác dùng câu chung. Không nêu chi tiết nội bộ."""

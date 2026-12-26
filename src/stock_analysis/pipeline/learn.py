@@ -5,9 +5,10 @@ Bước này chỉ chuẩn bị dữ liệu và lưu kết quả; chọn mẫu, 
 `backtest/refit.py`. Quy tắc ở `contracts/learning.md`.
 """
 
+import hashlib
 import logging
 from bisect import bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -20,17 +21,29 @@ from stock_analysis.backtest.engine import (
     engine_settings,
     resolve_workers,
     run_signals,
+    train_schedule,
+    with_extra,
+    with_models,
 )
 from stock_analysis.backtest.holdout import SymbolData, cut_data, cut_table
 from stock_analysis.backtest.label_series import symbol_label_codes
-from stock_analysis.backtest.refit import RefitOutcome, RefitResult, known_until, refit
+from stock_analysis.backtest.ml_training import TrainedModels
+from stock_analysis.backtest.refit import (
+    META_GUARD,
+    MODEL_GUARD,
+    RefitOutcome,
+    RefitResult,
+    known_until,
+    refit,
+)
 from stock_analysis.backtest.training import CLASSES, TrainingSchedule
 from stock_analysis.backtest.windows import EvaluationWindow, evaluation_windows
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
+from stock_analysis.core.extra_data import ExtraData
 from stock_analysis.core.fingerprint import data_fingerprint
-from stock_analysis.core.forecasting import ForecastModel
+from stock_analysis.core.forecasting import ForecastModel, aggregator_regimes
 from stock_analysis.core.learned import (
     SYSTEM_ACTOR,
     LearnedState,
@@ -40,17 +53,20 @@ from stock_analysis.core.learned import (
     active_state,
     state_statuses,
 )
-from stock_analysis.core.models import Instrument
+from stock_analysis.core.models import ForecastRole, Instrument
 from stock_analysis.core.ports import CachedSignals, Clock, LearnRepository, SignalCache
+from stock_analysis.core.regime import RegimeHistory
 from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest_extras import locked_spans
+from stock_analysis.pipeline.extra_data import load_extra
 from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
 
 logger = logging.getLogger(__name__)
 
 STEP = "learn"
-# Đối tượng của cảnh báo `refit_rejected`: nhiều lần bị từ chối liên tiếp gom thành một cảnh báo.
-REJECTED_SUBJECT = "refit"
+# Trước spec 003, `refit_rejected` dùng chung đối tượng này; nay mỗi mô hình một đối tượng là mã của
+# nó. Cảnh báo cũ còn mở được đóng ở lần tái học kế tiếp của champion.
+OLD_REJECTED_SUBJECT = "refit"
 _TAIL = "sau-cua-so-cuoi"
 _COLUMNS = [name for name in SIGNAL_COLUMNS if name != "fwd_return"]
 LearnOutcome = Literal[RefitOutcome, "not_due"]
@@ -87,8 +103,15 @@ def _spans(windows: Sequence[EvaluationWindow], until: date) -> tuple[tuple[str,
     )
 
 
-def _fingerprint(data: SymbolData, index_bars: pd.DataFrame, start: date, until: date) -> str:
+def _fingerprint(
+    data: SymbolData,
+    index_bars: pd.DataFrame,
+    start: date,
+    until: date,
+    extra: ExtraData | None = None,
+) -> str:
     return data_fingerprint(
+        extra=extra,
         bars=data.bars.assign(symbol=data.instrument.symbol),
         actions=data.actions,
         index_bars=index_bars,
@@ -100,9 +123,9 @@ def _fingerprint(data: SymbolData, index_bars: pd.DataFrame, start: date, until:
 def _cached(
     cache: SignalCache,
     data: SymbolData,
-    index_bars: pd.DataFrame,
     settings: EngineSettings,
     structure: str,
+    fingerprint: Callable[[SymbolData, date], str],
 ) -> CachedSignals | None:
     """Bản đệm còn dùng được: cùng cấu trúc, cùng khoảng ngày, và dữ liệu quá khứ chưa đổi."""
     found = cache.load(data.instrument.symbol)
@@ -111,7 +134,7 @@ def _cached(
         or found.structure != structure
         or found.until > settings.cutoff
         or found.spans != _spans(settings.windows, found.until)
-        or found.fingerprint != _fingerprint(data, index_bars, settings.history_start, found.until)
+        or found.fingerprint != fingerprint(data, found.until)
     ):
         return None
     return found
@@ -127,10 +150,33 @@ def collect_signals(
     cache: SignalCache,
     structure: str,
     workers: int,
+    shared: bool = False,
+    extra: Mapping[str, ExtraData] | None = None,
 ) -> pd.DataFrame:
-    """Tín hiệu của mọi mã trong các cửa sổ, chỉ tính phần chưa có trong bộ đệm."""
+    """Tín hiệu của mọi mã trong các cửa sổ, chỉ tính phần chưa có trong bộ đệm.
+
+    `extra` là dữ liệu bổ sung mà `model_factory` đã mang theo; ở đây chỉ dùng cho dấu vân tay.
+
+    `shared` là có phương pháp học chung mọi mã: giá của mã này đổi thì tín hiệu mã khác cũng đổi,
+    nên dấu vân tay của mỗi mã gồm dữ liệu của mọi mã.
+    """
+    prints: dict[tuple[str, date], str] = {}
+
+    def own_print(item: SymbolData, until: date) -> str:
+        key = item.instrument.symbol, until
+        if key not in prints:
+            own = None if extra is None else extra.get(item.instrument.symbol)
+            prints[key] = _fingerprint(item, index_bars, settings.history_start, until, own)
+        return prints[key]
+
+    def fingerprint(item: SymbolData, until: date) -> str:
+        if not shared:
+            return own_print(item, until)
+        everyone = sorted(f"{one.instrument.symbol}:{own_print(one, until)}" for one in data)
+        return hashlib.sha256("\n".join(everyone).encode()).hexdigest()
+
     kept = {
-        item.instrument.symbol: _cached(cache, item, index_bars, settings, structure)
+        item.instrument.symbol: _cached(cache, item, settings, structure, fingerprint)
         for item in data
     }
     groups: dict[date | None, list[SymbolData]] = {}
@@ -182,9 +228,7 @@ def collect_signals(
                     structure=structure,
                     spans=_spans(settings.windows, settings.cutoff),
                     until=settings.cutoff,
-                    fingerprint=_fingerprint(
-                        item, index_bars, settings.history_start, settings.cutoff
-                    ),
+                    fingerprint=fingerprint(item, settings.cutoff),
                     signals=table,
                 ),
             )
@@ -295,6 +339,9 @@ class DevelopmentData:
     settings: EngineSettings
     data: Sequence[SymbolData]
     signals: pd.DataFrame
+    trained: TrainedModels | None = None
+    # Chế độ thị trường từng phiên, chỉ có khi cách tổng hợp cần.
+    regimes: RegimeHistory | None = None
 
 
 def latest_cutoff(
@@ -329,7 +376,10 @@ def development_data(
         calendar=calendar,
         opened=[usage.window_id for usage in repository.list_holdout_usage()],
     )
-    settings = replace(engine_settings(config, _usable_windows(windows, cutoff)), cutoff=cutoff)
+    settings = replace(
+        engine_settings(config, _usable_windows(windows, cutoff), locked=locked_spans(windows)),
+        cutoff=cutoff,
+    )
     data = [
         cut_data(
             SymbolData(
@@ -341,17 +391,46 @@ def development_data(
         )
         for item in config.universe.symbols
     ]
+    index_bars = cut_table(repository.load_index_bars(setup.index_code), cutoff)
+    # Huấn luyện một lần trên mọi mã, vì `collect_signals` chạy từng nhóm mã.
+    trained = train_schedule(
+        setup.model, data, index_bars=index_bars, calendar=calendar, settings=settings
+    )
+    extra = None
+    if setup.model.needs_extra_data:
+        extra = load_extra(repository, [item.instrument.symbol for item in data], cutoff)
+        model_factory = with_extra(model_factory, extra)
     signals = collect_signals(
-        model_factory,
+        model_factory if trained is None else with_models(model_factory, trained),
         data,
-        index_bars=cut_table(repository.load_index_bars(setup.index_code), cutoff),
+        index_bars=index_bars,
         calendar=calendar,
         settings=settings,
         cache=cache,
         structure=setup.version.model_spec_version,
         workers=resolve_workers(config.backtest.workers, len(data)),
+        shared=trained is not None,
+        extra=extra,
     )
-    return DevelopmentData(cutoff, windows, settings, data, signals)
+    regimes = aggregator_regimes(setup.model.aggregator, index_bars, settings.history_start)
+    return DevelopmentData(cutoff, windows, settings, data, signals, trained, regimes)
+
+
+def _training_alert(
+    repository: LearnRepository, spec: str, result: RefitResult, *, at: datetime
+) -> None:
+    """Mở cảnh báo khi một khung không học được mô hình; mọi khung học được thì tự đóng."""
+    trained = [item for item in result.guards if item.name in (MODEL_GUARD, META_GUARD)]
+    failed = [f"{item.horizon}: {item.detail}" for item in trained if item.status != "passed"]
+    if failed:
+        repository.raise_alert(
+            "training_failed",
+            spec,
+            f"Không huấn luyện được mô hình của {spec}. {'; '.join(failed)}",
+            at=at,
+        )
+    elif trained:
+        repository.resolve_alerts("training_failed", [spec], at=at)
 
 
 def run_learn(
@@ -366,8 +445,11 @@ def run_learn(
     run_id: str,
     force: bool = False,
     dry_run: bool = False,
+    role: ForecastRole = "champion",
 ) -> LearnResult:
     """Tái học tại mốc gần nhất không sau `session`.
+
+    `role` là vai trò của mô hình này; mỗi mô hình có cảnh báo riêng theo mã của nó.
 
     `force` học lại dù mốc này đã học (`sa refit`). `dry_run` không ghi gì ngoài bộ đệm tín hiệu.
     """
@@ -423,6 +505,14 @@ def run_learn(
         code_version=setup.code_commit,
         created_at=now,
         known_fingerprints=[state.data_fingerprint for state in states],
+        models=None if found_data.trained is None else found_data.trained.outcomes[cutoff],
+        regimes=found_data.regimes,
+        learned_at=(
+            None
+            if found_data.trained is None
+            else found_data.trained.learned_at(pd.to_datetime(signals["as_of_date"]).dt.date)
+        ),
+        seed=config.backtest.seed,
     )
     message = f"Mốc {cutoff}: {result.detail}"
     if result.outcome == "candidate" and result.state is not None:
@@ -443,12 +533,15 @@ def run_learn(
     if result.outcome == "rejected":
         repository.raise_alert(
             "refit_rejected",
-            REJECTED_SUBJECT,
-            f"Tái học tại mốc {cutoff} bị từ chối, giữ trạng thái cũ. {result.detail}",
+            spec,
+            f"Tái học {spec} tại mốc {cutoff} bị từ chối, giữ trạng thái cũ. {result.detail}",
             at=now,
         )
     elif result.outcome == "candidate":
-        repository.resolve_alerts("refit_rejected", [REJECTED_SUBJECT], at=now)
+        repository.resolve_alerts("refit_rejected", [spec], at=now)
+    if role == "champion" and result.outcome in ("candidate", "rejected"):
+        repository.resolve_alerts("refit_rejected", [OLD_REJECTED_SUBJECT], at=now)
+    _training_alert(repository, spec, result, at=now)
     repository.save_monitor_events(
         [
             MonitorEvent(

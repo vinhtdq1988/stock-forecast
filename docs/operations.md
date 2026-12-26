@@ -146,7 +146,7 @@ Sau khi duyệt hoặc khôi phục, chạy lại `sa monitor calibrate`, vì ng
 
 ### Safe mode
 
-Safe mode (chế độ an toàn) bật khi nguồn sửa giá quá khứ, hoặc khi drift kéo dài kèm dự báo bất thường. Từ phiên kế tiếp, hệ thống dùng trạng thái học đã duyệt trước đó và đánh dấu mọi dự báo là bất định.
+Safe mode (chế độ an toàn) bật khi nguồn sửa giá quá khứ, hoặc khi drift kéo dài kèm dự báo bất thường. Từ phiên kế tiếp, hệ thống dùng trạng thái học đã duyệt trước đó và đánh dấu mọi dự báo là bất định. Chưa có bản nào trước đó thì dùng trọng số khởi tạo; riêng `meta_model` khi đó chuyển sang bỏ phiếu.
 
 Hệ thống **không tự thoát**. Khi đã kiểm tra xong:
 
@@ -166,6 +166,84 @@ SC-004 đòi ít nhất một lần tái học tự chạy qua rào chắn, đư
 - Mốc học cách nhau 20 phiên, và dự báo sau khi duyệt chỉ có ở phiên kế tiếp, nên cần khoảng 21 phiên.
 - Dữ liệu học có sẵn từ Phase 1 giúp lần đầu có thể đến sớm hơn. Báo cáo nghiệm thu phải ghi ngày bật, ngày tái học, ngày duyệt và phiên đầu tiên dùng bản mới.
 - `sa refit` chạy tay **không** tính là “tự chạy”.
+
+## Thử mô hình mới và promotion
+
+**Champion** là mô hình tạo dự báo chính. **Challenger** là mô hình ứng viên, chạy song song nhưng không vào báo cáo chính hay thông báo. **Promotion** là đưa challenger lên làm champion.
+
+> Chỉ dùng phần này trên dữ liệu thật sau khi Phase 2 đạt nghiệm thu. `sa promote` không tự kiểm điều kiện đó.
+
+### Trước khi triển khai bản mới
+
+1. **Sao lưu** bằng `sa backup run`, vì `sa run` tự nâng schema (nay là 15) và không đảo ngược được. Nên thử nâng cấp trên một bản sao trước.
+2. **Kiểm champion:** nếu đã từng promotion, bản mới có thể làm mã mô hình khác với bản đã duyệt. Khi đó `sa run` dừng và nêu cả hai mã, và phiên hôm đó có thể bị lỡ. Chạy thử bản mới trên bản sao dữ liệu trước.
+3. **Khi bị lệch:** quay lại cấu hình hoặc commit cũ. Muốn giữ thay đổi thì đưa nó qua promotion như một challenger.
+
+### Các bước thử một mô hình
+
+1. Viết file phủ, chỉ ghi phần khác với cấu hình gốc. Chỉ được đổi `analyzers`, `aggregator`, `indicators`, `learning`. Danh sách `analyzers` bị thay cả, nên phải ghi đủ mọi phương pháp muốn dùng.
+
+   ```yaml
+   # config/ml.yaml
+   analyzers:
+     - {id: trend, enabled: true, weight: 1.0}
+     - {id: momentum, enabled: true, weight: 1.0}
+     - {id: volatility_breakout, enabled: true, weight: 1.0}
+     - {id: ml_trend, enabled: true, weight: 1.0}
+   learning: {enabled: true}
+   ```
+
+2. Đăng ký thí nghiệm **trước khi** xem kết quả: `sa experiment new --id ml1 --overlay config/ml.yaml --hypothesis "..." --criteria "..."`. Mức kém hơn được phép (`champion_challenger.non_inferiority_margin`) phải chọn trước bước này.
+3. Đo trên quá khứ, từ code đã commit: `sa backtest --experiment ml1 --overlay config/ml.yaml`.
+4. Bật challenger: `sa challenger add --experiment ml1 --overlay config/ml.yaml`. Tối đa 3 challenger cùng lúc.
+5. Nếu mô hình có học máy: chạy `sa refit --spec <spec>`, xem bằng `sa state list`, rồi `sa state approve <mã> --note "..."`. Phiên thử chỉ được đếm sau khi có bản được duyệt.
+6. Chờ đủ 60 phiên đã có kết quả ở mỗi khung. Với `h20`, cần khoảng 80 phiên giao dịch.
+7. Xem đã đủ điều kiện chưa: `sa promote --spec <spec> --dry-run`.
+8. Đưa lên: `sa promote --spec <spec> --confirm --note "..."`. Mô hình mới có hiệu lực từ phiên kế tiếp; dự báo cũ không đổi.
+
+Không có challenger nào đủ điều kiện vẫn là kết quả hợp lệ. Cảnh báo mức `alert` đang mở, hoặc đang ở safe mode, thì `sa promote` luôn từ chối.
+
+### Sau khi đổi champion
+
+- Chạy `sa backtest` (nếu chưa có của champion mới) rồi `sa monitor calibrate`, vì ngưỡng cảnh báo suy giảm thuộc về từng mô hình.
+- Các challenger còn lại phải đo lại với champion mới và đếm lại phiên thử.
+- **Quay lại champion cũ:** không có đường tắt. Giữ mô hình cũ làm challenger để tiếp tục so, rồi promotion ngược lại khi đủ điều kiện.
+
+## Cảnh báo mô hình kém dần
+
+Hệ thống so sai số của champion với một cách đoán đơn giản, mỗi phiên một lần.
+
+1. Chạy `sa backtest` cho champion, rồi `sa monitor calibrate`. Chưa làm hai bước này thì không có cảnh báo suy giảm.
+2. Xem số đo bằng `sa monitor status`.
+3. Có cảnh báo `degradation` thì xem lại mô hình, rồi đóng bằng `sa alerts ack <số>`. Việc theo dõi bắt đầu lại từ đầu.
+
+Đặt `monitoring.sequential.trigger_safe_mode: true` để cảnh báo này bật luôn safe mode. Tùy chọn chỉ có tác dụng khi champion bật tự học. Cách tính ở [monitoring.md](../specs/002-daily-evaluation-dashboard/contracts/monitoring.md).
+
+## Thông báo qua Telegram hoặc email
+
+Mặc định tắt. Để bật:
+
+1. Đặt biến môi trường trong `.env` trên máy chủ. Tên các biến ở [deploy/server.env.example](../deploy/server.env.example). Không ghi giá trị vào file cấu hình.
+2. Thêm vào `config/local.yaml`:
+
+   ```yaml
+   alerting:
+     push:
+       enabled: true
+       telegram: {enabled: true}
+   ```
+
+3. Trong `/opt/stock-analysis/release`, chạy `docker compose up -d --force-recreate app` để container đọc biến mới, rồi `docker compose exec app sa config validate`. Lệnh sau nêu tên biến còn thiếu.
+
+Giới hạn cần biết:
+
+- **Chỉ `sa run loop` gửi thông báo.** `sa run auto`, lệnh mà lịch của Windows gọi, không gửi.
+- **Máy chủ ngừng thì không gửi được gì,** kể cả tin báo máy chủ ngừng. Vẫn nên xem dashboard hoặc `sa health` định kỳ.
+- Mặc định chỉ gửi cảnh báo mức `alert`; đổi bằng `min_severity`. Mỗi cảnh báo chỉ gửi một lần cho mỗi kênh.
+
+## Dữ liệu bổ sung
+
+`data_source.extra` (khối ngoại, độ rộng toàn sàn, số liệu quý) đang tắt vì chưa có nguồn miễn phí nào được xác nhận, xem [research.md](../specs/003-ml-ensemble-promotion/research.md). Bật khi chưa có nguồn chỉ tạo cảnh báo `extra_data_missing`, không làm hỏng phiên.
 
 ## Dashboard
 
@@ -275,6 +353,11 @@ Dự báo chạy bù **không phải dự báo thật** và không gửi thông 
 | `data_revised` | Nguồn đã sửa giá quá khứ của một mã | Kiểm tra giá, rồi `sa alerts ack <số>` |
 | `drift` | Một số đo vượt ngưỡng nhiều phiên liên tiếp | Theo dõi; riêng drift không bật safe mode |
 | `safe_mode` | Hệ thống đang ở safe mode | Xem “Safe mode” |
+| `degradation_warn`, `degradation` | Champion đang kém dần so với cách đoán đơn giản | Xem “Cảnh báo mô hình kém dần” |
+| `challenger_failed` | Một challenger lỗi hoặc không còn khớp bản đã đăng ký; champion không bị ảnh hưởng | Đọc lý do; không sửa được thì `sa challenger close <spec>` |
+| `training_failed` | Mô hình học máy không học được; vẫn dùng bản cũ | Đọc lý do trong thông báo |
+| `notify_failed` | Một kênh thông báo không gửi được | Kiểm biến môi trường và mạng |
+| `extra_data_missing` | Thiếu dữ liệu bổ sung | Xem “Dữ liệu bổ sung” |
 
 `pipeline_missed` và `data_revised` không tự đóng: phiên lỡ không tự lành, còn giá bị sửa cần có người xem.
 
@@ -320,7 +403,7 @@ Mã thoát 0 khi mọi cặp đạt, 1 khi có cặp `FAIL`. Chi tiết ở [con
 
 ### Trước khi nâng cấp bản chạy thật
 
-Schema cơ sở dữ liệu nay ở phiên bản 11 (US4 lên 9, US5 lên 10, US6 lên 11). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
+Schema cơ sở dữ liệu nay ở phiên bản 15 (Phase 2 dừng ở 11, Phase 3 thêm 12 đến 15). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
 
 ## Sao lưu và khôi phục
 

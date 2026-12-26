@@ -4,17 +4,23 @@ Tách khỏi `backtest.py` để file đó không phình thêm. Engine đã ghi 
 lại từng biến thể, kiểm định và đóng gói kết quả. Không đọc kho, không ghi file.
 """
 
+import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from stock_analysis.backtest.ablation import contributions, recombine, replay_signals
+from stock_analysis.backtest.calibration import points_ece
+from stock_analysis.backtest.comparison import compare, threshold_for, with_brier
 from stock_analysis.backtest.engine import EngineSettings, SymbolOutcome, run_signals
 from stock_analysis.backtest.holdout import SymbolData
+from stock_analysis.backtest.metrics_probability import brier_rows
+from stock_analysis.backtest.ml_training import TrainedModels
 from stock_analysis.backtest.pattern_stats import pattern_stats, pending_tests
 from stock_analysis.backtest.sensitivity import (
     Grid,
@@ -22,12 +28,13 @@ from stock_analysis.backtest.sensitivity import (
     grid_points,
     split_windows,
 )
+from stock_analysis.backtest.training import CLASSES
 from stock_analysis.backtest.walk_forward_learning import learn_walk_forward, learning_metrics
 from stock_analysis.backtest.windows import EvaluationWindow
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import StockAnalysisError
-from stock_analysis.core.forecasting import ForecastModel
+from stock_analysis.core.forecasting import ForecastModel, aggregator_regimes
 from stock_analysis.reporting.ablation_report import render_ablation_report
 from stock_analysis.reporting.figures import ablation_figures, sensitivity_figures
 from stock_analysis.reporting.learning_report import render_learning_report
@@ -37,7 +44,11 @@ NO_SIGNALS = "không có tín hiệu nào"
 REPORT_NAME = "ablation.md"
 GRID_REPORT_NAME = "sensitivity.md"
 LEARNING_REPORT_NAME = "learning_report.md"
+AGGREGATORS_REPORT_NAME = "aggregators.md"
 PATTERNS_ID = "patterns"
+# Các cách tổng hợp được so chung; cách đầu tiên là mốc so sánh.
+BASE_AGGREGATOR = "weighted_vote"
+COMPARED_AGGREGATORS = (BASE_AGGREGATOR, "meta_model", "regime_weighted")
 
 
 @dataclass(frozen=True)
@@ -247,6 +258,80 @@ class LearningArtifacts:
 
     metrics: dict[str, Any]
     report: str
+    # Dự báo khi dùng tham số học tuần tự; cùng dòng với dự báo của engine, thêm `state_id`.
+    forecasts: pd.DataFrame
+
+
+def _labelled(learned: pd.DataFrame, forecasts: pd.DataFrame) -> pd.DataFrame:
+    return learned.assign(actual=forecasts["actual"].to_numpy())
+
+
+def learned_table(learned: pd.DataFrame, forecasts: pd.DataFrame) -> pd.DataFrame:
+    """Dự báo của các ngày đã có tham số học, kèm mọi cột của engine (nhãn thật, baseline).
+
+    Hai bảng cùng số dòng và thứ tự. Đây là dự báo giống lúc vận hành, nên giám sát dùng bảng này.
+    """
+    table = forecasts.reset_index(drop=True).assign(
+        **{str(name): learned[name].to_numpy() for name in learned.columns}
+    )
+    return table[table["state_id"].notna()].reset_index(drop=True)
+
+
+def compare_aggregators(
+    config: AppConfig,
+    runs: Mapping[str, tuple[str, pd.DataFrame]],
+    *,
+    n_variants_total: int,
+) -> dict[str, Any]:
+    """Số liệu của `metrics.aggregators`. `runs` là id → (phiên bản cấu trúc, dự báo có nhãn và
+    `state_id`), các bảng cùng dòng. Mọi cách được so với `weighted_vote`."""
+    bootstrap, horizons = config.backtest.bootstrap, config.labels.horizons
+    threshold = threshold_for(
+        config.significance.alpha, variants=n_variants_total, horizons=len(horizons)
+    )
+    tables = [table for _, table in runs.values()]
+    kept = np.logical_and.reduce(
+        [(table["state_id"].notna() & table["actual"].notna()).to_numpy() for table in tables]
+    )
+    base = runs[BASE_AGGREGATOR][1][kept]
+    variants: dict[str, Any] = {}
+    for name, (spec, table) in runs.items():
+        own = table[kept]
+        versus = (
+            None
+            if name == BASE_AGGREGATOR
+            else compare(
+                with_brier(base),
+                with_brier(own),
+                horizons=horizons,
+                threshold=threshold,
+                samples=bootstrap.samples,
+                seed=config.backtest.seed,
+                confidence=bootstrap.confidence,
+                block_multiple=bootstrap.block_multiple,
+            )
+        )
+        found: dict[str, Any] = {}
+        for horizon in horizons:
+            part = own[own["horizon"] == horizon]
+            truth = np.array([CLASSES.index(label) for label in part["actual"]], dtype=np.int64)
+            points = part[["p_up", "p_side", "p_down"]].to_numpy(dtype=float)
+            found[horizon] = {
+                "n_days": int(part["as_of_date"].nunique()),
+                "brier": float(brier_rows(truth, points).mean()) if len(part) else None,
+                "ece": points_ece(truth, points) if len(part) else None,
+                "versus_base": None if versus is None else asdict(versus[horizon]),
+            }
+        variants[name] = {"spec": spec, "horizons": found}
+    result = {
+        "base": BASE_AGGREGATOR,
+        "n_variants_total": n_variants_total,
+        "threshold": threshold,
+        "variants": variants,
+    }
+    # Qua JSON một lượt để bản trong bộ nhớ giống hệt bản đọc lại từ kho.
+    plain: dict[str, Any] = json.loads(json.dumps(result))
+    return plain
 
 
 def run_learning(
@@ -264,11 +349,15 @@ def run_learning(
     run_id: str,
     experiment_id: str,
     warnings: Sequence[str],
+    index_bars: pd.DataFrame,
+    trained: TrainedModels | None = None,
 ) -> LearningArtifacts:
     """Tái học tuần tự trên tín hiệu engine đã ghi, rồi so với trọng số đều.
 
-    `windows` là mọi cửa sổ của cấu hình, để biết cửa sổ nào còn khóa.
+    `windows` là mọi cửa sổ của cấu hình, để biết cửa sổ nào còn khóa. `index_bars` chỉ dùng để
+    nhận diện chế độ thị trường khi cách tổng hợp cần.
     """
+    regimes = aggregator_regimes(model.aggregator, index_bars, settings.history_start)
     sessions = calendar.trading_days(
         max(settings.history_start, calendar.valid_from),
         min(settings.cutoff, calendar.valid_through),
@@ -289,6 +378,9 @@ def run_learning(
         run_id=run_id,
         code_version=code_version,
         created_at=created_at,
+        trained=trained,
+        regimes=regimes,
+        seed=config.backtest.seed,
     )
     metrics = learning_metrics(
         found,
@@ -299,11 +391,12 @@ def run_learning(
         settings=model.settings,
         bootstrap=config.backtest.bootstrap,
         seed=config.backtest.seed,
+        regimes=regimes,
     )
     report = render_learning_report(
         metrics, run_id=run_id, experiment_id=experiment_id, warnings=warnings
     )
-    return LearningArtifacts(metrics, report)
+    return LearningArtifacts(metrics, report, _labelled(found.forecasts, forecasts))
 
 
 def locked_spans(windows: Sequence[EvaluationWindow]) -> list[tuple[date, date]]:

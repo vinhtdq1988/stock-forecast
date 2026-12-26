@@ -8,11 +8,13 @@ kho thô cho cùng mã băm.
 import hashlib
 import json
 from collections.abc import Collection
+from dataclasses import asdict
 from datetime import date
 from typing import Any
 
 import pandas as pd
 
+from stock_analysis.core.extra_data import ExtraData, cut_extra
 from stock_analysis.core.models import CorporateAction
 
 _PRICES = ("open", "high", "low", "close", "volume")
@@ -54,13 +56,17 @@ def data_fingerprint(
     index_bars: pd.DataFrame,
     history_start: date,
     as_of: date,
+    extra: ExtraData | None = None,
 ) -> str:
     """SHA-256 của JSON đã sắp thứ tự.
 
     `bars` là giá gốc có các cột `symbol`, `date`, bốn mức giá, `volume`, `derived` (của một
     hoặc nhiều mã). `index_bars` là chỉ số tham chiếu. Sự kiện lấy theo `ex_date`.
+
+    `extra` chỉ được đưa vào khi một phương pháp đang bật có dùng dữ liệu bổ sung. Trống hoặc chưa
+    có dòng nào thì mã giữ nguyên như trước khi có dữ liệu này.
     """
-    data = {
+    data: dict[str, Any] = {
         "bars": _bar_rows(
             _in_range(bars, history_start, as_of), ("symbol", "date", *_PRICES, "derived")
         ),
@@ -80,5 +86,8 @@ def data_fingerprint(
             if history_start <= action.ex_date <= as_of
         ),
     }
+    known = None if extra is None else cut_extra(extra, as_of)
+    if known is not None and not known.is_empty:
+        data["extra"] = json.loads(json.dumps(asdict(known), default=str))
     text = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

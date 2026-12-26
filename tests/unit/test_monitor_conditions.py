@@ -305,6 +305,17 @@ def test_only_the_overdue_reminder_is_closed_by_the_monitor() -> None:
     assert "refit_rejected" not in AUTO_CLOSE_KINDS
 
 
+def test_the_monitor_never_closes_the_alert_of_a_failed_challenger() -> None:
+    # Phần chạy challenger tự mở và đóng cảnh báo này.
+    assert "challenger_failed" not in AUTO_CLOSE_KINDS
+
+
+def test_a_challenger_blocked_by_the_quality_gate_opens_no_alert() -> None:
+    blocked = [row(f"challenger:{VERSION}", FRIDAY, "blocked")]
+
+    assert conditions(health(), blocked) == []
+
+
 def test_waiting_sessions_are_counted_from_the_creation_day() -> None:
     events = [event("a", "created", 0), event("b", "created", 0), event("b", "approved", 1)]
 

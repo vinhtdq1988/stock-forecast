@@ -5,10 +5,11 @@ Thứ tự quan trọng: mọi lý do từ chối được xét **trước khi**
 engine (`contracts/cli.md`, `contracts/backtest-report.md`).
 """
 
+import json
 import logging
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import date, time
 from functools import partial
 from importlib import metadata
@@ -18,11 +19,13 @@ from typing import Any
 import pandas as pd
 import yaml
 
+from stock_analysis.backtest.comparison import compare, threshold_for, with_brier
 from stock_analysis.backtest.engine import (
     EngineResult,
     engine_settings,
     resolve_workers,
     run_engine,
+    with_extra,
 )
 from stock_analysis.backtest.evaluate import evaluate
 from stock_analysis.backtest.holdout import (
@@ -46,8 +49,9 @@ from stock_analysis.config.version import SECRET_KEY
 from stock_analysis.core import run_context
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError, StockAnalysisError
+from stock_analysis.core.extra_data import ExtraData
 from stock_analysis.core.fingerprint import data_fingerprint
-from stock_analysis.core.forecasting import ForecastModel
+from stock_analysis.core.forecasting import ForecastModel, extras_aggregator
 from stock_analysis.core.models import (
     EXPLORATION,
     BacktestRun,
@@ -65,15 +69,20 @@ from stock_analysis.core.ports import (
 from stock_analysis.core.quality.eligibility import StepRun, freshness_skip_reasons
 from stock_analysis.pipeline.actions import current_actions_hashes
 from stock_analysis.pipeline.backtest_extras import (
+    AGGREGATORS_REPORT_NAME,
+    COMPARED_AGGREGATORS,
     GRID_REPORT_NAME,
     LEARNING_REPORT_NAME,
     REPORT_NAME,
     AblationArtifacts,
     GridArtifacts,
     LearningArtifacts,
+    compare_aggregators,
     conclusion,
     current_params,
     enabled_ids,
+    learned_table,
+    locked_spans,
     run_ablation,
     run_grid,
     run_learning,
@@ -88,7 +97,10 @@ from stock_analysis.pipeline.experiments import (
     require_same_structure,
     thresholds_snapshot,
 )
+from stock_analysis.pipeline.extra_data import load_extra
+from stock_analysis.pipeline.scorecard import LEARNED_KEY
 from stock_analysis.reporting import disclaimer
+from stock_analysis.reporting.aggregator_report import render_aggregator_report
 from stock_analysis.reporting.backtest_report import ReportData, SymbolFacts, render_report
 from stock_analysis.reporting.backtest_warnings import WarningFacts, backtest_warnings
 from stock_analysis.reporting.figures import backtest_figures
@@ -121,6 +133,10 @@ class BacktestSetup:
     variant_spec: Callable[..., str] | None = None
     # Mô hình chỉ có một phương pháp với tham số của một điểm lưới.
     grid_factory: Callable[[str, dict[str, Any]], Callable[[], ForecastModel]] | None = None
+    # Champion hiện tại, có khi đo một ứng viên từ file phủ (`--overlay`).
+    champion: "BacktestSetup | None" = None
+    # Các cách tổng hợp khác để so chung: id → (phiên bản cấu trúc, mô hình).
+    rivals: Callable[[], dict[str, tuple[str, ForecastModel]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -213,6 +229,65 @@ def _check_request(experiment: Experiment, request: BacktestRequest) -> None:
         raise ConfigError(f"Thí nghiệm “{experiment.experiment_id}” đã đóng; hãy đăng ký mới")
 
 
+def _check_champion(setup: BacktestSetup, experiment: Experiment, request: BacktestRequest) -> None:
+    """Điều kiện riêng của `--overlay`: so ứng viên với champion trên vùng phát triển."""
+    if setup.champion is None:
+        return
+    if experiment.experiment_id == EXPLORATION:
+        raise ConfigError(
+            f"--overlay cần một thí nghiệm đã đăng ký, không dùng với `{EXPLORATION}`"
+        )
+    if request.open_holdout or request.ablation or request.analyzers is not None:
+        raise ConfigError("--overlay không dùng cùng --open-holdout, --ablation hay --analyzers")
+    if setup.champion.version.model_spec_version == setup.version.model_spec_version:
+        raise ConfigError("File phủ cho ra đúng cấu trúc của champion hiện tại, không có gì để so")
+
+
+def _check_learning(setup: BacktestSetup, where: str) -> bool:
+    """Cách tổng hợp có phải học mới dùng được không; phải học mà đang tắt tự học thì từ chối."""
+    if extras_aggregator(setup.model_factory().aggregator) is None:
+        return False
+    if not setup.config.learning.enabled:
+        raise ConfigError(
+            f"Cách tổng hợp “{setup.config.aggregator.id}” phải học mới dùng được: hãy đặt "
+            f"`learning.enabled: true` trong {where}"
+        )
+    return True
+
+
+def _comparison(
+    champion: BacktestSetup,
+    config: AppConfig,
+    champion_forecasts: pd.DataFrame,
+    forecasts: pd.DataFrame,
+    *,
+    n_variants_total: int,
+) -> dict[str, Any]:
+    """Số so cặp với champion, đủ để cổng promotion xét điều kiện backtest."""
+    horizons, bootstrap = config.labels.horizons, config.backtest.bootstrap
+    alpha = config.significance.alpha
+    threshold = threshold_for(alpha, variants=n_variants_total, horizons=len(horizons))
+    found = compare(
+        with_brier(champion_forecasts),
+        with_brier(forecasts),
+        horizons=horizons,
+        threshold=threshold,
+        samples=bootstrap.samples,
+        seed=config.backtest.seed,
+        confidence=bootstrap.confidence,
+        block_multiple=bootstrap.block_multiple,
+    )
+    return {
+        "champion_spec": champion.version.model_spec_version,
+        "n_variants_total": n_variants_total,
+        "alpha": alpha,
+        "threshold": threshold,
+        "margin": config.champion_challenger.non_inferiority_margin,
+        # Qua JSON một lượt để bản trong bộ nhớ giống hệt bản đọc lại từ kho.
+        "horizons": json.loads(json.dumps({name: asdict(item) for name, item in found.items()})),
+    }
+
+
 def _select(
     windows: Sequence[EvaluationWindow],
     experiment: Experiment,
@@ -266,6 +341,37 @@ def _freshness(repository: BacktestRepository, symbol: str, actions_hash: str) -
         last_quality=checks[0],
         last_adjust=checks[1],
         actions_hash=actions_hash,
+    )
+
+
+def _grid_with_extra(
+    factory: Callable[[str, dict[str, Any]], Callable[[], ForecastModel]],
+    extra: Mapping[str, ExtraData],
+    analyzer: str,
+    point: dict[str, Any],
+) -> Callable[[], ForecastModel]:
+    return with_extra(factory(analyzer, point), extra)
+
+
+def _supplied(setup: BacktestSetup, extra: Mapping[str, ExtraData]) -> BacktestSetup:
+    """Đưa dữ liệu bổ sung vào mọi mô hình của lần chạy, gồm cả champion và các điểm lưới."""
+    return replace(
+        setup,
+        model_factory=with_extra(setup.model_factory, extra),
+        grid_factory=(
+            None
+            if setup.grid_factory is None
+            else partial(_grid_with_extra, setup.grid_factory, extra)
+        ),
+        champion=None if setup.champion is None else _supplied(setup.champion, extra),
+    )
+
+
+def _merged(parts: Sequence[ExtraData]) -> ExtraData:
+    return ExtraData(
+        flows=tuple(item for part in parts for item in part.flows),
+        breadth=tuple(item for part in parts for item in part.breadth),
+        reports=tuple(item for part in parts for item in part.reports),
     )
 
 
@@ -396,6 +502,11 @@ def run_backtest(
     run_id = run_id or run_context.current().run_id or str(uuid.uuid4())
     experiment = require_experiment(repository, request.experiment_id)
     _check_request(experiment, request)
+    _check_champion(setup, experiment, request)
+    needs_learning = _check_learning(setup, "file phủ")
+    champion_learns = setup.champion is not None and _check_learning(
+        setup.champion, "cấu hình của champion"
+    )
     difference = _threshold_difference(repository, experiment, config)
     require_same_structure(experiment, setup.version.model_spec_version)
 
@@ -477,6 +588,12 @@ def run_backtest(
         for instrument in eligible
     ]
     index_bars = cut_table(repository.load_index_bars(setup.index_code), cutoff)
+    needs_extra = setup.model_factory().needs_extra_data
+    if needs_extra or (
+        setup.champion is not None and setup.champion.model_factory().needs_extra_data
+    ):
+        extra = load_extra(repository, [item.instrument.symbol for item in data], cutoff)
+        setup = _supplied(setup, extra)
     history_start = config.analysis.history_start
     data_hash = data_fingerprint(
         bars=pd.concat(
@@ -486,6 +603,8 @@ def run_backtest(
         index_bars=index_bars,
         history_start=history_start,
         as_of=cutoff,
+        # Độ rộng thị trường lặp lại ở mỗi mã; không sao vì đây chỉ là đầu vào của phép băm.
+        extra=_merged(list(extra.values())) if needs_extra else None,
     )
     data_until = None if index_bars.empty else index_bars["date"].max().date()
     lengths = {
@@ -499,7 +618,9 @@ def run_backtest(
         for w in chosen
     ]
 
-    settings = engine_settings(config, chosen)
+    # Cửa sổ vừa mở ở lần chạy này không còn khóa.
+    locked = [span for span in locked_spans(windows) if span[0] not in {w.start for w in chosen}]
+    settings = engine_settings(config, chosen, locked=locked)
     workers = resolve_workers(config.backtest.workers, len(data))
     result = run_engine(
         setup.model_factory,
@@ -544,6 +665,10 @@ def run_backtest(
             grid,
             partial(_point_spec, setup.variant_spec, enabled_ids(config), grid.analyzer),
         )
+    rivals: dict[str, tuple[str, ForecastModel]] = {}
+    if needs_learning and grid is None and setup.rivals is not None:
+        rivals = setup.rivals()
+        specs = list(dict.fromkeys([*specs, *(name for name, _ in rivals.values())]))
     n_variants, n_total = repository.count_variants(experiment.experiment_id, adding=specs)
     facts = [
         _symbol_facts(
@@ -641,6 +766,7 @@ def run_backtest(
         metrics["sensitivity"] = sensitivity.metrics
         metrics["variant_specs"] = specs
     learned: LearningArtifacts | None = None
+    aggregators_report: str | None = None
     # Độ nhạy chạy lại riêng một phương pháp nhiều lần, nên không kèm phần tự học.
     if (
         config.learning.enabled
@@ -648,22 +774,80 @@ def run_backtest(
         and status != "failed"
         and result.signals is not None
     ):
-        learned = run_learning(
+        learn_with = partial(
+            run_learning,
             config,
-            setup.model_factory(),
-            forecasts,
-            result.signals,
+            forecasts=forecasts,
+            signals=result.signals,
             calendar=calendar,
             settings=settings,
             windows=windows,
-            model_spec_version=spec,
             code_version=setup.code_commit,
             created_at=clock.now(),
             run_id=run_id,
             experiment_id=experiment.experiment_id,
             warnings=warnings,
+            index_bars=index_bars,
+            trained=result.trained,
         )
+        learned = learn_with(setup.model_factory(), model_spec_version=spec)
         metrics["learning"] = learned.metrics  # cũng nằm ngoài `_HASHED_KEYS`
+        if rivals:
+            runs = {config.aggregator.id: (spec, learned.forecasts)} | {
+                name: (other, learn_with(model, model_spec_version=other).forecasts)
+                for name, (other, model) in rivals.items()
+            }
+            found = compare_aggregators(
+                config,
+                {name: runs[name] for name in COMPARED_AGGREGATORS},
+                n_variants_total=n_total,
+            )
+            metrics["aggregators"] = found
+            metrics["variant_specs"] = specs
+            aggregators_report = render_aggregator_report(
+                found, run_id=run_id, experiment_id=experiment.experiment_id, warnings=warnings
+            )
+    if setup.champion is not None and status != "failed":
+        # Cùng dữ liệu đã cắt, cùng cửa sổ và nhãn; file phủ không đổi được các phần đó.
+        champion_settings = engine_settings(setup.champion.config, chosen, locked=locked)
+        beside = run_engine(
+            setup.champion.model_factory,
+            data,
+            index_bars=index_bars,
+            calendar=calendar,
+            settings=champion_settings,
+            workers=workers,
+            record_signals=champion_learns,
+        )
+        champion_forecasts = beside.forecasts
+        if champion_learns and beside.signals is not None:
+            champion_forecasts = run_learning(
+                setup.champion.config,
+                setup.champion.model_factory(),
+                beside.forecasts,
+                beside.signals,
+                calendar=calendar,
+                settings=champion_settings,
+                windows=windows,
+                model_spec_version=setup.champion.version.model_spec_version,
+                code_version=setup.code_commit,
+                created_at=clock.now(),
+                run_id=run_id,
+                experiment_id=experiment.experiment_id,
+                warnings=warnings,
+                index_bars=index_bars,
+                trained=beside.trained,
+            ).forecasts
+        # Nằm ngoài `_HASHED_KEYS` nên không đổi `result_hash`.
+        # Engine chưa có tham số học, nên cách tổng hợp phải học được đo bằng dự báo đã học tuần
+        # tự, ở cả hai phía; nếu không thì số đo là của bỏ phiếu.
+        measured = learned.forecasts if needs_learning and learned is not None else forecasts
+        metrics["comparison"] = _comparison(
+            setup.champion, config, champion_forecasts, measured, n_variants_total=n_total
+        )
+    if needs_learning:
+        # Lần chạy không kèm phần tự học (ví dụ độ nhạy) thì không làm tham chiếu giám sát được.
+        metrics[LEARNED_KEY] = learned is not None
     raw_files_until = max(pd.Timestamp(file.fetched_at) for file in raw_files).to_pydatetime()
     report, artifacts_path = "", None
     if status != "failed":
@@ -678,6 +862,8 @@ def run_backtest(
             extra_reports[GRID_REPORT_NAME] = sensitivity.report
         if learned is not None:
             extra_reports[LEARNING_REPORT_NAME] = learned.report
+        if aggregators_report is not None:
+            extra_reports[AGGREGATORS_REPORT_NAME] = aggregators_report
         report = render_report(
             ReportData(
                 run_id=run_id,
@@ -715,6 +901,11 @@ def run_backtest(
             figures=figures,
             signals=result.signals if extra_reports else None,
             extra_reports=extra_reports,
+            learned_forecasts=(
+                learned_table(learned.forecasts, forecasts)
+                if needs_learning and learned is not None
+                else None
+            ),
         )
 
     run = BacktestRun(

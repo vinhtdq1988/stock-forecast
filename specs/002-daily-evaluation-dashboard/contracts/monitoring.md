@@ -51,7 +51,7 @@ Safe mode chỉ hoạt động khi `learning.enabled` và `monitoring.safe_mode.
 
 - **Khóa `drift_anomaly`** được ghi cho từng ngày bắt đầu chuỗi drift, không chỉ chuỗi sớm nhất. Chuỗi vượt ngưỡng của chính `forecast:*` không được tính là drift đầu vào.
 - **Bắt đầu áp dụng** từ phiên kế tiếp.
-- **Trạng thái dự phòng:** `previous_state` là bản được duyệt ngay trước bản đang dùng, xét tại **thời điểm bật** safe mode. Duyệt bản mới trong lúc safe mode không đổi bản dự phòng. Không có, hoặc chọn `equal_weights`, thì dùng trọng số khởi tạo và không hiệu chỉnh.
+- **Trạng thái dự phòng:** `previous_state` là bản được duyệt ngay trước bản đang dùng, xét tại **thời điểm bật** safe mode. Duyệt bản mới trong lúc safe mode không đổi bản dự phòng. Không có, hoặc chọn `equal_weights`, thì dùng trọng số khởi tạo và không hiệu chỉnh. Với `meta_model`, trường hợp này bỏ phiếu bằng trọng số khởi tạo thay cho mô hình đã học.
 - **Dự báo** mang cờ `safe_mode` và `uncertain`; câu giải thích nêu rõ safe mode thay cho câu “các phương pháp chưa thống nhất”.
 - **Báo cáo ngày, gói tháng và dải cảnh báo của dashboard** nêu lý do và lệnh thoát.
 - **Không tự thoát.** Chỉ `sa monitor resume --reason` mới thoát, có ghi người và lý do.
@@ -67,6 +67,46 @@ Safe mode chỉ hoạt động khi `learning.enabled` và `monitoring.safe_mode.
 | `approval_overdue` | Mã trạng thái | Tự đóng khi duyệt, từ chối hoặc bị thay |
 | `refit_rejected` | `refit` | Tự đóng khi trạng thái học mới nhất không còn là bản bị rào chắn từ chối |
 | `data_revised` | Mã cổ phiếu | Chờ người đóng bằng `sa alerts ack` |
+
+## Phần mở rộng của spec 003
+
+### Cảnh báo mô hình kém dần (CUSUM)
+
+CUSUM cộng dồn phần mô hình kém hơn mức tham chiếu, và về 0 khi mô hình tốt trở lại. Nhờ vậy có thể xem mỗi ngày mà không làm tăng báo động giả.
+
+- **Chuỗi theo dõi:** mỗi khung một chuỗi, là trung bình theo ngày của (Brier champion − Brier baseline).
+- **Baseline** là cách đoán đơn giản có Brier trung bình thấp nhất trong backtest gần nhất của champion. Nó được cố định lúc hiệu chỉnh.
+- **Ngưỡng** do `sa monitor calibrate` tìm bằng mô phỏng, sao cho cả hệ thống trung bình `monitoring.sequential.arl0_sessions` phiên (mặc định 500) mới có một báo động giả. Với hai khung, mỗi chuỗi được đặt ở mức 1.000 phiên.
+- **Mức cảnh báo:** chạm nửa ngưỡng mở `degradation_warn`; chạm ngưỡng mở `degradation`.
+- **Sau `sa alerts ack`,** chuỗi tính lại từ ngày kế tiếp ngày cuối đã xem.
+- **Chưa có ngưỡng** (chưa chạy backtest hoặc chưa hiệu chỉnh) thì không cảnh báo. Đổi champion thì phải hiệu chỉnh lại.
+- **Safe mode:** `trigger_safe_mode: true` cho phép CUSUM bật safe mode, nhưng chỉ có tác dụng khi champion bật tự học.
+
+### Mức cảnh báo
+
+Mức `alert` chặn promotion và là mức tối thiểu mặc định để gửi thông báo.
+
+| Mức | Loại |
+|---|---|
+| `alert` | `pipeline_failed`, `pipeline_missed`, `data_stale`, `backup_failed`, `quality_blocked`, `safe_mode`, `degradation` |
+| `warn` | `disk_high`, `source_fallback`, `reconcile_failed`, `refit_rejected`, `approval_overdue`, `data_revised`, `drift`, `degradation_warn`, `challenger_failed`, `training_failed`, `notify_failed` |
+| `info` | `extra_data_missing` |
+
+`extra_data_missing` tự đóng khi một phiên sau nạp đủ dữ liệu bổ sung.
+
+### Gửi thông báo và chống gửi trùng
+
+Mặc định không gửi gì. Một kênh chỉ gửi khi cả `alerting.push.enabled` và `enabled` của kênh đó đều bật. Bước gửi chạy ở cuối mỗi chu kỳ của `sa run loop`.
+
+Mỗi tin có khóa (ngày mở cảnh báo theo giờ Việt Nam, loại, đối tượng, kênh). Hệ thống giữ chỗ trong bảng `notifications` **trước** khi gửi.
+
+| Kết quả | Nghĩa | Gửi lại? |
+|---|---|---|
+| `sent` | Đã gửi | Không |
+| `failed` | Chắc chắn chưa gửi, ví dụ không kết nối được | Có: 5 lần đầu mỗi chu kỳ một lần, sau đó cách nhau ít nhất 3 giờ, cho tới khi cảnh báo đóng |
+| `unknown` | Không rõ, ví dụ hết giờ chờ phản hồi | Không |
+
+Cảnh báo mở nhiều ngày chỉ gửi một lần. Kênh lỗi mở `notify_failed` và không làm hỏng pipeline. Cảnh báo `notify_failed` không được gửi đi.
 
 ## Lệnh và mã thoát
 

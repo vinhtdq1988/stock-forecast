@@ -11,6 +11,7 @@ from typing import Literal
 
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.models import Trigger
+from stock_analysis.pipeline.challengers import ChallengerResult
 
 # Thứ tự chuẩn của mọi bước.
 STEP_ORDER: tuple[str, ...] = (
@@ -55,6 +56,8 @@ class StepContext:
     trigger: Trigger
     notify: bool
     symbols: tuple[str, ...]
+    # Kết quả các challenger của lần chạy này; rỗng khi không có challenger nào đang mở.
+    challengers: tuple[ChallengerResult, ...] = ()
 
 
 @dataclass(frozen=True)

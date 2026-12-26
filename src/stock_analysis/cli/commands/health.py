@@ -18,6 +18,7 @@ from stock_analysis.cli.output import (
 )
 from stock_analysis.core.models import Alert
 from stock_analysis.pipeline.health import HealthReport, SessionHealth, collect_health
+from stock_analysis.pipeline.success_rate import SuccessRate
 
 _STATUS_TEXT = {
     "waiting": "đang chờ",
@@ -29,6 +30,16 @@ _STATUS_TEXT = {
 
 def _label(item: SessionHealth) -> str:
     return "bị lỡ" if item.missed else _STATUS_TEXT[item.status]
+
+
+def _success_line(found: SuccessRate) -> str:
+    if found.rate is None:
+        return "Tỷ lệ chạy thành công: chưa có phiên nào để tính"
+    return (
+        f"Tỷ lệ chạy thành công: {found.first_try + found.after_retry}/{found.total} phiên "
+        f"({found.rate:.1%}); ngay lần đầu {found.first_try}, sau khi thử lại "
+        f"{found.after_retry}, thất bại hoặc bị lỡ {found.failed}"
+    )
 
 
 def fill_health(result: CommandResult, report: HealthReport, alerts: Sequence[Alert] = ()) -> None:
@@ -48,6 +59,13 @@ def fill_health(result: CommandResult, report: HealthReport, alerts: Sequence[Al
             "latest_data": None if report.latest_data is None else report.latest_data.isoformat(),
             "raw_bytes": report.raw_bytes,
             "since": None if report.start is None else report.start.isoformat(),
+            "success": {
+                "sessions": report.success.total,
+                "first_try": report.success.first_try,
+                "after_retry": report.success.after_retry,
+                "failed": report.success.failed,
+                "rate": report.success.rate,
+            },
             "alerts": [alert.model_dump(mode="json") for alert in alerts],
         }
     )
@@ -58,6 +76,7 @@ def fill_health(result: CommandResult, report: HealthReport, alerts: Sequence[Al
     )
     result.lines.append(f"Dữ liệu mới nhất: {report.latest_data or 'chưa có'}")
     result.lines.append(f"Kho thô: {report.raw_bytes / 1_000_000:.1f} MB")
+    result.lines.append(_success_line(report.success))
     result.lines.append(f"Cảnh báo đang mở: {len(alerts)}")
     result.lines += [f"  {alert_line(alert)}" for alert in alerts]
     if report.start is None:
@@ -107,7 +126,7 @@ def health(
                 config=context.config,
                 calendar=context.calendar,
                 clock=context.clock,
-                current_version=context.model_spec_version,
+                current_version=context.champion_version(),
                 since=None if since is None else since.date(),
             )
             fill_health(result, report, context.repository.list_alerts())

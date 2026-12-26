@@ -83,6 +83,8 @@ def explain(
             reasons = "; ".join(_reason_text(item.reason, text) for item in chosen[:limit])
             sentences.append(text[key].format(reasons=reasons))
 
+    if forecast.regime is not None:
+        sentences.append(text["regime"].format(name=text["regimes"][forecast.regime]))
     zone = _price_zone(forecast, text)
     if zone:
         sentences.append(zone)

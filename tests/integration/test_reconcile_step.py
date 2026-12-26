@@ -98,7 +98,8 @@ def run_with_reconcile(tmp_path: Path) -> tuple[World, AutoResult]:
     run_context.start_run()
     app = app_context(world)
     result = run_auto(
-        app.analysis_setup(),
+        app.champion_setups(),
+        config=app.config,
         source=source,
         repository=world.repository,
         sources=world.sources(),

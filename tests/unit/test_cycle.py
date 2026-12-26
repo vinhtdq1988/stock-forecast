@@ -17,6 +17,7 @@ from stock_analysis.pipeline.auto import AutoResult
 from stock_analysis.pipeline.backup import BackupResult
 from stock_analysis.pipeline.cycle import CycleResult, backup_due, run_cycle
 from stock_analysis.pipeline.monitor import MonitorResult
+from stock_analysis.pipeline.notify import NotifyResult
 from tests.helpers.clock import FakeClock
 
 NOW = datetime.fromisoformat("2026-12-21T10:00:00+07:00")
@@ -38,7 +39,7 @@ def clock() -> FakeClock:
 
 
 class Parts:
-    """Ba phần của chu kỳ: ghi lại thứ tự gọi và cho phép báo lỗi theo tên."""
+    """Bốn phần của chu kỳ: ghi lại thứ tự gọi và cho phép báo lỗi theo tên."""
 
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -52,6 +53,9 @@ class Parts:
 
     def backup(self) -> BackupResult:
         return self._run("backup", BackupResult(SnapshotInfo("snap-1", NOW), 3))
+
+    def notify(self) -> NotifyResult:
+        return self._run("notify", NotifyResult())
 
     def _run[T](self, name: str, value: T) -> T:
         self.calls.append(name)
@@ -70,6 +74,7 @@ def cycle(
         auto=parts.auto,
         monitor=parts.monitor,
         backup=parts.backup,
+        notify=parts.notify,
         repository=repository,
         clock=clock,
         policy=policy,
@@ -97,14 +102,14 @@ def save_backup(
 # --- thứ tự và cô lập lỗi ----------------------------------------------------------------------
 
 
-def test_the_parts_run_in_order_auto_monitor_backup(
+def test_the_parts_run_in_order_auto_monitor_backup_notify(
     repository: SqliteRepository, clock: FakeClock
 ) -> None:
     parts = Parts()
 
     result = cycle(parts, repository, clock)
 
-    assert parts.calls == ["auto", "monitor", "backup"]
+    assert parts.calls == ["auto", "monitor", "backup", "notify"]
     assert result.ok
     assert result.failures == {}
     assert result.backup is not None
@@ -120,7 +125,7 @@ def test_a_failing_auto_does_not_stop_monitor_and_backup(
 
     result = cycle(parts, repository, clock)
 
-    assert parts.calls == ["auto", "monitor", "backup"]
+    assert parts.calls == ["auto", "monitor", "backup", "notify"]
     assert not result.ok
     assert set(result.failures) == {"auto"}
     assert "đang bị khóa" in result.failures["auto"]
@@ -136,7 +141,7 @@ def test_a_failing_monitor_does_not_stop_the_backup(
 
     result = cycle(parts, repository, clock)
 
-    assert parts.calls == ["auto", "monitor", "backup"]
+    assert parts.calls == ["auto", "monitor", "backup", "notify"]
     assert set(result.failures) == {"monitor"}
     assert result.backup is not None
 
@@ -164,11 +169,27 @@ def test_every_part_failing_is_still_a_result_not_an_exception(
         "auto": RuntimeError("a"),
         "monitor": RuntimeError("m"),
         "backup": RuntimeError("b"),
+        "notify": RuntimeError("n"),
     }
 
     result = cycle(parts, repository, clock)
 
-    assert set(result.failures) == {"auto", "monitor", "backup"}
+    assert set(result.failures) == {"auto", "monitor", "backup", "notify"}
+
+
+def test_a_failing_notify_keeps_every_other_result(
+    repository: SqliteRepository, clock: FakeClock
+) -> None:
+    parts = Parts()
+    parts.fail["notify"] = RuntimeError("hỏng bất ngờ")
+
+    result = cycle(parts, repository, clock)
+
+    assert set(result.failures) == {"notify"}
+    assert result.auto is not None
+    assert result.monitor is not None
+    assert result.backup is not None
+    assert result.notify is None
 
 
 # --- khi nào sao lưu ---------------------------------------------------------------------------
@@ -181,7 +202,7 @@ def test_no_backup_while_the_scheduled_backup_is_off(
 
     result = cycle(parts, repository, clock, BackupConfig(enabled=False))
 
-    assert parts.calls == ["auto", "monitor"]
+    assert parts.calls == ["auto", "monitor", "notify"]
     assert result.backup is None
     assert result.ok
 
@@ -192,7 +213,7 @@ def test_no_backup_before_it_is_due(repository: SqliteRepository, clock: FakeClo
 
     cycle(parts, repository, clock)
 
-    assert parts.calls == ["auto", "monitor"]
+    assert parts.calls == ["auto", "monitor", "notify"]
 
 
 def test_backup_runs_once_it_is_due(repository: SqliteRepository, clock: FakeClock) -> None:
@@ -201,7 +222,7 @@ def test_backup_runs_once_it_is_due(repository: SqliteRepository, clock: FakeClo
 
     cycle(parts, repository, clock)
 
-    assert parts.calls == ["auto", "monitor", "backup"]
+    assert parts.calls == ["auto", "monitor", "backup", "notify"]
 
 
 def test_the_first_backup_is_due_at_once(repository: SqliteRepository, clock: FakeClock) -> None:

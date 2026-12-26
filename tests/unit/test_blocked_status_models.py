@@ -15,4 +15,12 @@ def test_alert_kind_has_the_new_kinds_and_keeps_the_old_ones() -> None:
     old = {"pipeline_failed", "pipeline_missed", "data_stale", "disk_high", "backup_failed"}
     us4 = {"quality_blocked", "source_fallback", "reconcile_failed"}
     us6 = {"refit_rejected", "approval_overdue", "data_revised", "drift", "safe_mode"}
-    assert kinds == old | us4 | us6
+    phase3 = {
+        "degradation",
+        "degradation_warn",
+        "challenger_failed",
+        "training_failed",
+        "notify_failed",
+        "extra_data_missing",
+    }
+    assert kinds == old | us4 | us6 | phase3

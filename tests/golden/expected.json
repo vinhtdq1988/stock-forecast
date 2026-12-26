@@ -569,6 +569,32 @@
   },
   "version": "adjustment@1"
  },
+ "aggregator:meta_model": {
+  "values": {
+   "p_down": 0.1140324086200673,
+   "p_side": 0.2659077278447337,
+   "p_up": 0.620059863535199,
+   "weights": {
+    "momentum": 0.09,
+    "trend": 0.02,
+    "volatility_breakout": 0.11666666666666667
+   }
+  },
+  "version": "1"
+ },
+ "aggregator:regime_weighted": {
+  "values": {
+   "p_down": 0.16866666666666666,
+   "p_side": 0.6046666666666667,
+   "p_up": 0.22666666666666666,
+   "weights": {
+    "momentum": 0.27,
+    "trend": 0.18,
+    "volatility_breakout": 0.05
+   }
+  },
+  "version": "1"
+ },
  "aggregator:weighted_vote": {
   "values": {
    "p_down": 0.25490196078431376,
@@ -578,6 +604,346 @@
     "momentum": 0.9,
     "trend": 0.3,
     "volatility_breakout": 0.5000000000000001
+   }
+  },
+  "version": "1"
+ },
+ "analyzer:fundamental": {
+  "values": {
+   "MBB 2024-06-28 h20": {
+    "confidence": 0.0,
+    "direction": 0,
+    "metadata": {
+     "growth": 0.07619,
+     "parts": {
+      "growth": 0,
+      "roe": 1,
+      "valuation": -1
+     },
+     "quarter": "2024Q1",
+     "roe": 1.13,
+     "valuation_rank": 0.794521
+    },
+    "reasons": [],
+    "strength": 0.0
+   }
+  },
+  "version": "1"
+ },
+ "analyzer:market_context": {
+  "values": {
+   "MBB 2024-06-28 h20": {
+    "confidence": 0.5,
+    "direction": 1,
+    "metadata": {
+     "breadth_excess": 0.25,
+     "foreign_ratio": 0.028476,
+     "index_gap": -0.008306,
+     "parts": {
+      "breadth": 1,
+      "foreign": 1,
+      "index": 0
+     }
+    },
+    "reasons": [
+     "MARKET_BREADTH_UP",
+     "MARKET_FOREIGN_UP"
+    ],
+    "strength": 0.6666666666666666
+   },
+   "MBB 2024-06-28 h5": {
+    "confidence": 0.5,
+    "direction": 1,
+    "metadata": {
+     "breadth_excess": 0.25,
+     "foreign_ratio": 0.028476,
+     "index_gap": -0.008306,
+     "parts": {
+      "breadth": 1,
+      "foreign": 1,
+      "index": 0
+     }
+    },
+    "reasons": [
+     "MARKET_BREADTH_UP",
+     "MARKET_FOREIGN_UP"
+    ],
+    "strength": 0.6666666666666666
+   }
+  },
+  "version": "1"
+ },
+ "analyzer:ml_trend": {
+  "values": {
+   "MBB 2023-03-31 h5": {
+    "confidence": 0.5788872902326541,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       1.50484
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.3683309353489811
+   },
+   "MBB 2023-12-29 h5": {
+    "confidence": 0.4421674617087626,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       1.093253
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.16325119256314388
+   },
+   "MBB 2024-06-28 h5": {
+    "confidence": 0.732509993792524,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volume_ratio",
+       0.660773
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLUME_RATIO_DOWN"
+    ],
+    "strength": 0.598764990688786
+   },
+   "SSI 2023-03-31 h5": {
+    "confidence": 0.805322396333428,
+    "direction": 1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volume_ratio",
+       0.61807
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_UP",
+     "ML_FACTOR_VOLUME_RATIO_UP"
+    ],
+    "strength": 0.7079835945001419
+   },
+   "SSI 2023-12-29 h5": {
+    "confidence": 0.7895304128292479,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       0.993034
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.6842956192438717
+   },
+   "SSI 2024-06-28 h5": {
+    "confidence": 0.8264848913698869,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       0.737793
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.7397273370548303
+   },
+   "STB 2023-03-31 h5": {
+    "confidence": 0.5692584085449071,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       2.093817
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.3538876128173606
+   },
+   "STB 2023-12-29 h5": {
+    "confidence": 0.5330026631992985,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       0.489681
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.2995039947989477
+   },
+   "STB 2024-06-28 h5": {
+    "confidence": 0.5117234196280602,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volume_ratio",
+       0.425314
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLUME_RATIO_DOWN"
+    ],
+    "strength": 0.26758512944209034
+   },
+   "VCB 2023-03-31 h5": {
+    "confidence": 0.4026099851666171,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volume_ratio",
+       0.586683
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLUME_RATIO_DOWN"
+    ],
+    "strength": 0.10391497774992568
+   },
+   "VCB 2023-12-29 h5": {
+    "confidence": 0.5962744380293967,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "range_position_20",
+       0.560656
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_RANGE_POSITION_20_DOWN"
+    ],
+    "strength": 0.3944116570440951
+   },
+   "VCB 2024-06-28 h5": {
+    "confidence": 0.6336821123717038,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "range_position_20",
+       0.548936
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_RANGE_POSITION_20_DOWN"
+    ],
+    "strength": 0.4505231685575557
+   },
+   "VNM 2023-03-31 h5": {
+    "confidence": 0.7343561910607607,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "range_position_20",
+       0.454545
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_RANGE_POSITION_20_DOWN"
+    ],
+    "strength": 0.6015342865911409
+   },
+   "VNM 2023-12-29 h5": {
+    "confidence": 0.5475129712925739,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "volatility_ratio",
+       0.392388
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_VOLATILITY_RATIO_DOWN"
+    ],
+    "strength": 0.3212694569388609
+   },
+   "VNM 2024-06-28 h5": {
+    "confidence": 0.620624283610298,
+    "direction": -1,
+    "metadata": {
+     "model_cutoff": "2019-12-31",
+     "top_features": [
+      [
+       "range_position_20",
+       0.482927
+      ]
+     ]
+    },
+    "reasons": [
+     "ML_TREND_DOWN",
+     "ML_FACTOR_RANGE_POSITION_20_DOWN"
+    ],
+    "strength": 0.43093642541544697
    }
   },
   "version": "1"
@@ -4468,7 +4834,7 @@
     "uncertain": true
    }
   },
-  "version": "adjustment@adjustment@1,aggregator:weighted_vote@1,analyzer:momentum@2,analyzer:patterns@1,analyzer:quant@1,analyzer:trend@1,analyzer:volatility_breakout@1,analyzer:volume_wyckoff@1,indicator:acf@1,indicator:adx@1,indicator:atr@1,indicator:bollinger@1,indicator:cci@1,indicator:chaikin_ad@1,indicator:donchian@1,indicator:ema@1,indicator:ewma_vol@1,indicator:hurst@1,indicator:ichimoku@1,indicator:keltner@1,indicator:linreg@1,indicator:log_return@1,indicator:macd@1,indicator:mfi@1,indicator:moments@1,indicator:obv@1,indicator:roc@1,indicator:rsi@1,indicator:sar@1,indicator:sma@1,indicator:stochastic@1,indicator:volatility@1,indicator:volume_ratio@1,indicator:vwap@1,indicator:williams_r@1,indicator:zscore@1,labels@labels@1,forecast_frame@1"
+  "version": "adjustment@adjustment@1,aggregator:meta_model@1,aggregator:regime_weighted@1,aggregator:weighted_vote@1,analyzer:fundamental@1,analyzer:market_context@1,analyzer:ml_trend@1,analyzer:momentum@2,analyzer:patterns@1,analyzer:quant@1,analyzer:trend@1,analyzer:volatility_breakout@1,analyzer:volume_wyckoff@1,indicator:acf@1,indicator:adx@1,indicator:atr@1,indicator:bollinger@1,indicator:cci@1,indicator:chaikin_ad@1,indicator:donchian@1,indicator:ema@1,indicator:ewma_vol@1,indicator:hurst@1,indicator:ichimoku@1,indicator:keltner@1,indicator:linreg@1,indicator:log_return@1,indicator:macd@1,indicator:mfi@1,indicator:moments@1,indicator:obv@1,indicator:roc@1,indicator:rsi@1,indicator:sar@1,indicator:sma@1,indicator:stochastic@1,indicator:volatility@1,indicator:volume_ratio@1,indicator:vwap@1,indicator:williams_r@1,indicator:zscore@1,labels@labels@1,forecast_frame@1"
  },
  "indicator:acf": {
   "values": {

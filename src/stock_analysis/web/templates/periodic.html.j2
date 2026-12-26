@@ -1,0 +1,42 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('periodic.title') }}{% endblock %}
+{% macro text(value) %}{{ value|replace('`', '') }}{% endmacro %}
+{% block content %}
+<h1>{{ view.title or t('periodic.title') }}</h1>
+<p><a href="/reports?type=weekly&amp;lang={{ lang }}">{{ t('periodic.weekly') }}</a> · <a href="/reports?type=review&amp;lang={{ lang }}">{{ t('periodic.review') }}</a></p>
+{% if view.periods %}
+<p class="muted">{{ t('periodic.periods') }}:{% for name, last in view.periods %} {% if name == view.period %}<strong>{{ name }}</strong>{% else %}<a href="/reports?type={{ view.kind }}&amp;date={{ last|day }}&amp;lang={{ lang }}">{{ name }}</a>{% endif %}{% endfor %}</p>
+{% endif %}
+{% if view.day is none %}
+<p>{{ t('periodic.empty') }}</p>
+{% endif %}
+{% for line in view.intro %}
+<p>{{ text(line) }}</p>
+{% endfor %}
+{% for section in view.sections %}
+<h2>{{ section.title }}</h2>
+{% for note in section.notes if note %}
+<p class="muted">{{ text(note) }}</p>
+{% endfor %}
+{% if section.table %}
+<div class="scroll"><table>
+<thead><tr>{% for cell in section.table.header %}<th>{{ text(cell) }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in section.table.rows %}
+<tr>{% for cell in row %}<td>{{ text(cell) }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% endif %}
+{% if section.lines %}
+<ul>
+{% for line in section.lines %}
+<li>{{ text(line) }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if not section.table and not section.lines %}
+<p>{{ section.empty }}</p>
+{% endif %}
+{% endfor %}
+{% endblock %}

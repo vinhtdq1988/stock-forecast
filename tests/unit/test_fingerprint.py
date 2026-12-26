@@ -1,15 +1,18 @@
 """Dấu vân tay dữ liệu đầu vào (`data-model.md`)."""
 
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
 import pandas as pd
 import pytest
 
+from stock_analysis.core.extra_data import ExtraData
 from stock_analysis.core.fingerprint import data_fingerprint
 from stock_analysis.core.models import CorporateAction
 from tests.helpers.analysis import price_table
 from tests.helpers.bars import rising, sideways
+from tests.helpers.extra_data import full_extra
 
 BARS = price_table(rising(100)).assign(
     symbol="MBB", derived=False, file_id="cafef:raw:1", ingested_at="2024-01-01T00:00:00Z"
@@ -63,6 +66,22 @@ def test_row_and_action_order_do_not_matter() -> None:
 )
 def test_a_change_inside_the_range_changes_the_value(changes: dict[str, Any]) -> None:
     assert fingerprint(**changes) != fingerprint()
+
+
+def test_extra_data_counts_only_when_it_is_given_and_only_up_to_the_day() -> None:
+    """Nơi gọi chỉ đưa dữ liệu bổ sung khi phương pháp đang bật có dùng (spec 003, US4)."""
+    extra = full_extra(DAYS)
+    future = replace(
+        extra, flows=tuple(replace(i, foreign_net=0.0) if i.day > AS_OF else i for i in extra.flows)
+    )
+    past = replace(extra, flows=(replace(extra.flows[0], foreign_net=0.0), *extra.flows[1:]))
+
+    assert fingerprint(extra=None) == fingerprint()
+    # Chưa có dòng nào thì giống như không dùng, để mã không đổi chỉ vì bật phương pháp.
+    assert fingerprint(extra=ExtraData()) == fingerprint()
+    assert fingerprint(extra=extra) != fingerprint()
+    assert fingerprint(extra=future) == fingerprint(extra=extra)
+    assert fingerprint(extra=past) != fingerprint(extra=extra)
 
 
 @pytest.mark.parametrize(

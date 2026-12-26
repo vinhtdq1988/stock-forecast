@@ -19,6 +19,7 @@ from stock_analysis.backtest.ablation import Key, recombine, replay_signals
 from stock_analysis.backtest.bootstrap import interval
 from stock_analysis.backtest.calibration import calibrate_points, points_ece
 from stock_analysis.backtest.metrics_probability import brier_rows
+from stock_analysis.backtest.ml_training import TrainedModels
 from stock_analysis.backtest.refit import (
     RefitOutcome,
     RefitResult,
@@ -29,9 +30,11 @@ from stock_analysis.backtest.refit import (
 from stock_analysis.backtest.significance import day_weights, mean_difference_samples
 from stock_analysis.backtest.training import CLASSES, TrainingSchedule
 from stock_analysis.config.schema import AggregatorConfig, BootstrapConfig, LearningConfig
+from stock_analysis.core.forecasting import combine_signals
 from stock_analysis.core.learned import Calibration, LearnedParams, LearnedState
 from stock_analysis.core.models import Combination, Signal
-from stock_analysis.core.ports import Aggregator
+from stock_analysis.core.ports import Aggregator, AggregatorExtras
+from stock_analysis.core.regime import RegimeHistory
 
 __all__ = [
     "LearnedRun",
@@ -70,16 +73,27 @@ class LearnedRun:
 class _Calibrated:
     """Bọc bộ tổng hợp để `combine` trả xác suất đã hiệu chỉnh, trước khi chọn nhãn."""
 
-    def __init__(self, inner: Aggregator, calibration: Calibration) -> None:
+    def __init__(
+        self,
+        inner: Aggregator,
+        calibration: Calibration,
+        params: LearnedParams,
+        regimes: RegimeHistory | None,
+    ) -> None:
         self.id: str = inner.id
         self.version: str = inner.version
         self.Params: type[BaseModel] = inner.Params
         self._inner = inner
         self._calibration = calibration
+        self._params = params
+        self._regimes = regimes
 
     def combine(self, signals: Sequence[Signal], weights: Mapping[str, float]) -> Combination:
         """Gộp như bộ tổng hợp gốc rồi áp bộ hiệu chỉnh."""
-        return calibrated(self._inner.combine(signals, weights), self._calibration)
+        # Không có tín hiệu thì không có ngày để tra chế độ; kết quả khi đó cũng không phụ thuộc nó.
+        regime = self._regimes.at(signals[0].as_of_date) if self._regimes and signals else None
+        extras = AggregatorExtras(regime, self._params)
+        return calibrated(combine_signals(self._inner, signals, weights, extras), self._calibration)
 
 
 def label_table(
@@ -121,8 +135,15 @@ def learn_walk_forward(
     run_id: str,
     code_version: str,
     created_at: datetime,
+    trained: TrainedModels | None = None,
+    regimes: RegimeHistory | None = None,
+    seed: int = 0,
 ) -> LearnedRun:
     """Học tại mỗi mốc rồi dự báo các ngày từ mốc đó bằng trạng thái đang dùng.
+
+    `regimes` là chế độ thị trường từng phiên, chỉ cách tổng hợp cần ngữ cảnh mới dùng.
+
+    `trained` là mô hình engine đã huấn luyện cho đúng các mốc này, để ghi vào trạng thái học.
 
     `sessions` là mọi phiên đến ngày cắt dữ liệu; `forecasts` cần các cột khóa và `actual`.
     """
@@ -131,6 +152,7 @@ def learn_walk_forward(
     cutoff_of = {day: sessions[max(schedule.refit_position(day), 0)] for day in days.unique()}
     labels = label_table(forecasts, sessions, horizons)
     replayed = replay_signals(signals)
+    learned_at = None if trained is None else trained.learned_at(days)
 
     parent: LearnedState | None = None
     tried: list[str] = []
@@ -155,6 +177,10 @@ def learn_walk_forward(
             created_at=created_at,
             known_fingerprints=tried,
             replayed=replayed,
+            models=None if trained is None else trained.outcomes[cutoff],
+            regimes=regimes,
+            learned_at=learned_at,
+            seed=seed,
         )
         applied = found.outcome == "candidate"
         if applied:
@@ -179,6 +205,7 @@ def learn_walk_forward(
         LearnedParams(weights=dict(initial_weights)),
         aggregator=aggregator,
         settings=settings,
+        regimes=regimes,
     )
     return LearnedRun(frame.assign(state_id=names.to_numpy()), tuple(steps))
 
@@ -192,6 +219,7 @@ def _forecast(
     *,
     aggregator: Aggregator,
     settings: AggregatorConfig,
+    regimes: RegimeHistory | None,
 ) -> pd.DataFrame:
     """Gộp lại từng nhóm (trạng thái, khung) với trọng số và bộ hiệu chỉnh riêng của nhóm đó."""
     rows = forecasts[["symbol", "horizon", "as_of_date"]].reset_index(drop=True)
@@ -203,10 +231,12 @@ def _forecast(
             replayed,
             aggregator=aggregator
             if own.calibration is None
-            else _Calibrated(aggregator, own.calibration),
+            else _Calibrated(aggregator, own.calibration, own, regimes),
             weights=own.weights,
             settings=settings,
             analyzers=set(own.weights),
+            params=own,
+            regimes=regimes,
         )
         parts.append(found.set_index(part.index))
     return pd.concat(parts).sort_index()
@@ -219,6 +249,7 @@ def replay_forecasts(
     initial_weights: Mapping[str, float],
     aggregator: Aggregator,
     settings: AggregatorConfig,
+    regimes: RegimeHistory | None = None,
 ) -> pd.DataFrame:
     """Dự báo của mọi (mã, khung, ngày) có trong bảng tín hiệu, khi dùng trạng thái `state`."""
     rows = signals[["symbol", "horizon", "as_of_date"]].drop_duplicates().reset_index(drop=True)
@@ -231,6 +262,7 @@ def replay_forecasts(
         LearnedParams(weights=dict(initial_weights)),
         aggregator=aggregator,
         settings=settings,
+        regimes=regimes,
     )
 
 
@@ -259,6 +291,7 @@ def learning_metrics(
     settings: AggregatorConfig,
     bootstrap: BootstrapConfig,
     seed: int,
+    regimes: RegimeHistory | None = None,
 ) -> dict[str, Any]:
     """Số liệu của `metrics.learning`: so với trọng số đều, ECE trước và sau, diễn biến trọng số.
 
@@ -309,12 +342,13 @@ def learning_metrics(
             rows["state_id"],
             replayed,
             {
-                (name, horizon): LearnedParams(weights=state.params[horizon].weights)
+                (name, horizon): state.params[horizon].model_copy(update={"calibration": None})
                 for name, state in states.items()
             },
             LearnedParams(weights=dict.fromkeys(names, 1.0)),
             aggregator=aggregator,
             settings=settings,
+            regimes=regimes,
         )
         points = {
             name: table[_POINTS].to_numpy(dtype=float)

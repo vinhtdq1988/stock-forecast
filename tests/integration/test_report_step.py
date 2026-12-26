@@ -183,7 +183,8 @@ def run_auto_with(
     run_context.start_run()
     app = app_context(world)
     result = run_auto(
-        app.analysis_setup(),
+        app.champion_setups(),
+        config=app.config,
         source=source,
         repository=world.repository,
         sources=world.sources(),

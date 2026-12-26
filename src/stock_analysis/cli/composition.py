@@ -7,9 +7,9 @@ import inspect
 import logging
 import os
 import pkgutil
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,7 @@ from stock_analysis.adapters.system_clock import SystemClock
 from stock_analysis.adapters.system_probe import SystemDiskProbe
 from stock_analysis.aggregators.frame import FRAME_VERSION
 from stock_analysis.config.loader import load_config
+from stock_analysis.config.overlay import apply_overlay
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.config.version import (
     config_version,
@@ -49,32 +50,50 @@ from stock_analysis.config.version import (
 from stock_analysis.core import run_context
 from stock_analysis.core.adjustment.factors import ADJUSTMENT_VERSION
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.challenger import (
+    Challenger,
+    Promotion,
+    open_challengers,
+    promotion_at,
+)
 from stock_analysis.core.errors import ConfigError, ConfigIssue
 from stock_analysis.core.explain import ExplainTemplates
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
 from stock_analysis.core.learned import DriftReference
-from stock_analysis.core.models import ConfigVersion, Direction
+from stock_analysis.core.models import ConfigVersion, Direction, ForecastRole
+from stock_analysis.core.notification import Notifier
 from stock_analysis.core.ports import (
     BackupStore,
+    ChallengerRepository,
     Clock,
     CorporateActionSource,
     DiskProbe,
     Exporter,
+    ExtraDataSource,
     JobScheduler,
     MarketDataSource,
     RunLock,
 )
 from stock_analysis.indicators.engine import IndicatorEngine
-from stock_analysis.logging_setup import setup_logging
+from stock_analysis.logging_setup import register_secret_value, setup_logging
 from stock_analysis.pipeline.actions import ActionSources
 from stock_analysis.pipeline.analyze import AnalysisSetup
 from stock_analysis.pipeline.backtest import BacktestSetup
+from stock_analysis.pipeline.backtest_extras import COMPARED_AGGREGATORS
 from stock_analysis.pipeline.backup import BackupResult, run_backup
+from stock_analysis.pipeline.challengers import ChallengerRun, require_open
+from stock_analysis.pipeline.degradation import (
+    DegradationResult,
+    calibrate_degradation,
+    run_degradation,
+)
 from stock_analysis.pipeline.drift import DriftResult, calibrate, run_drift
+from stock_analysis.pipeline.extra_data import ExtraDataResult, run_extra_data
 from stock_analysis.pipeline.ingest import latest_session
 from stock_analysis.pipeline.learn import LearnResult, run_learn
 from stock_analysis.pipeline.monitor import MonitorResult, run_monitor
+from stock_analysis.pipeline.notify import NotifyResult, enabled_channels, run_notify
 from stock_analysis.pipeline.reconcile import ReconcileOutcome, run_reconcile
 from stock_analysis.pipeline.report import ReportResult, run_report
 from stock_analysis.pipeline.scorecard import ScorecardResult, run_scorecard
@@ -91,6 +110,7 @@ BUILTIN_PLUGIN_PACKAGES = (
     "stock_analysis.analyzers",
     "stock_analysis.aggregators",
     "stock_analysis.reporting.exporters",
+    "stock_analysis.adapters.notifier",
 )
 # Plugin thêm ngoài, tính từ thư mục gốc của dự án.
 PLUGINS_DIR = Path("plugins")
@@ -163,6 +183,8 @@ def check_plugins(config: AppConfig) -> None:
         (f"data_source.fallback.{position}", name)
         for position, name in enumerate(config.data_source.fallback)
     ]
+    if config.data_source.extra.source is not None:
+        sources.append(("data_source.extra.source", config.data_source.extra.source))
     for path, name in sources:
         check(path, functools.partial(plugins.get, "datasource", name))
 
@@ -190,6 +212,12 @@ def _wrong_type(default: Any, value: Any) -> str | None:
     if isinstance(default, float):
         return None if type(value) in (int, float) else "phải là số"
     return None
+
+
+def _notifier_variables(name: str) -> tuple[str, ...]:
+    """Tên các biến môi trường mà kênh `name` khai báo."""
+    names: tuple[str, ...] = registry.default_registry.get("notifier", name).factory.VARIABLES
+    return names
 
 
 def build_forecast_model(config: AppConfig, plugins_dir: Path | None = None) -> ForecastModel:
@@ -302,6 +330,26 @@ class AppContext:
                 return actions
         return None
 
+    def _extra_source(self) -> ExtraDataSource | None:
+        """Nguồn dữ liệu bổ sung `data_source.extra.source`, nếu nguồn đó có `extra_data()`."""
+        name = self.config.data_source.extra.source
+        factory = None if name is None else getattr(self.data_source(name), "extra_data", None)
+        if not callable(factory):
+            return None
+        source: ExtraDataSource = factory()
+        return source
+
+    def extra_data(self, session: date) -> ExtraDataResult:
+        """Nạp dữ liệu bổ sung của phiên; đang tắt thì không làm gì. Lỗi chỉ thành cảnh báo."""
+        return run_extra_data(
+            self.config.data_source.extra,
+            build=self._extra_source,
+            repository=self.repository,
+            clock=self.clock,
+            symbols=[item.symbol for item in self.config.universe.symbols],
+            session=session,
+        )
+
     def action_sources(self) -> ActionSources:
         """Các nguồn sự kiện doanh nghiệp, dùng nguồn giá chính."""
         data_source = self.data_source()
@@ -328,14 +376,19 @@ class AppContext:
         return SystemDiskProbe((self.base_dir / self.config.storage.db_path).parent)
 
     def monitor(self, **changes: Any) -> MonitorResult:
-        """Chạy bước `monitor` ngay với cấu hình và đồng hồ của lệnh."""
+        """Chạy bước `monitor` ngay, theo champion hiện tại.
+
+        Không kiểm champion có khớp bản đã duyệt: khi lệch thì `sa run` dừng, và lúc đó càng cần
+        `monitor` chạy để báo phiên bị lỡ.
+        """
+        found = self._promotion()
         arguments: dict[str, Any] = {
             "repository": self.repository,
-            "config": self.config,
+            "config": self.config if found is None else self.with_overlay(found.overlay).config,
             "calendar": self.calendar,
             "clock": self.clock,
             "disk": self.disk_probe(),
-            "current_version": self.model_spec_version,
+            "current_version": self.champion_version(),
             "backup_max_age_hours": self.backup_max_age_hours,
         }
         return run_monitor(**{**arguments, **changes})
@@ -373,6 +426,47 @@ class AppContext:
             "clock": self.clock,
         }
         return run_backup(**{**arguments, **changes})
+
+    def notifier(self, name: str) -> Notifier:
+        """Dựng một kênh gửi. Biến môi trường chỉ được đọc ở đây, không đọc lúc mở ứng dụng, vì dịch
+        vụ web không được nhận các biến này. Thiếu biến thì báo tên, không in giá trị."""
+        names = _notifier_variables(name)
+        missing = [item for item in names if not os.environ.get(item, "").strip()]
+        if missing:
+            raise ConfigError(
+                f"Thiếu biến môi trường {', '.join(missing)} cho kênh {name}. "
+                "Đặt biến này ở máy chủ, không ghi vào cấu hình."
+            )
+        values = {item: os.environ[item] for item in names}
+        for item, value in values.items():
+            # Cổng là số ngắn, che nó sẽ che nhầm số khác. Biến địa chỉ có thể chứa nhiều địa chỉ.
+            if item != "SMTP_PORT":
+                for part in value.split(","):
+                    register_secret_value(part.strip())
+        notifier: Notifier = registry.create("notifier", name, values=values)
+        return notifier
+
+    def check_notifiers(self) -> None:
+        """Báo `ConfigError` khi một kênh đang bật thiếu biến môi trường. Không gửi gì."""
+        problems = []
+        for name in enabled_channels(self.config.alerting.push):
+            try:
+                self.notifier(name)
+            except ConfigError as error:
+                problems.append(ConfigIssue(f"alerting.push.{name}", error.message))
+        if problems:
+            raise ConfigError("Kênh thông báo đang bật chưa dùng được:", problems)
+
+    def notify(self) -> NotifyResult:
+        """Gửi các cảnh báo đang mở qua các kênh đang bật."""
+        return run_notify(
+            repository=self.repository,
+            push=self.config.alerting.push,
+            build=self.notifier,
+            clock=self.clock,
+            timezone=self.config.market_rules.timezone,
+            locales=load_locales(),
+        )
 
     def scorecard(self, **changes: Any) -> ScorecardResult:
         """Tính và lưu bảng điểm của dự báo thật ngay với cấu hình và đồng hồ của lệnh."""
@@ -423,55 +517,142 @@ class AppContext:
         return run_report(**{**arguments, **changes})
 
     def drift(self, *, session: date | None = None) -> DriftResult:
-        """Kiểm drift và việc nguồn sửa giá của `session` (mặc định: phiên gần nhất)."""
+        """Kiểm drift và việc nguồn sửa giá của `session` (mặc định: phiên gần nhất), theo champion
+        của phiên đó."""
+        day = session or latest_session(self.clock, self.calendar, self.config)
+        champion = self.champion(day)
         return run_drift(
             repository=self.repository,
-            config=self.config,
+            config=champion.config,
             calendar=self.calendar,
             clock=self.clock,
-            session=session or latest_session(self.clock, self.calendar, self.config),
-            current_version=self.model_spec_version,
+            session=day,
+            current_version=champion.model_spec_version,
+        )
+
+    def degradation(self, *, session: date | None = None) -> DegradationResult:
+        """Đo mức kém dần của champion ở `session` (mặc định: phiên gần nhất)."""
+        day = session or latest_session(self.clock, self.calendar, self.config)
+        champion = self.champion(day)
+        return run_degradation(
+            repository=self.repository,
+            config=champion.config,
+            calendar=self.calendar,
+            clock=self.clock,
+            session=day,
+            current_version=champion.model_spec_version,
         )
 
     def signal_cache(self) -> FileSignalCache:
-        """Bộ đệm tín hiệu dùng chung cho tái học và hiệu chỉnh ngưỡng drift."""
+        """Bộ đệm tín hiệu dùng chung cho tái học và hiệu chỉnh ngưỡng drift.
+
+        Mỗi mô hình một thư mục, để các mô hình không ghi đè bộ đệm của nhau.
+        """
         return FileSignalCache(
-            self.base_dir / self.config.storage.artifacts_dir / "cache" / "signals"
+            self.base_dir
+            / self.config.storage.artifacts_dir
+            / "cache"
+            / "signals"
+            / self.model_spec_version
         )
 
     def calibrate_drift(self) -> DriftReference | None:
-        """Đặt ngưỡng drift từ dữ liệu phát triển; `None` khi chưa đủ dữ liệu."""
+        """Đặt ngưỡng drift cho champion hiện tại từ dữ liệu phát triển; `None` khi chưa đủ dữ
+        liệu. Có backtest của champion thì đặt luôn ngưỡng cảnh báo suy giảm."""
+        champion = self.champion()
         return calibrate(
-            self.analysis_setup(),
+            champion.analysis_setup(),
             repository=self.repository,
             calendar=self.calendar,
             clock=self.clock,
-            cache=self.signal_cache(),
-            model_factory=forecast_model_factory(self.config, self.plugins_dir),
+            cache=champion.signal_cache(),
+            model_factory=forecast_model_factory(champion.config, self.plugins_dir),
             session=latest_session(self.clock, self.calendar, self.config),
+            sequential=calibrate_degradation(
+                champion.config,
+                repository=self.repository,
+                artifacts=self.artifact_store(),
+                spec=champion.model_spec_version,
+            ),
         )
 
-    def learn(self, *, session: date | None = None, **changes: Any) -> LearnResult:
-        """Tái học ngay với cấu hình và đồng hồ của lệnh; mặc định tính đến phiên gần nhất."""
+    def learn(
+        self, *, session: date | None = None, spec: str | None = None, **changes: Any
+    ) -> LearnResult:
+        """Tái học ngay; mặc định tính đến phiên gần nhất.
+
+        `spec` là mã của một challenger đang mở; trống thì tái học champion của `session`.
+        """
+        day = session or latest_session(self.clock, self.calendar, self.config)
+        if spec is None:
+            return self.champion(day)._learn(day, "champion", changes)
+        return self._challenger(require_open(self.repository, spec))._learn(
+            day, "challenger", changes
+        )
+
+    def _learn(self, session: date, role: ForecastRole, changes: Mapping[str, Any]) -> LearnResult:
+        """Tái học đúng mô hình của ngữ cảnh này."""
         arguments: dict[str, Any] = {
             "repository": self.repository,
             "calendar": self.calendar,
             "clock": self.clock,
             "cache": self.signal_cache(),
             "model_factory": forecast_model_factory(self.config, self.plugins_dir),
-            "session": session or latest_session(self.clock, self.calendar, self.config),
+            "session": session,
             "run_id": run_context.current().run_id or run_context.start_run(),
+            "role": role,
         }
         return run_learn(self.analysis_setup(), **{**arguments, **changes})
 
+    def _challenger(self, item: Challenger) -> "AppContext":
+        """Ngữ cảnh của một challenger; lệch bản đã đăng ký là `ConfigError`."""
+        context = self.with_overlay(item.overlay)
+        if context.model_spec_version != item.model_spec_version:
+            raise ConfigError(
+                f"Cấu hình hiện tại cho ra {context.model_spec_version}, lệch challenger đã đăng "
+                f"ký {item.model_spec_version}. Hãy đóng challenger này rồi đăng ký lại."
+            )
+        return context
+
+    def _learn_challengers(self, session: date, run_id: str) -> tuple[list[str], list[str]]:
+        """Tái học các challenger đang mở có bật tự học; trả (kết quả, lỗi).
+
+        Mỗi challenger được cô lập: lỗi chỉ mở cảnh báo `training_failed` của chính nó.
+        """
+        done, problems = [], []
+        for item in self._open_challengers():
+            spec = item.model_spec_version
+            try:
+                context = self._challenger(item)
+                if context.config.learning.enabled:
+                    found = context._learn(session, "challenger", {"run_id": run_id})
+                    done.append(f"challenger {spec}: {found.message}")
+            except Exception as error:  # cô lập lỗi từng challenger
+                logger.exception(
+                    "tái học challenger %s lỗi", spec, extra={"event": "challenger_learn_failed"}
+                )
+                text = f"{type(error).__name__}: {error}"
+                problems.append(f"challenger {spec} lỗi: {text}")
+                self.repository.raise_alert(
+                    "training_failed",
+                    spec,
+                    f"Tái học challenger {spec} lỗi, giữ trạng thái cũ. {text}",
+                    at=self.clock.now(),
+                )
+        return done, problems
+
     def post_steps(self) -> list[PostStep]:
         """Các bước phụ của pipeline hằng ngày: `monitor` (kèm scorecard), `learn` khi bật tự học,
-        rồi `report`."""
+        rồi `report`.
+
+        Hàm này được gọi trước khi biết phiên. Vì vậy, khi đã có promotion hoặc challenger đang mở
+        thì luôn có bước `learn`, và bước đó tự xét từng mô hình có bật tự học hay không.
+        """
 
         def monitor(context: StepContext) -> StepOutcome:
-            # Drift chạy trước để `run_monitor` thấy số đo của phiên này; scorecard chạy sau. Mỗi
-            # phần cô lập lỗi: lỗi của phần này không làm mất phần kia, rồi bước báo lỗi để dòng
-            # `pipeline_runs` ghi `failed`.
+            # Drift và suy giảm chạy trước để `run_monitor` thấy số đo của phiên này; scorecard chạy
+            # sau. Mỗi phần cô lập lỗi: lỗi của phần này không làm mất phần kia, rồi bước báo lỗi
+            # để dòng `pipeline_runs` ghi `failed`.
             done: list[str] = []
             problems: list[str] = []
             parts: list[tuple[str, Callable[[], str]]] = [
@@ -479,7 +660,10 @@ class AppContext:
                 ("scorecard", lambda: self.scorecard().summary),
             ]
             if context.notify:  # chạy bù ngày cũ không nói gì về tình trạng hiện tại
-                parts.insert(0, ("drift", lambda: self.drift(session=context.session).summary))
+                parts[:0] = [
+                    ("drift", lambda: self.drift(session=context.session).summary),
+                    ("degradation", lambda: self.degradation(session=context.session).summary),
+                ]
             for name, part in parts:
                 try:
                     done.append(part())
@@ -509,10 +693,25 @@ class AppContext:
             return StepOutcome(outcome.summary)
 
         def learn(context: StepContext) -> StepOutcome:
-            return StepOutcome(self.learn(session=context.session, run_id=context.run_id).message)
+            # Chạy bù ngày cũ không tái học challenger, vì phiên đó không được tính vào shadow.
+            done, problems = (
+                self._learn_challengers(context.session, context.run_id)
+                if context.notify
+                else ([], [])
+            )
+            # Champion chạy sau nên lỗi của nó vẫn làm bước này báo `failed` như trước.
+            if self.champion(context.session).config.learning.enabled:
+                message = self.learn(session=context.session, run_id=context.run_id).message
+            else:
+                message = f"Tự học đang tắt ở champion của phiên {context.session}"
+            return StepOutcome("; ".join([message, *done, *problems]))
 
         steps = [PostStep("monitor", monitor), PostStep("report", report)]
-        if self.config.learning.enabled:
+        if (
+            self.config.learning.enabled
+            or self.repository.load_promotions()
+            or self._open_challengers()
+        ):
             steps.insert(1, PostStep("learn", learn))
         # Đối chiếu cần ít nhất hai nguồn nên chỉ bật khi có nguồn dự phòng.
         if self.config.reconcile.enabled and self.config.data_source.fallback:
@@ -563,6 +762,79 @@ class AppContext:
         for entry in registry.default_registry.entries("analyzer"):
             directions |= reason_codes_of(entry.factory)
         return explain_templates(load_locales(), directions)
+
+    def with_overlay(self, overlay: Mapping[str, Any]) -> "AppContext":
+        """Cùng kho và đồng hồ, nhưng cấu hình là cấu hình này sau khi phủ.
+
+        Mọi thứ dựng từ ngữ cảnh trả về (mô hình, `model_spec_version`, tái học, drift) theo cấu
+        hình đã phủ. Phương pháp lạ hoặc tham số sai là `ConfigError`.
+        """
+        load_plugins(self.plugins_dir)
+        config = apply_overlay(self.config, overlay)
+        check_plugins(config)
+        return replace(self, config=config)
+
+    def _promotion(
+        self, session: date | None = None, repository: ChallengerRepository | None = None
+    ) -> Promotion | None:
+        day = session or latest_session(self.clock, self.calendar, self.config)
+        return promotion_at((repository or self.repository).load_promotions(), day)
+
+    def champion(self, session: date | None = None) -> "AppContext":
+        """Ngữ cảnh theo champion của `session` (mặc định: phiên gần nhất theo đồng hồ).
+
+        Champion là promotion gần nhất đã có hiệu lực, chưa có thì là cấu hình gốc. Gọi trên ngữ
+        cảnh của cấu hình gốc. Mô hình dựng ra khác bản đã duyệt thì là `ConfigError`.
+        """
+        found = self._promotion(session)
+        if found is None:
+            return self
+        context = self.with_overlay(found.overlay)
+        current = context.model_spec_version
+        if current != found.new_spec:
+            raise ConfigError(
+                f"Champion có hiệu lực từ {found.effective_from} đã được duyệt là "
+                f"{found.new_spec}, nhưng cấu hình hiện tại cho ra {current}. Hãy trả lại cấu hình "
+                "gốc (hoặc phiên bản code) như lúc promotion, hoặc promotion lại mô hình mới."
+            )
+        return context
+
+    def champion_version(self, repository: ChallengerRepository | None = None) -> str:
+        """`model_spec_version` đã duyệt của champion ở phiên gần nhất theo đồng hồ.
+
+        Chỉ đọc, không dựng mô hình. Dashboard truyền kho của yêu cầu, vì kết nối SQLite chỉ dùng
+        được trong luồng đã mở nó.
+        """
+        found = self._promotion(repository=repository)
+        return self.model_spec_version if found is None else found.new_spec
+
+    def champion_setups(self) -> Callable[[date], AnalysisSetup]:
+        """Hàm cho mô hình của champion theo phiên; mỗi champion chỉ dựng một lần."""
+        built: dict[int | None, AnalysisSetup] = {}
+
+        def setup_for(session: date) -> AnalysisSetup:
+            found = self._promotion(session)
+            key = None if found is None else found.promotion_id
+            if key not in built:
+                built[key] = self.champion(session).analysis_setup()
+            return built[key]
+
+        return setup_for
+
+    def challengers(self) -> list[ChallengerRun]:
+        """Các challenger đang mở. Gọi trên ngữ cảnh của cấu hình gốc, vì file phủ ghép lên đó."""
+        return [
+            ChallengerRun(item, functools.partial(self._overlay_setup, item.overlay))
+            for item in self._open_challengers()
+        ]
+
+    def _open_challengers(self) -> list[Challenger]:
+        return open_challengers(
+            self.repository.load_challengers(), self.repository.load_challenger_events()
+        )
+
+    def _overlay_setup(self, overlay: Mapping[str, Any]) -> AnalysisSetup:
+        return self.with_overlay(overlay).analysis_setup()
 
     def _structure(self, analyzers: Sequence[str] | None) -> AppConfig:
         """Cấu hình chỉ bật các phương pháp `analyzers` (kể cả phương pháp đang tắt).
@@ -619,6 +891,20 @@ class AppContext:
         config = self._with_params(self._structure([analyzer]), analyzer, point)
         return forecast_model_factory(config, self.plugins_dir)
 
+    def _aggregator_rivals(self, config: AppConfig) -> dict[str, tuple[str, ForecastModel]]:
+        """Cùng cấu hình nhưng dùng từng cách tổng hợp khác: id → (phiên bản cấu trúc, mô hình).
+
+        Cách khác với cách đang cấu hình dùng tham số mặc định."""
+        found = {}
+        for name in COMPARED_AGGREGATORS:
+            if name == config.aggregator.id:
+                continue
+            chosen = config.aggregator.model_copy(update={"id": name, "params": {}})
+            other = config.model_copy(update={"aggregator": chosen})
+            spec = model_spec_version(other, self.component_versions(other))
+            found[name] = spec, build_forecast_model(other, self.plugins_dir)
+        return found
+
     def backtest_setup(self, analyzers: Sequence[str] | None = None) -> BacktestSetup:
         """Mô hình để backtest: cùng cấu hình và cùng cách dựng với chạy hằng ngày.
 
@@ -637,6 +923,13 @@ class AppContext:
             index_code=config.universe.indices[0],
             variant_spec=self.variant_spec,
             grid_factory=self._grid_factory,
+            rivals=functools.partial(self._aggregator_rivals, config),
+        )
+
+    def challenger_backtest_setup(self, overlay: Mapping[str, Any]) -> BacktestSetup:
+        """Mô hình của file phủ, kèm champion hiện tại để đo trên cùng dữ liệu."""
+        return replace(
+            self.with_overlay(overlay).backtest_setup(), champion=self.champion().backtest_setup()
         )
 
     @contextmanager
@@ -658,7 +951,9 @@ class AppContext:
             clock=self.clock,
             locales=load_locales(),
             reports_dir=self.reports_dir,
-            current_version=self.model_spec_version,
+            backtests_dir=self.artifact_store().root,
+            champion_version=self.champion_version,
+            overlay_version=lambda overlay: self.with_overlay(overlay).model_spec_version,
             credentials=credentials,
         )
 

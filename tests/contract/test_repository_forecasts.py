@@ -11,7 +11,9 @@ from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.core.bar_merge import merge_bars
 from stock_analysis.core.fingerprint import data_fingerprint
 from stock_analysis.core.models import (
+    REGIMES,
     ConfigVersion,
+    Experiment,
     Forecast,
     Instrument,
     LabelRule,
@@ -152,6 +154,27 @@ def test_the_learning_fields_are_saved_and_read_back(repository: SqliteRepositor
     assert (first.calibrated, first.safe_mode, first.learned_state_version) == (False, False, None)
 
 
+@pytest.mark.parametrize("regime", [*REGIMES, None])
+def test_the_market_regime_is_saved_and_read_back(
+    repository: SqliteRepository, regime: str | None
+) -> None:
+    prepare(repository)
+    plain = save(repository, "1")
+    changed = plain.model_copy(
+        update={
+            "forecast_id": "forecast-2",
+            "signals_ref": (),
+            "regime": regime,
+            "model_spec_version": "spec00000002",
+        }
+    )
+
+    repository.save_forecasts(run_of("2"), [], [changed])
+
+    assert repository.load_forecasts(forecast_id="forecast-2") == [changed]
+    assert repository.scoring_forecasts(model_spec_version="spec00000002") == [changed]
+
+
 @pytest.mark.parametrize("table", ["forecasts", "signals", "forecast_signals"])
 @pytest.mark.parametrize(
     "statement",
@@ -209,6 +232,43 @@ def test_scoring_takes_the_earliest_live_forecast_of_each_model(
     assert sorted(f.run_id or "" for f in found) == sorted([run_of("first"), run_of("other-model")])
     [only] = repository.scoring_forecasts(model_spec_version="spec00000002")
     assert only.run_id == run_of("other-model")
+
+
+def save_challenger_copy(
+    repository: SqliteRepository, champion: Forecast, name: str = "challenger"
+) -> Forecast:
+    """Bản challenger của một dự báo champion: cùng khóa, khác vai trò, gắn thí nghiệm."""
+    if repository.get_experiment("e1") is None:
+        repository.create_experiment(
+            Experiment(experiment_id="e1", registered_at=NOW, hypothesis="h", success_criteria="c")
+        )
+    copy = champion.model_copy(
+        update={
+            "forecast_id": f"forecast-{name}",
+            "role": "challenger",
+            "experiment_id": "e1",
+        }
+    )
+    repository.save_forecasts(champion.run_id or "", [], [copy])
+    return copy
+
+
+def test_reading_forecasts_returns_only_the_champion_by_default(
+    repository: SqliteRepository,
+) -> None:
+    prepare(repository)
+    champion = save(repository, "1")
+    challenger = save_challenger_copy(repository, champion)
+
+    for read in (repository.load_forecasts, repository.scoring_forecasts):
+        assert read() == [champion]
+        assert read(role="champion") == [champion]
+        assert read(role="challenger") == [challenger]
+        assert {item.role for item in read(role=None)} == {"champion", "challenger"}
+    # Mã dự báo cụ thể cũng theo vai trò: quên ghi vai trò thì không thấy challenger.
+    assert repository.load_forecasts(forecast_id="forecast-challenger") == []
+    [found] = repository.load_forecasts(forecast_id="forecast-challenger", role="challenger")
+    assert found.experiment_id == "e1"
 
 
 def test_a_forecast_leads_to_its_signals_configuration_and_run(

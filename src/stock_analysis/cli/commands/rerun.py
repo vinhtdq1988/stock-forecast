@@ -77,10 +77,10 @@ def rerun(
         chosen = parse_steps(steps)
         with open_app(config) as context:
             context.repository.migrate()
-            setup = context.analysis_setup()
             with context.run_lock().hold():
                 outcome = run_rerun(
-                    setup,
+                    context.champion_setups(),
+                    config=context.config,
                     source=context.data_source(),
                     fallbacks=context.fallback_sources(),
                     repository=context.repository,

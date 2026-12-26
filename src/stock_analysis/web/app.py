@@ -8,12 +8,13 @@ Ngoài `POST /login` và `POST /logout`, không route nào nhận phương thứ
 import logging
 import threading
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from http import HTTPStatus
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -30,11 +31,16 @@ from stock_analysis.web.auth import (
     verify_login,
     verify_session,
 )
+from stock_analysis.web.backtests import backtest_view, backtests_view
 from stock_analysis.web.banner import Banner
+from stock_analysis.web.comparison import comparison_view
 from stock_analysis.web.context import DashboardContext
+from stock_analysis.web.history import history_view
 from stock_analysis.web.i18n import pick_language
+from stock_analysis.web.periodic import PeriodicKind, periodic_view
 from stock_analysis.web.render import Renderer
 from stock_analysis.web.settings import DashboardCredentials
+from stock_analysis.web.weights import weights_view
 
 SESSION_COOKIE = "sa_session"
 LANGUAGE_COOKIE = "sa_lang"
@@ -230,6 +236,8 @@ def create_app(context: DashboardContext) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def bad_parameter(request: Request, problem: RequestValidationError) -> Response:
+        if not is_api(request):
+            return await error(request, HTTPStatus.UNPROCESSABLE_ENTITY)
         names = sorted({str(item["loc"][-1]) for item in problem.errors()})
         return api_error(
             request, HTTPStatus.UNPROCESSABLE_ENTITY, f"Tham số không hợp lệ: {', '.join(names)}"
@@ -315,14 +323,107 @@ def create_app(context: DashboardContext) -> FastAPI:
     @app.get("/approvals", include_in_schema=False)
     def approvals(request: Request) -> Response:
         with context.open_repository() as repository:
+            champion = context.champion_version(repository)
             view = views.approvals_view(
+                repository=repository,
+                config=context.champion_config(repository),
+                calendar=context.calendar,
+                now=context.clock.now(),
+                current_version=champion,
+            )
+            candidates = views.promotion_candidates(
                 repository=repository,
                 config=context.config,
                 calendar=context.calendar,
-                now=context.clock.now(),
-                current_version=context.current_version,
+                clock=context.clock,
+                champion_spec=champion,
+                overlay_version=context.overlay_version,
             )
+            view = replace(view, candidates=candidates)
             return html(renderer.approvals(language(request), view, context.banner(repository)))
+
+    def day_of(name: str, value: str) -> date | None:
+        """Ngày trong địa chỉ trang; form gửi ô trống thì coi như không chọn."""
+        if not value:
+            return None
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, name) from None
+
+    @app.get("/history", include_in_schema=False)
+    def history(
+        request: Request,
+        symbol: str = "",
+        start: Annotated[str, Query(alias="from")] = "",
+        end: Annotated[str, Query(alias="to")] = "",
+        page: Annotated[int, Query(ge=1)] = 1,
+    ) -> Response:
+        with context.open_repository() as repository:
+            view = history_view(
+                repository=repository,
+                config=context.config,
+                symbol=symbol or views.configured_symbols(context.config)[0],
+                start=day_of("from", start),
+                end=day_of("to", end),
+                page=page,
+            )
+            return html(renderer.history(language(request), view, context.banner(repository)))
+
+    @app.get("/comparison", include_in_schema=False)
+    def comparison(request: Request) -> Response:
+        with context.open_repository() as repository:
+            view = comparison_view(
+                repository=repository,
+                config=context.config,
+                calendar=context.calendar,
+                clock=context.clock,
+                champion_spec=context.champion_version(repository),
+            )
+            return html(renderer.comparison(language(request), view, context.banner(repository)))
+
+    @app.get("/weights", include_in_schema=False)
+    def weights(request: Request) -> Response:
+        with context.open_repository() as repository:
+            view = weights_view(
+                repository=repository, champion_spec=context.champion_version(repository)
+            )
+            return html(renderer.weights(language(request), view, context.banner(repository)))
+
+    @app.get("/reports", include_in_schema=False)
+    def reports(
+        request: Request,
+        kind: Annotated[PeriodicKind, Query(alias="type")] = "weekly",
+        day: Annotated[str, Query(alias="date")] = "",
+    ) -> Response:
+        lang = language(request)
+        with context.open_repository() as repository:
+            view = periodic_view(
+                repository=repository,
+                config=context.champion_config(repository),
+                calendar=context.calendar,
+                now=context.clock.now(),
+                locales=context.locales,
+                lang=lang,
+                current_version=context.champion_version(repository),
+                kind=kind,
+                day=day_of("date", day),
+            )
+            return html(renderer.periodic(lang, view, context.banner(repository)))
+
+    @app.get("/backtests", include_in_schema=False)
+    def backtests(request: Request, page: Annotated[int, Query(ge=1)] = 1) -> Response:
+        with context.open_repository() as repository:
+            view = backtests_view(repository=repository, page=page, page_size=settings.page_size)
+            return html(renderer.backtests(language(request), view, context.banner(repository)))
+
+    @app.get("/backtests/{run_id}", include_in_schema=False)
+    def backtest(request: Request, run_id: str) -> Response:
+        with context.open_repository() as repository:
+            view = backtest_view(
+                repository=repository, run_id=run_id, backtests_dir=context.backtests_dir
+            )
+            return html(renderer.backtest(language(request), view, context.banner(repository)))
 
     @app.get("/figures/{day}/{symbol}.svg", include_in_schema=False)
     def figure(request: Request, day: str, symbol: str) -> Response:

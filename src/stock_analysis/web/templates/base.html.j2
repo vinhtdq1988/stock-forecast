@@ -35,13 +35,23 @@ svg, img { max-width: 100%; height: auto; }
 <a href="/?lang={{ lang }}"{% if page in ('overview', 'symbol') %} class="current"{% endif %}>{{ t('nav.overview') }}</a>
 {% elif name == 'performance' %}
 <a href="/performance?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.performance') }}</a>
-{% else %}
+{% elif name == 'approvals' %}
 <a href="/approvals?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.approvals') }}{% if banner.pending_approvals %} ({{ banner.pending_approvals }}){% endif %}</a>
+{% elif name == 'history' %}
+<a href="/history?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.history') }}</a>
+{% elif name == 'comparison' %}
+<a href="/comparison?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.comparison') }}</a>
+{% elif name == 'weights' %}
+<a href="/weights?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.weights') }}</a>
+{% elif name == 'periodic' %}
+<a href="/reports?lang={{ lang }}"{% if page == name %} class="current"{% endif %}>{{ t('nav.periodic') }}</a>
+{% elif name == 'backtests' %}
+<a href="/backtests?lang={{ lang }}"{% if page in ('backtests', 'backtest') %} class="current"{% endif %}>{{ t('nav.backtests') }}</a>
 {% endif %}
 {% endfor %}
 {% endif %}
 <span class="spacer"></span>
-<a href="{{ path }}?lang={{ other_lang }}" hreflang="{{ other_lang }}">{% if other_lang == 'en' %}{{ t('lang.en') }}{% else %}{{ t('lang.vi') }}{% endif %}</a>
+<a href="{{ path }}?{{ query }}lang={{ other_lang }}" hreflang="{{ other_lang }}">{% if other_lang == 'en' %}{{ t('lang.en') }}{% else %}{{ t('lang.vi') }}{% endif %}</a>
 {% if banner is not none and with_logout %}
 <form method="post" action="/logout"><button type="submit">{{ t('nav.logout') }}</button></form>
 {% endif %}

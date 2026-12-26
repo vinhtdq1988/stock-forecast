@@ -52,6 +52,16 @@ def refit(
             ),
         ),
     ] = False,
+    spec: Annotated[
+        str | None,
+        typer.Option(
+            "--spec",
+            help=bilingual(
+                "Mã mô hình của challenger đang chạy; bỏ trống thì tái học champion.",
+                "Model spec of a running challenger; leave out to refit the champion.",
+            ),
+        ),
+    ] = None,
     config: ConfigOption = None,
     as_json: JsonOption = False,
 ) -> None:
@@ -61,7 +71,7 @@ def refit(
         with open_app(config) as context:
             context.repository.migrate()
             with context.run_lock().hold():
-                found = context.learn(force=True, dry_run=dry_run)
+                found = context.learn(spec=spec, force=True, dry_run=dry_run)
             _fill(result, found, dry_run=dry_run)
 
     run_command("refit", as_json=as_json, action=action)

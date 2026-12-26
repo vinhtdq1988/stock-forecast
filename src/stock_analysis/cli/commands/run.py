@@ -107,10 +107,11 @@ def daily(
             if not calendar.is_trading_day(session):
                 raise ConfigError(f"Ngày {session} không phải ngày giao dịch")
             context.repository.migrate()
-            setup = context.analysis_setup()
             with context.run_lock().hold():
                 outcome = run_daily(
-                    setup,
+                    context.champion(session).analysis_setup(),
+                    challengers=context.challengers(),
+                    extra_data=context.extra_data,
                     source=context.data_source(),
                     fallbacks=context.fallback_sources(),
                     repository=context.repository,
@@ -142,7 +143,10 @@ def auto(config: ConfigOption = None, as_json: JsonOption = False) -> None:
         with open_app(config) as context:
             context.repository.migrate()
             outcome = run_auto(
-                context.analysis_setup(),
+                context.champion_setups(),
+                config=context.config,
+                challengers=context.challengers(),
+                extra_data=context.extra_data,
                 source=context.data_source(),
                 fallbacks=context.fallback_sources(),
                 repository=context.repository,
@@ -189,11 +193,13 @@ def run_loop_cycle(config: Path | None) -> CycleResult:
             run_id=run_id,
             message="Chu kỳ đầu tiên của `sa run loop`",
         )
-        setup = context.analysis_setup()
 
         def auto() -> AutoResult:
             return run_auto(
-                setup,
+                context.champion_setups(),
+                config=context.config,
+                challengers=context.challengers(),
+                extra_data=context.extra_data,
                 source=context.data_source(),
                 fallbacks=context.fallback_sources(),
                 repository=context.repository,
@@ -209,6 +215,7 @@ def run_loop_cycle(config: Path | None) -> CycleResult:
             auto=auto,
             monitor=lambda: context.monitor(trigger="auto"),
             backup=lambda: context.backup(trigger="auto"),
+            notify=context.notify,
             repository=context.repository,
             clock=context.clock,
             policy=context.config.backup,
@@ -236,6 +243,7 @@ def _cycle_item(cycle: CycleResult) -> dict[str, Any]:
         "backup": None
         if backup is None
         else {"snapshot_id": backup.snapshot_id, "files": backup.files},
+        "notify": None if cycle.notify is None else {"summary": cycle.notify.summary},
         "failures": cycle.failures,
     }
 
@@ -296,6 +304,10 @@ def loop(
             result.items.append(_cycle_item(cycle))
             if cycle.auto is not None and cycle.auto.daily is not None:
                 _add_forecasts(result, cycle.auto.daily, extras)
+            if cycle.notify is not None and cycle.notify.channels:
+                # Kênh lỗi chỉ là cảnh báo: việc chính của chu kỳ vẫn xong.
+                target = result.lines if cycle.notify.ok else result.warnings
+                target.append(f"Thông báo đẩy: {cycle.notify.summary}")
             for name, message in cycle.failures.items():
                 result.errors.append(ErrorItem(message, step=name))
             if cycle.failures and result.status == "ok":

@@ -25,7 +25,7 @@ Phase 1 và 2 cho dự báo, chấm điểm và dashboard. Phase 3 thử các c�
 
 Người dùng vẫn là một người: chủ hệ thống, kiêm người phân tích, người duyệt và người vận hành.
 
-**Điều kiện bắt đầu:** Phase 2 đạt nghiệm thu (`requirements.md` mục 12.1). Tại ngày 2026-12-20, spec 002 mới làm User Story 1 vì backtest h5 còn «chưa đủ dữ liệu». Vì vậy spec này đặc tả đầy đủ để sẵn sàng, nhưng việc cài đặt chỉ bắt đầu khi Phase 2 đạt nghiệm thu. Plan phải ghi rõ cổng này.
+**Điều kiện bắt đầu:** được viết code và chạy test ngay. Chỉ được triển khai, chạy trên dữ liệu thật và promotion khi Phase 2 đạt nghiệm thu (`requirements.md` mục 12.1). Đây là quyết định của chủ dự án ngày 2026-12-25; chi tiết ở `requirements.md` mục 11 và 22. Plan phải ghi rõ cổng này.
 
 ### Tính năng gộp trong spec
 

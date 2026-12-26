@@ -2,12 +2,16 @@
 
 from dataclasses import replace
 from datetime import date
+from typing import Any
 
 import pytest
 
+from stock_analysis.aggregators.weighted_vote import WeightedVote, WeightedVoteParams
 from stock_analysis.config.loader import load_config
 from stock_analysis.core.forecasting import DayResult, ForecastModel, forecast_days
-from stock_analysis.core.models import CorporateAction, Instrument
+from stock_analysis.core.models import Combination, CorporateAction, Instrument
+from stock_analysis.core.ports import AggregatorExtras
+from stock_analysis.core.regime import RegimeParams, detect_regime
 from stock_analysis.indicators.engine import IndicatorEngine
 from stock_analysis.registry import default_registry as registry
 from tests.helpers.analysis import price_table
@@ -146,6 +150,82 @@ def test_each_horizon_uses_its_own_learned_weights() -> None:
         assert item.calibrated == (item.horizon == "h5")
     assert all(c.weight == 1.0 for f in plain.forecasts for c in f.contributions)
     assert all(f.learned_state_version is None and not f.calibrated for f in plain.forecasts)
+
+
+class _Recorder:
+    """Cách tổng hợp giả: ghi lại đối số nó nhận rồi gộp như `weighted_vote`."""
+
+    id = "recorder"
+    version = "1"
+    Params = WeightedVoteParams
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self._vote = WeightedVote(WeightedVoteParams())
+
+    def combine(self, signals: Any, weights: Any, *extras: Any) -> Combination:
+        self.calls.append(extras)
+        return self._vote.combine(signals, weights)
+
+
+class _Needy(_Recorder):
+    needs_extras = True
+    regime_params = RegimeParams()
+    reason: str | None = None
+
+    def weights_for(self, weights: Any, extras: Any) -> Any:
+        return weights
+
+    def missing(self, extras: Any) -> str | None:
+        return self.reason
+
+
+def run_with(aggregator: Any, **changes: Any) -> DayResult:
+    [result] = forecast_days(
+        replace(model(), aggregator=aggregator, **changes),
+        instrument=MBB,
+        bars=BARS,
+        actions=ACTIONS,
+        index_bars=BARS,
+        days=[DATES[350]],
+        min_history_sessions=250,
+        history_start=HISTORY_START,
+    )
+    return result
+
+
+def test_an_aggregator_that_asks_for_context_gets_the_regime_and_the_parameters() -> None:
+    aggregator, learned = _Needy(), state("learned")
+
+    result = run_with(aggregator, learned=learned)
+
+    expected = detect_regime(BARS, DATES[350], RegimeParams())
+    assert expected is not None
+    assert aggregator.calls == [
+        (AggregatorExtras(expected, learned.params[name]),) for name in ("h5", "h20")
+    ]
+    assert [item.regime for item in result.forecasts] == [expected] * 2
+
+
+def test_an_old_aggregator_is_called_as_before_and_has_no_regime() -> None:
+    aggregator = _Recorder()
+
+    result = run_with(aggregator)
+
+    assert aggregator.calls == [(), ()]
+    [plain] = run([DATES[350]])
+    assert [item.regime for item in (*result.forecasts, *plain.forecasts)] == [None] * 4
+
+
+def test_without_the_approved_model_the_day_is_skipped_with_the_reason() -> None:
+    aggregator = _Needy()
+    aggregator.reason = "chưa có mô hình"
+
+    result = run_with(aggregator)
+
+    assert result.skip_reasons == ("chưa có mô hình",)
+    assert result.forecasts == ()
+    assert aggregator.calls == []
 
 
 def test_a_fixed_threshold_comes_from_the_configuration() -> None:

@@ -73,14 +73,32 @@ def outcomes_digest(
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
+# Khóa của `metrics`, chỉ có khi cách tổng hợp phải học: lần chạy có kèm dự báo đã học hay không.
+LEARNED_KEY = "learned_forecasts"
+
+
 def latest_backtest(repository: ScorecardRunRepository, spec: str) -> BacktestRun | None:
-    """Lần backtest `ok` gần nhất có cùng `model_spec_version`; chưa có thì `None`."""
+    """Lần backtest `ok` gần nhất có cùng `model_spec_version`; chưa có thì `None`.
+
+    Bỏ lần chạy mà mô hình phải học nhưng chưa được học: dự báo của nó là của bỏ phiếu."""
     runs = [
         run
         for run in repository.list_backtest_runs()
-        if run.status == "ok" and run.model_spec_version == spec
+        if run.status == "ok"
+        and run.model_spec_version == spec
+        and run.metrics.get(LEARNED_KEY) is not False
     ]
     return max(runs, key=lambda run: run.created_at, default=None)
+
+
+def operating_forecasts(artifacts: ArtifactStore, run: BacktestRun) -> pd.DataFrame:
+    """Dự báo của backtest giống lúc vận hành nhất: bản đã học nếu mô hình phải học."""
+    if not run.metrics.get(LEARNED_KEY):
+        return artifacts.load_forecasts(run.run_id)
+    found = artifacts.load_learned_forecasts(run.run_id)
+    if found is None:
+        raise FileNotFoundError(f"Lần backtest {run.run_id} thiếu bảng dự báo đã học")
+    return found
 
 
 def run_scorecard(
@@ -110,7 +128,7 @@ def run_scorecard(
         frame: pd.DataFrame | None = None
         if run is not None:
             try:
-                frame = artifacts.load_forecasts(run.run_id)
+                frame = operating_forecasts(artifacts, run)
             except Exception as error:  # file lỗi hay mất: vẫn chấm điểm, chỉ không có dải
                 logger.warning(
                     "không đọc được dự báo của backtest",

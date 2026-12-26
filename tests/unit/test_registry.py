@@ -15,6 +15,7 @@ from stock_analysis.registry import (
     register_datasource,
     register_exporter,
     register_indicator,
+    register_notifier,
 )
 
 
@@ -95,6 +96,15 @@ def test_an_exporter_id_can_only_be_registered_once(registry: Registry) -> None:
 
     with pytest.raises(ConfigError, match="exporter"):
         register_exporter("demo", registry=registry)(Plain)
+
+
+def test_a_notifier_is_a_plugin_kind_of_its_own(registry: Registry) -> None:
+    register_notifier("demo", registry=registry)(Plain)
+
+    assert registry.ids("notifier") == ["demo"]
+    assert registry.create("notifier", "demo", {"size": 4}).size == 4
+    with pytest.raises(ConfigError, match="notifier"):
+        register_notifier("demo", registry=registry)(Plain)
 
 
 def test_unknown_id_lists_the_valid_ones(registry: Registry) -> None:

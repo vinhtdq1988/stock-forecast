@@ -5,17 +5,19 @@ Trạng thái bất biến; duyệt, từ chối, thay thế, khôi phục là c
 có hàm thuần. Quy tắc ở `contracts/learning.md` và `contracts/monitoring.md`.
 """
 
-import math
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, Field
 
+# Bộ hiệu chỉnh dùng chung với mô hình học máy; nơi khác vẫn import từ đây.
+from stock_analysis.core.linear_model import MIN_PROBABILITY as MIN_PROBABILITY
+from stock_analysis.core.linear_model import Calibration as Calibration
+from stock_analysis.core.linear_model import LinearModel
+from stock_analysis.core.linear_model import apply_calibration as apply_calibration
 from stock_analysis.core.models import Model
 
-# Xác suất nhỏ hơn mức này được nâng lên trước khi lấy log.
-MIN_PROBABILITY = 1e-6
 # Người ghi sự kiện khi hệ thống tự làm.
 SYSTEM_ACTOR = "system"
 
@@ -25,20 +27,19 @@ _Weight = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 StateEventKind = Literal["created", "approved", "rejected", "superseded", "restored"]
 StateStatus = Literal["pending", "active", "superseded", "rejected"]
 GuardStatus = Literal["passed", "failed", "insufficient"]
-MonitorEventKind = Literal["measure", "data_revised", "drift_anomaly", "learn_checked"]
+MonitorEventKind = Literal[
+    "measure", "data_revised", "drift_anomaly", "learn_checked", "sequential"
+]
 _ACTIVATING: tuple[StateEventKind, ...] = ("approved", "restored")
 
 
-class Calibration(Model):
-    """Bộ hiệu chỉnh `softmax(log p / temperature + b)`; độ lệch của lớp đi ngang luôn bằng 0."""
-
-    temperature: Annotated[float, Field(gt=0, allow_inf_nan=False)]
-    bias_up: _Finite = 0.0
-    bias_down: _Finite = 0.0
-
-
 class LearnedParams(Model):
-    """Tham số đã học của một khung. `calibration` trống nghĩa là chưa hiệu chỉnh."""
+    """Tham số đã học của một khung. `calibration` trống nghĩa là chưa hiệu chỉnh.
+
+    Ba trường cuối (spec 003) chỉ có khi mô hình dùng phần tương ứng: mô hình của `ml_trend`,
+    meta-model, và trọng số riêng của từng chế độ thị trường đủ mẫu. Trường trống không vào phép băm
+    `state_id`, xem `backtest/refit.py`.
+    """
 
     weights: dict[str, _Weight]
     calibration: Calibration | None = None
@@ -46,6 +47,9 @@ class LearnedParams(Model):
     n_samples: int = Field(default=0, ge=0)
     n_effective: _Weight = 0.0
     notes: tuple[str, ...] = ()
+    ml_trend: LinearModel | None = None
+    meta_model: LinearModel | None = None
+    regime_weights: dict[str, dict[str, _Weight]] | None = None
 
 
 class GuardResult(Model):
@@ -118,23 +122,6 @@ class SafeModeEvent(Model):
     effective_from: date
     keys: tuple[str, ...] = ()
     at: AwareDatetime
-
-
-def apply_calibration(
-    points: tuple[float, float, float], calibration: Calibration
-) -> tuple[float, float, float]:
-    """Hiệu chỉnh vector (tăng, đi ngang, giảm). Nhiệt độ 1 và độ lệch 0 thì giữ nguyên đầu vào."""
-    if (calibration.temperature, calibration.bias_up, calibration.bias_down) == (1.0, 0.0, 0.0):
-        return points
-    biases = (calibration.bias_up, 0.0, calibration.bias_down)
-    scores = [
-        math.log(max(point, MIN_PROBABILITY)) / calibration.temperature + bias
-        for point, bias in zip(points, biases, strict=True)
-    ]
-    top = max(scores)  # trừ đi điểm lớn nhất để số mũ không tràn
-    parts = [math.exp(score - top) for score in scores]
-    total = sum(parts)
-    return parts[0] / total, parts[1] / total, parts[2] / total
 
 
 def state_statuses(events: Iterable[StateEvent]) -> dict[str, StateStatus]:

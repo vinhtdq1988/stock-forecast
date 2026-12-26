@@ -66,6 +66,54 @@ def test_new_registers_a_candidate_structure_without_editing_the_config(config: 
     assert "biến thể đã thử: 0" in shown.stdout
 
 
+def test_new_with_an_overlay_registers_the_overlaid_structure(config: Path, tmp_path: Path) -> None:
+    overlay = tmp_path / "phu.yaml"
+    overlay.write_text("aggregator: {p_min: 0.5}\n", encoding="utf-8")
+    _, plain = sa_json(config, *NEW)
+    other = [part if part != "phase1" else "phase2" for part in NEW]
+
+    code, payload = sa_json(config, *other, "--overlay", str(overlay))
+
+    assert code == 0, payload
+    [item] = payload["items"]
+    assert item["registered_spec"] not in (None, plain["items"][0]["registered_spec"])
+    assert item["registered_thresholds"]["aggregator.p_min"] == 0.5
+    assert item["registered_thresholds"]["champion_challenger.min_shadow_sessions"] == 60
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("labels: {k: 0.9}\n", "labels"),
+        ("aggregator: {p_min: 7}\n", "aggregator.p_min"),
+        ("analyzers: [{id: khong-co, enabled: true, weight: 1.0}]\n", "khong-co"),
+        ("- a\n", "phu.yaml"),
+    ],
+)
+def test_a_wrong_overlay_is_refused_with_a_clear_reason(
+    config: Path, tmp_path: Path, text: str, reason: str
+) -> None:
+    overlay = tmp_path / "phu.yaml"
+    overlay.write_text(text, encoding="utf-8")
+
+    result = sa(config, *NEW, "--overlay", str(overlay))
+
+    assert result.exit_code == 2, result.output
+    assert reason in result.output
+    _, listed = sa_json(config, "experiment", "list")
+    assert [i["experiment_id"] for i in listed["items"]] == ["exploration"]
+
+
+def test_overlay_and_analyzers_do_not_go_together(config: Path, tmp_path: Path) -> None:
+    overlay = tmp_path / "phu.yaml"
+    overlay.write_text("aggregator: {p_min: 0.5}\n", encoding="utf-8")
+
+    result = sa(config, *NEW, "--overlay", str(overlay), "--analyzers", "trend")
+
+    assert result.exit_code == 2
+    assert "--overlay" in result.output
+
+
 def test_new_with_an_unknown_analyzer_exits_with_code_2(config: Path) -> None:
     assert sa(config, *NEW, "--analyzers", "khong-co").exit_code == 2
     _, listed = sa_json(config, "experiment", "list")

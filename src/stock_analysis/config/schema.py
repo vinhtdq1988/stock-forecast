@@ -191,6 +191,18 @@ class ApiClientConfig(FrozenModel):
     backoff_base_seconds: PositiveFloat = 1.0
 
 
+class ExtraDataConfig(FrozenModel):
+    """Dữ liệu bổ sung (spec 003, US4), mặc định tắt. Không được tính vào `model_spec_version`.
+
+    `source` là `id` của một nguồn có khai báo `extra_data()`. Mỗi phiên hỏi lại `lookback_days`
+    ngày gần nhất.
+    """
+
+    enabled: bool = False
+    source: Name | None = None
+    lookback_days: PositiveInt = 30
+
+
 class DataSourceConfig(FrozenModel):
     """Nguồn giá chính, nguồn dự phòng và cấu hình từng nguồn."""
 
@@ -198,6 +210,7 @@ class DataSourceConfig(FrozenModel):
     fallback: Names
     # Số phiên gần nhất luôn được lấy lại từ nguồn API (FR-020). Không ảnh hưởng dự báo.
     refetch_sessions: PositiveInt = 5
+    extra: ExtraDataConfig = ExtraDataConfig()
     csv_cafef: CsvCafefConfig
 
     @field_validator("fallback")
@@ -407,8 +420,80 @@ class QuantParams(FrozenModel):
     min_sessions: Annotated[int, Field(gt=0, le=250)] = 250
 
 
+class MlTrendParams(FrozenModel):
+    """Tham số của phương pháp học máy (`ml_trend`), gồm cả tham số huấn luyện (spec 003, US2).
+
+    Phần hiệu chỉnh dùng `calibration_sessions` phiên cuối. Mô hình có Brier kém hơn việc đoán theo
+    tần suất quá `max_brier_excess` thì không được dùng. Chênh lệch giữa xác suất tăng và giảm dưới
+    `min_edge` thì không nghiêng về hướng nào.
+    """
+
+    l2: PositiveFloat = 0.01
+    max_iterations: PositiveInt = 50
+    calibration_sessions: Annotated[int, Field(ge=20)] = 250
+    min_train_sessions: Annotated[int, Field(ge=20)] = 500
+    min_class_samples: PositiveInt = 30
+    max_brier_excess: NonNegativeFloat = 0.005
+    min_edge: Annotated[float, Field(ge=0, lt=1)] = 0.05
+    top_features: Annotated[int, Field(ge=1, le=10)] = 3
+    min_sessions: Annotated[int, Field(ge=61, le=250)] = 120
+
+
+class MarketContextParams(FrozenModel):
+    """Tham số của phương pháp bối cảnh thị trường (`market_context`). Giá trị khởi điểm.
+
+    Chỉ số: giá đóng cửa lệch trung bình `trend_sessions` phiên quá `trend_band`. Độ rộng: tỷ lệ mã
+    tăng trung bình `breadth_sessions` phiên lệch 0,5 quá `breadth_edge`; phiên có dưới
+    `min_breadth_symbols` mã thì bỏ. Khối ngoại: giá trị ròng tích lũy `flow_sessions` phiên trên
+    giá trị giao dịch quá `flow_ratio`. Dữ liệu phủ dưới `min_coverage` số phiên thì bỏ thành phần
+    đó.
+    """
+
+    trend_sessions: Annotated[int, Field(ge=5)] = 50
+    trend_band: Annotated[float, Field(gt=0, lt=1)] = 0.02
+    breadth_sessions: PositiveInt = 5
+    breadth_edge: Annotated[float, Field(gt=0, lt=0.5)] = 0.05
+    min_breadth_symbols: Annotated[int, Field(ge=50)] = 100
+    flow_sessions: PositiveInt = 20
+    flow_ratio: PositiveFloat = 0.02
+    min_coverage: UnitScore = 0.8
+    min_score: UnitScore = 0.5
+    base_confidence: UnitScore = 0.5
+    min_sessions: Annotated[int, Field(gt=0, le=250)] = 60
+
+
+class FundamentalParams(FrozenModel):
+    """Tham số của phương pháp cơ bản (`fundamental`), chỉ cho h20. Giá trị khởi điểm.
+
+    Cần `min_quarters` quý liền nhau, quý mới nhất công bố không quá `max_report_age_days` ngày.
+    Định giá là thứ hạng của hôm nay trong `valuation_sessions` phiên gần nhất của chính mã.
+    """
+
+    min_quarters: Annotated[int, Field(ge=8)] = 8
+    max_report_age_days: PositiveInt = 200
+    valuation_sessions: PositiveInt = 750
+    min_valuation_sessions: PositiveInt = 250
+    cheap_rank: Annotated[float, Field(gt=0, lt=0.5)] = 0.25
+    expensive_rank: Annotated[float, Field(gt=0.5, lt=1)] = 0.75
+    growth_edge: PositiveFloat = 0.10
+    roe_low: float = 0.08
+    roe_high: float = 0.15
+    min_score: UnitScore = 0.5
+    base_confidence: UnitScore = 0.5
+    min_sessions: Annotated[int, Field(gt=0, le=250)] = 250
+
+    @model_validator(mode="after")
+    def _roe_order(self) -> Self:
+        if self.roe_low >= self.roe_high:
+            raise ValueError("roe_low phải nhỏ hơn roe_high")
+        return self
+
+
 # Plugin ngoài tự kiểm tra `params` của mình khi được khởi tạo.
 BUILTIN_ANALYZER_PARAMS: Mapping[str, type[FrozenModel]] = {
+    "market_context": MarketContextParams,
+    "fundamental": FundamentalParams,
+    "ml_trend": MlTrendParams,
     "trend": TrendParams,
     "momentum": MomentumParams,
     "volatility_breakout": VolatilityBreakoutParams,
@@ -593,6 +678,18 @@ class SafeModeConfig(FrozenModel):
     fallback: Literal["previous_state", "equal_weights"] = "previous_state"
 
 
+class SequentialConfig(FrozenModel):
+    """Cảnh báo suy giảm bằng CUSUM (spec 003, FR-018).
+
+    `arl0_sessions` là số phiên trung bình giữa hai báo động giả của **cả hệ thống**, tính chung mọi
+    khung. `trigger_safe_mode` chỉ có tác dụng khi safe mode có tác dụng, tức khi bật tự học.
+    """
+
+    enabled: bool = True
+    arl0_sessions: PositiveInt = 500
+    trigger_safe_mode: bool = False
+
+
 class MonitoringConfig(FrozenModel):
     """Ngưỡng của bước `monitor` (FR-011) và của scorecard (FR-019).
 
@@ -612,6 +709,7 @@ class MonitoringConfig(FrozenModel):
     min_effective_samples: PositiveInt = 30
     drift: DriftConfig = DriftConfig()
     safe_mode: SafeModeConfig = SafeModeConfig()
+    sequential: SequentialConfig = SequentialConfig()
 
     @field_validator("scorecard_band")
     @classmethod
@@ -622,6 +720,28 @@ class MonitoringConfig(FrozenModel):
         if not 0 < low < high < 1:
             raise ValueError("phải có dạng [thấp, cao] với 0 < thấp < cao < 1")
         return value
+
+
+class ChannelConfig(FrozenModel):
+    """Một kênh gửi. Token, mật khẩu và địa chỉ chỉ nằm ở biến môi trường, không nằm ở đây."""
+
+    enabled: bool = False
+
+
+class PushConfig(FrozenModel):
+    """Thông báo đẩy (spec 003, FR-019). Một kênh chỉ gửi khi cả `enabled` chung và của kênh đều
+    bật. `min_severity` là mức cảnh báo tối thiểu được gửi."""
+
+    enabled: bool = False
+    min_severity: Literal["info", "warn", "alert"] = "alert"
+    telegram: ChannelConfig = ChannelConfig()
+    email: ChannelConfig = ChannelConfig()
+
+
+class AlertingConfig(FrozenModel):
+    """Cách báo cảnh báo cho người vận hành."""
+
+    push: PushConfig = PushConfig()
 
 
 class ExplanationConfig(FrozenModel):
@@ -717,6 +837,18 @@ class SensitivityConfig(FrozenModel):
     max_param_ratio: PositiveFloat = 0.01
 
 
+class ChampionChallengerConfig(FrozenModel):
+    """Chạy shadow và promotion (spec 003). Không ảnh hưởng dự báo.
+
+    `min_shadow_sessions` là số phiên đã chấm tối thiểu của mỗi khung. `non_inferiority_margin` là
+    δ, mức Brier được phép kém hơn champion. Cả hai được chụp khi đăng ký thí nghiệm.
+    """
+
+    max_challengers: NonNegativeInt = 3
+    min_shadow_sessions: PositiveInt = 60
+    non_inferiority_margin: NonNegativeFloat = 0.0
+
+
 class AppConfig(FrozenModel):
     """Toàn bộ cấu hình sau khi hợp nhất."""
 
@@ -737,11 +869,13 @@ class AppConfig(FrozenModel):
     evaluation: EvaluationConfig = EvaluationConfig()
     learning: LearningConfig = LearningConfig()
     monitoring: MonitoringConfig = MonitoringConfig()
+    alerting: AlertingConfig = AlertingConfig()
     explanation: ExplanationConfig = ExplanationConfig()
     delivery: DeliveryConfig = DeliveryConfig()
     backup: BackupConfig = BackupConfig()
     significance: SignificanceConfig = SignificanceConfig()
     sensitivity: SensitivityConfig = SensitivityConfig()
+    champion_challenger: ChampionChallengerConfig = ChampionChallengerConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig
 

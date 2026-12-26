@@ -15,20 +15,28 @@ from bisect import bisect_left
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
+from stock_analysis.aggregators.meta_model import MetaModel
+from stock_analysis.aggregators.regime_weighted import RegimeWeighted
 from stock_analysis.backtest.ablation import Key, recombine, replay_signals
 from stock_analysis.backtest.calibration import calibrate_points, fit_calibration, points_ece
 from stock_analysis.backtest.learning import learn_weights, method_skill, normalized
+from stock_analysis.backtest.meta_learning import require_out_of_sample, train_meta
 from stock_analysis.backtest.metrics_probability import brier_rows
+from stock_analysis.backtest.ml_training import TrainingOutcome
+from stock_analysis.backtest.regime_learning import learn_regime_weights
 from stock_analysis.backtest.training import CLASSES, outside_locked
 from stock_analysis.config.schema import AggregatorConfig, LearningConfig
+from stock_analysis.core.forecasting import extras_aggregator
 from stock_analysis.core.learned import GuardResult, GuardStatus, LearnedParams, LearnedState
+from stock_analysis.core.linear_model import LinearModel
 from stock_analysis.core.models import Signal
 from stock_analysis.core.ports import Aggregator
+from stock_analysis.core.regime import RegimeHistory
 
 RefitOutcome = Literal["candidate", "rejected", "no_new_labels", "insufficient"]
 Span = tuple[date, date]
@@ -152,6 +160,9 @@ class _Learner:
     aggregator: Aggregator
     settings: AggregatorConfig
     learning: LearningConfig
+    regimes: RegimeHistory | None
+    cutoff: date
+    seed: int
 
     def points(self, part: _Part, params: LearnedParams) -> np.ndarray:
         """Xác suất của các mẫu khi dùng `params`, gộp bằng đúng bộ tổng hợp đang cấu hình."""
@@ -162,12 +173,38 @@ class _Learner:
             weights=params.weights,
             settings=self.settings,
             analyzers=set(params.weights),
+            params=params,
+            regimes=self.regimes,
         )
         raw = found[["p_up", "p_side", "p_down"]].to_numpy(dtype=float)
         return calibrate_points(raw, params.calibration)
 
-    def learn(self, part: _Part, old: Mapping[str, float], sessions: int) -> _Learned:
-        """Học trọng số rồi khớp bộ hiệu chỉnh trên đầu ra của đúng bộ trọng số đó."""
+    def meta(self, part: _Part) -> TrainingOutcome | None:
+        """Mô hình tổng hợp học trên `part`; `None` khi không dùng `meta_model`."""
+        if not isinstance(self.aggregator, MetaModel):
+            return None
+        return train_meta(
+            part.rows,
+            part.truth,
+            self.replayed,
+            analyzers=list(part.directions),
+            regimes=self.regimes,
+            cutoff=self.cutoff,
+            params=self.aggregator.params,
+            seed=self.seed,
+        )
+
+    def learn(
+        self,
+        part: _Part,
+        old: Mapping[str, float],
+        sessions: int,
+        meta: LinearModel | None = None,
+    ) -> _Learned:
+        """Học trọng số rồi khớp bộ hiệu chỉnh trên đầu ra của đúng bộ trọng số đó.
+
+        `meta` là mô hình tổng hợp sẽ dùng; nó đã tự hiệu chỉnh nên không khớp thêm lần nữa.
+        """
         limit = self.learning.min_samples
         skills: dict[str, float | None] = {}
         notes = []
@@ -189,15 +226,37 @@ class _Learner:
         )
         if chosen.uniform:
             notes.append("Không phương pháp nào hơn climatology: dùng trọng số bằng nhau")
-        plain = LearnedParams(weights=chosen.weights)
+        by_regime = None
+        if isinstance(self.aggregator, RegimeWeighted):
+            # Bảng rỗng nghĩa là đã học nhưng mọi chế độ đều dùng trọng số chung.
+            by_regime, more = learn_regime_weights(
+                [
+                    None if self.regimes is None else self.regimes.at(day)
+                    for day in part.rows["as_of_date"]
+                ],
+                part.days,
+                part.targets,
+                part.truth,
+                part.directions,
+                common=chosen.weights,
+                sessions=sessions,
+                learning=self.learning,
+                min_effective=self.aggregator.params.min_regime_effective,
+            )
+            notes += more
+        plain = LearnedParams(weights=chosen.weights, regime_weights=by_regime, meta_model=meta)
         raw = self.points(part, plain)
-        calibration, note = fit_calibration(
-            raw, part.truth, min_samples=self.learning.calibration.min_samples
-        )
-        if note:
-            notes.append(note)
+        calibration = None
+        if not isinstance(self.aggregator, MetaModel):
+            calibration, note = fit_calibration(
+                raw, part.truth, min_samples=self.learning.calibration.min_samples
+            )
+            if note:
+                notes.append(note)
         params = LearnedParams(
             weights=chosen.weights,
+            regime_weights=by_regime,
+            meta_model=meta,
             calibration=calibration,
             skills={
                 name: None if value is None else round(value, _DIGITS)
@@ -287,6 +346,44 @@ def _comparison_guards(
     return found
 
 
+# Tên rào chắn của mô hình học máy; bước `learn` đọc nó để mở cảnh báo `training_failed`.
+MODEL_GUARD = "ml_trend"
+META_GUARD = "meta_model"
+
+
+def _model_guard(horizon: str, outcome: TrainingOutcome, name: str = MODEL_GUARD) -> GuardResult:
+    """Mô hình có học được không; Brier so với đoán theo tần suất nhãn, trên phần hiệu chỉnh."""
+    model = outcome.model
+    if model is None:
+        return GuardResult(
+            horizon=horizon,
+            name=name,
+            status="insufficient",
+            detail=f"giữ mô hình cũ. {outcome.detail}",
+        )
+    return GuardResult(
+        horizon=horizon,
+        name=name,
+        status="passed",
+        value=model.metrics.get("brier"),
+        limit=model.metrics.get("brier_climatology"),
+        detail=f"học từ {model.trained[0]} đến {model.trained[1]}",
+    )
+
+
+# Các trường thêm ở spec 003. Trống thì không vào phép băm, để mã của trạng thái cũ không đổi.
+_ADDED_FIELDS = ("ml_trend", "meta_model", "regime_weights")
+
+
+def _hashed(params: LearnedParams) -> dict[str, Any]:
+    content = params.model_dump(mode="json")
+    return {
+        name: value
+        for name, value in content.items()
+        if name not in _ADDED_FIELDS or value is not None
+    }
+
+
 def _state_id(
     *,
     model_spec_version: str,
@@ -300,7 +397,7 @@ def _state_id(
         "model_spec_version": model_spec_version,
         "parent_id": parent_id,
         "cutoff": cutoff.isoformat(),
-        "params": {name: item.model_dump(mode="json") for name, item in params.items()},
+        "params": {name: _hashed(item) for name, item in params.items()},
         "guards": [item.model_dump(mode="json") for item in guards],
         "data_fingerprint": data_fingerprint,
     }
@@ -327,8 +424,18 @@ def refit(
     created_at: datetime,
     known_fingerprints: Collection[str] = (),
     replayed: Mapping[Key, Sequence[Signal]] | None = None,
+    models: Mapping[str, TrainingOutcome] | None = None,
+    regimes: RegimeHistory | None = None,
+    learned_at: Mapping[date, date] | None = None,
+    seed: int = 0,
 ) -> RefitResult:
     """Học tại mốc `cutoff` rồi so với `parent` (không có thì so với `initial_weights`).
+
+    `models` là mô hình `ml_trend` đã huấn luyện tại đúng mốc này, theo khung; trống khi phương
+    pháp đó không bật. Khung không học được thì giữ mô hình của `parent`.
+
+    `regimes` và `learned_at` (mốc học của mô hình đã tạo tín hiệu từng ngày) chỉ dùng cho cách tổng
+    hợp cần ngữ cảnh; tín hiệu trong mẫu bị từ chối bằng `ValueError`.
 
     `known_fingerprints` là dữ liệu các lần học trước đã dùng: trùng thì không học lại. `replayed`
     là tín hiệu đã dựng sẵn từ cùng bảng `signals`, để gọi nhiều mốc liên tiếp cho nhanh.
@@ -349,8 +456,16 @@ def refit(
             "no_new_labels", None, (), "Không có nhãn mới so với lần học trước", fingerprint
         )
 
+    if extras_aggregator(aggregator) is not None and learned_at:
+        require_out_of_sample(own["as_of_date"].tolist(), learned_at)
     learner = _Learner(
-        replay_signals(own) if replayed is None else replayed, aggregator, settings, learning
+        replay_signals(own) if replayed is None else replayed,
+        aggregator,
+        settings,
+        learning,
+        regimes,
+        cutoff,
+        seed,
     )
     params: dict[str, LearnedParams] = {}
     trials: dict[str, LearnedParams] = {}
@@ -376,15 +491,29 @@ def refit(
                 detail="" if enough else "giữ tham số cũ của khung này",
             )
         )
+        kept: dict[str, Any] = {}
+        if models is not None:
+            outcome = models[horizon]
+            guards.append(_model_guard(horizon, outcome))
+            kept["ml_trend"] = outcome.model or before.ml_trend
         if not enough:
-            params[horizon] = before
+            params[horizon] = before.model_copy(update=kept)
             continue
 
         old = normalized(before.weights)
-        trial = learner.learn(part.select(trial_rows), old, sessions)
-        final = learner.learn(part, old, sessions)
+        early = part.select(trial_rows)
+        meta_trial, meta_final = before.meta_model, before.meta_model
+        tried_meta = learner.meta(early)
+        if tried_meta is not None:
+            # Bản học thử không học được thì không có gì để kiểm bản cuối, nên giữ mô hình cũ.
+            outcome = tried_meta if tried_meta.model is None else learner.meta(part) or tried_meta
+            guards.append(_model_guard(horizon, outcome, META_GUARD))
+            if outcome.model is not None:
+                meta_trial, meta_final = tried_meta.model, outcome.model
+        trial = learner.learn(early, old, sessions, meta_trial)
+        final = learner.learn(part, old, sessions, meta_final)
         trials[horizon] = trial.params
-        params[horizon] = final.params
+        params[horizon] = final.params.model_copy(update=kept)
         check = part.select(part.days >= first)
         ours = learner.points(check, trial.params)
         finite = trial.finite and final.finite and bool(np.isfinite(ours).all())

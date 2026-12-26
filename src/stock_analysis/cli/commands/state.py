@@ -70,6 +70,18 @@ def _decide(
     _run(config, as_json, action)
 
 
+def _model_lines(state: LearnedState) -> list[str]:
+    """Chỉ số và khoảng ngày học của từng mô hình học máy trong một bản."""
+    return [
+        f"  {horizon} {name}: Brier {model.metrics.get('brier', float('nan')):.4f} "
+        f"(đoán theo tần suất {model.metrics.get('brier_climatology', float('nan')):.4f}), "
+        f"học từ {model.trained[0]} đến {model.trained[1]}, {model.n_train} mẫu"
+        for horizon, params in state.params.items()
+        for name, model in (("ml_trend", params.ml_trend), ("meta_model", params.meta_model))
+        if model is not None
+    ]
+
+
 @state_app.command(
     "list",
     help=bilingual(
@@ -96,6 +108,7 @@ def list_(config: ConfigOption = None, as_json: JsonOption = False) -> None:
                 f"{state.state_id}  {status:<10} mốc {state.cutoff}  "
                 f"model spec {state.model_spec_version}"
             )
+            result.lines += _model_lines(state)
             result.lines += [
                 f"  {event.at:%Y-%m-%d %H:%M} {event.kind} bởi {event.actor}"
                 + (f": {event.note}" if event.note else "")

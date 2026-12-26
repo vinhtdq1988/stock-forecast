@@ -72,6 +72,38 @@ Báo cáo được ghi trong `storage.artifacts_dir`, là thư mục không đư
 | `exploration`, ngưỡng khác bản đăng ký gần nhất | Vẫn chạy; báo cáo liệt kê từng khóa khác |
 | `seed` khác bản đã đăng ký | Vẫn chạy; báo cáo nêu cả hai giá trị |
 
+## Thử mô hình mới (Phase 3)
+
+Champion là mô hình tạo dự báo chính. Challenger là mô hình ứng viên, chạy song song nhưng không ảnh hưởng đầu ra chính (gọi là chạy shadow). File phủ là file YAML chỉ ghi phần cấu hình khác với cấu hình gốc.
+
+| Lệnh | Việc làm | Tham số riêng |
+|---|---|---|
+| `sa experiment new --overlay <file>` | Đăng ký thí nghiệm cho mô hình tạo từ file phủ | Như `sa experiment new` |
+| `sa backtest --overlay <file>` | Đo mô hình mới cạnh champion hiện tại trên cùng dữ liệu | Như `sa backtest` |
+| `sa challenger add` | Bật một challenger. Nội dung file phủ được lưu vào cơ sở dữ liệu | `--experiment`, `--overlay`, `--by` |
+| `sa challenger list` | Liệt kê challenger, trạng thái và lịch sử mở đóng | |
+| `sa challenger close <spec>` | Đóng một challenger; dự báo đã lưu giữ nguyên | `--note`, `--by` |
+| `sa promote --spec <spec>` | Kiểm bốn điều kiện rồi đổi champion từ phiên kế tiếp | `--dry-run`, `--confirm`, `--note`, `--by` |
+
+- `--by` mặc định là tên người dùng của máy.
+- `sa challenger add`, `close` và `sa promote` trả mã 3 khi pipeline đang chạy. `sa promote --dry-run` không ghi gì nên không cần chờ.
+- `sa challenger add` trả mã 2 khi thí nghiệm không hợp lệ, file phủ khác bản đã đăng ký, hoặc đã đủ số challenger tối đa.
+- `sa promote` luôn in kết quả cả bốn điều kiện. Thiếu một điều kiện, kể cả thiếu `--confirm` hoặc `--note`, thì trả mã 3 và không ghi gì. Mã mô hình không phải challenger đang chạy thì trả mã 2.
+- `sa promote --dry-run` trả mã 0 khi xét được, dù đạt hay không. Xem trường `passed` khi dùng `--json`.
+
+### Phần thêm vào các lệnh có sẵn
+
+| Lệnh | Phần thêm |
+|---|---|
+| `sa monitor status` | Hiện chỉ số suy giảm của từng khung cạnh ngưỡng (trường `sequential` khi dùng `--json`) |
+| `sa monitor calibrate` | Đặt thêm ngưỡng suy giảm từ backtest gần nhất của champion. Chưa có backtest thì chỉ đặt ngưỡng drift và nêu lệnh cần chạy |
+| `sa health` | Hiện tỷ lệ phiên chạy thành công, tách “ngay lần đầu” và “sau khi thử lại” (trường `success`) |
+| `sa config validate` | Báo tên biến môi trường còn thiếu của kênh thông báo đang bật, không in giá trị |
+| `sa refit --spec <spec>` | Tái học một challenger; bỏ `--spec` thì tái học champion |
+| `sa state list` | Hiện thêm Brier, khoảng ngày học và số mẫu của từng mô hình học máy |
+
+`sa monitor` và `sa health` dùng champion hiện tại, không dùng mã của cấu hình gốc. Cách tính ở [monitoring.md](../../002-daily-evaluation-dashboard/contracts/monitoring.md) và [learning.md](../../002-daily-evaluation-dashboard/contracts/learning.md).
+
 ## Chạy tự động
 
 | Lệnh | Việc làm | Tham số riêng |

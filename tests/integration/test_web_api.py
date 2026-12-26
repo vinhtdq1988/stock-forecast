@@ -9,7 +9,7 @@ import pytest
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from tests.helpers.clock import VIETNAM
 from tests.helpers.report_world import SESSION, SPEC, config, symbols
-from tests.helpers.web_world import API_KEY, WebWorld
+from tests.helpers.web_world import API_KEY, CANDIDATE, WebWorld
 
 pytestmark = pytest.mark.enable_socket
 
@@ -27,6 +27,8 @@ ENDPOINTS = (
     "/api/experiments",
     "/api/backtests",
     "/api/data-status",
+    "/api/history",
+    "/api/comparison",
 )
 
 
@@ -111,6 +113,43 @@ def test_forecasts_are_paged(tmp_path: Path) -> None:
     assert len(set(seen)) == 12
 
 
+def test_the_history_is_paged_and_filtered(tmp_path: Path) -> None:
+    world = WebWorld(tmp_path)
+    world.seed_months()
+    client = world.client()
+    query = {"symbol": "MBB", "from": "2024-05-06", "to": "2024-06-28"}
+
+    first = client.get("/api/history", params=query, headers=KEY).json()
+    last = client.get("/api/history", params={**query, "page": 99}, headers=KEY).json()
+
+    size = world.config.delivery.dashboard.page_size
+    assert first["page_size"] == size
+    assert len(first["items"]) == min(size, first["total"])
+    assert last["items"] == []
+    assert {item["symbol"] for item in first["items"]} == {"MBB"}
+    assert all("2024-05-06" <= item["as_of_date"] <= "2024-06-28" for item in first["items"])
+
+
+def test_the_comparison_is_paged_and_has_the_shadow_sessions(tmp_path: Path) -> None:
+    world = WebWorld(tmp_path)
+    world.seed_months()
+    client = world.client()
+
+    found = client.get("/api/comparison", headers=KEY).json()
+    beyond = client.get("/api/comparison", params={"page": 2}, headers=KEY).json()
+
+    [item] = found["items"]
+    assert (found["total"], item["model_spec_version"]) == (1, CANDIDATE)
+    assert all(row["sessions"] > 0 and len(row["ci"]) == 2 for row in item["horizons"])
+    assert beyond["items"] == []
+
+
+@pytest.mark.parametrize("path", ["/api/history", "/api/comparison"])
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_the_new_endpoints_refuse_a_write(world: WebWorld, path: str, method: str) -> None:
+    assert world.client().request(method, path, headers=KEY).status_code == 405
+
+
 def test_forecasts_can_be_filtered(world: WebWorld) -> None:
     client = world.client()
 
@@ -150,6 +189,9 @@ def test_one_forecast_has_its_explanation_in_both_languages(world: WebWorld) -> 
         ("/api/forecasts?page=abc", 422),
         ("/api/forecasts?session=hom-qua", 422),
         ("/api/khong-co", 404),
+        ("/api/history?symbol=XXX", 404),
+        ("/api/history?from=hom-qua", 422),
+        ("/api/comparison?page=0", 422),
     ],
 )
 def test_a_bad_request_is_json_with_the_disclaimer(world: WebWorld, path: str, status: int) -> None:

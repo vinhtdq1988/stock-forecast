@@ -1,4 +1,4 @@
-"""Hình của báo cáo backtest, dạng PNG, xem được khi không có mạng.
+"""Hình của báo cáo backtest, dạng PNG, xem được khi không có mạng; và hình SVG của dashboard.
 
 Mỗi khung có ba hình: biểu đồ độ tin cậy, kết quả theo cửa sổ và theo năm. Mỗi số trong hình
 cũng có trong bảng của báo cáo. Màu theo một quy tắc: xanh là mô hình, xám là mốc so sánh.
@@ -6,6 +6,8 @@ cũng có trong bảng của báo cáo. Màu theo một quy tắc: xanh là mô 
 
 import io
 from collections.abc import Mapping, Sequence
+from datetime import date
+from html import escape
 from typing import Any
 
 from matplotlib.axes import Axes
@@ -233,6 +235,110 @@ def sensitivity_figures(sensitivity: Mapping[str, Any]) -> dict[str, bytes]:
         _title(axes, f"{horizon}: {metric} trong mẫu")
         figures[f"sensitivity_{horizon}.png"] = _png(figure)
     return figures
+
+
+# --- SVG của dashboard ------------------------------------------------------------------------
+# Ghép chữ thay vì dùng matplotlib: trang được dựng lúc xem nên phải nhanh. Mọi chữ đều được thoát
+# ký tự, và hình không có script.
+
+_WIDTH, _LEFT, _RIGHT, _TOP, _BOTTOM = 720, 90, 12, 14, 24
+_RIGHT_COLOR, _WRONG_COLOR = "#1c8a4b", "#c23a3a"
+_SERIES = ("#257de0", "#e08a25", "#8a4fd6", "#1c8a4b", "#c23a3a", "#0f8b8d", "#8a8a8a")
+_LABEL_ROWS = ("UP", "SIDEWAYS", "DOWN")
+
+
+def _svg(height: int, title: str, body: Sequence[str]) -> str:
+    name = escape(title, quote=True)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_WIDTH} {height}" role="img" '
+        f'aria-label="{name}" font-family="sans-serif" font-size="11" fill="{_SECONDARY}">'
+        f"<title>{name}</title>{''.join(body)}</svg>"
+    )
+
+
+def _positions(count: int) -> list[float]:
+    """Vị trí ngang của từng mốc, trải đều; chỉ có một mốc thì đặt ở giữa."""
+    span = _WIDTH - _LEFT - _RIGHT
+    if count == 1:
+        return [_LEFT + span / 2]
+    return [_LEFT + span * index / (count - 1) for index in range(count)]
+
+
+def _line(y: float, text: str) -> str:
+    """Một vạch ngang có nhãn ở lề trái."""
+    return (
+        f'<line x1="{_LEFT}" y1="{y:.1f}" x2="{_WIDTH - _RIGHT}" y2="{y:.1f}" stroke="{_GRID}"/>'
+        f'<text x="{_LEFT - 8}" y="{y + 4:.1f}" text-anchor="end">{escape(text)}</text>'
+    )
+
+
+def _ends(days: Sequence[date], height: int) -> list[str]:
+    """Ngày đầu và ngày cuối dưới trục."""
+    marks = [(_LEFT, "start", days[0])]
+    if len(days) > 1:
+        marks.append((_WIDTH - _RIGHT, "end", days[-1]))
+    return [
+        f'<text x="{x}" y="{height - 6}" text-anchor="{anchor}">{day.isoformat()}</text>'
+        for x, anchor, day in marks
+    ]
+
+
+def history_svg(
+    points: Sequence[tuple[date, str, str | None, bool | None]],
+    *,
+    names: Mapping[str, str],
+    title: str,
+) -> str:
+    """Nhãn dự báo (chấm đặc) và kết quả thực (vòng tròn) của một mã, một khung, theo ngày.
+
+    Mỗi điểm là (ngày, nhãn dự báo, nhãn thực, đúng hay sai). Chấm xanh là đúng, đỏ là sai, xám là
+    chưa có kết quả tính điểm. `names` là tên hiển thị của ba nhãn.
+    """
+    if not points:
+        return ""
+    height = 130
+    rows = {
+        label: _TOP + 10 + number * (height - _TOP - _BOTTOM - 20) / 2
+        for number, label in enumerate(_LABEL_ROWS)
+    }
+    body = [_line(y, names[label]) for label, y in rows.items()]
+    for x, (_, label, actual, hit) in zip(_positions(len(points)), points, strict=True):
+        if actual is not None:
+            body.append(
+                f'<circle cx="{x:.1f}" cy="{rows[actual]:.1f}" r="5" fill="none" stroke="{_TEXT}"/>'
+            )
+        color = _REFERENCE if hit is None else _RIGHT_COLOR if hit else _WRONG_COLOR
+        body.append(f'<circle cx="{x:.1f}" cy="{rows[label]:.1f}" r="3" fill="{color}"/>')
+    return _svg(height, title, [*body, *_ends([day for day, *_ in points], height)])
+
+
+def weights_svg(
+    cutoffs: Sequence[date], series: Mapping[str, Sequence[float | None]], *, title: str
+) -> str:
+    """Trọng số của từng phương pháp qua các mốc học. `None` là mốc chưa có phương pháp đó."""
+    if not cutoffs:
+        return ""
+    top = max((value for values in series.values() for value in values if value), default=1.0)
+    height = 200 + 16 * len(series)
+    floor = 200 - _BOTTOM
+
+    def y(value: float) -> float:
+        return floor - (floor - _TOP) * value / top
+
+    xs = _positions(len(cutoffs))
+    body = [_line(y(share * top), f"{share * top:.2f}") for share in (0.0, 0.5, 1.0)]
+    for number, (name, values) in enumerate(series.items()):
+        color = _SERIES[number % len(_SERIES)]
+        known = [(x, y(v)) for x, v in zip(xs, values, strict=True) if v is not None]
+        path = " ".join(f"{x:.1f},{height_:.1f}" for x, height_ in known)
+        body.append(f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="2"/>')
+        body += [f'<circle cx="{x:.1f}" cy="{h:.1f}" r="3" fill="{color}"/>' for x, h in known]
+        legend = 212 + 16 * number
+        body.append(
+            f'<rect x="{_LEFT}" y="{legend - 8}" width="10" height="10" fill="{color}"/>'
+            f'<text x="{_LEFT + 16}" y="{legend + 1}">{escape(name)}</text>'
+        )
+    return _svg(height, title, [*body, *_ends(cutoffs, 200)])
 
 
 def backtest_figures(horizons: Mapping[str, Mapping[str, Any]]) -> dict[str, bytes]:

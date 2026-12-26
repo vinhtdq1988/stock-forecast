@@ -4,6 +4,25 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ## Chưa phát hành
 
+### Học máy, promotion mô hình và cảnh báo suy giảm (Phase 3)
+
+- **Chưa được dùng trên dữ liệu thật** cho tới khi Phase 2 đạt nghiệm thu.
+- **Schema cơ sở dữ liệu lên phiên bản 15** (thêm 12 đến 15) và không đảo ngược được. `sa run` tự nâng schema, nên **sao lưu trước khi nâng cấp bản chạy thật**.
+- **`model_spec_version` của cấu hình mặc định không đổi**, nên chuỗi dự báo thật không bị cắt.
+- **Thử mô hình mới:** `sa challenger` chạy tối đa 3 mô hình song song với mô hình chính. `sa promote` chỉ đổi mô hình chính khi đủ bốn điều kiện và có người duyệt. `sa experiment new` và `sa backtest` có thêm `--overlay`.
+- **Học máy (đang tắt):** phương pháp `ml_trend`; hai cách tổng hợp `meta_model` và `regime_weighted`. Bản học được phải chờ duyệt.
+- **Dữ liệu bổ sung (đang tắt):** phương pháp `market_context` và `fundamental`, mục cấu hình `data_source.extra`. Chưa có nguồn thật nào được xác nhận, xem [research.md](specs/003-ml-ensemble-promotion/research.md).
+- **Cảnh báo mô hình kém dần:** đang bật, nhưng chỉ có tác dụng sau `sa backtest` và `sa monitor calibrate`.
+- **Thông báo qua Telegram và email (đang tắt):** chỉ `sa run loop` gửi; mỗi cảnh báo gửi một lần cho mỗi kênh.
+- **Dashboard:** thêm trang lịch sử, so sánh mô hình, trọng số, báo cáo tuần và tháng, kết quả backtest. Vẫn chỉ đọc.
+- **`sa health`** hiện tỷ lệ phiên chạy thành công.
+- **Backtest `--overlay`** đo cả champion lẫn ứng viên bằng tham số đã học khi cách tổng hợp phải học. Cảnh báo suy giảm và dải kỳ vọng cũng dùng dự báo đã học.
+- **Safe mode** không làm mất dự báo của `meta_model` khi chưa có bản dự phòng: hệ thống bỏ phiếu bằng trọng số khởi tạo.
+- **Thông báo chưa gửi được** vẫn được thử lại khi cảnh báo còn mở, kể cả sau khi mất mạng lâu.
+- **Cảnh báo mới:** `degradation_warn`, `degradation`, `challenger_failed`, `training_failed`, `notify_failed`, `extra_data_missing`.
+- **Cấu hình mới:** `champion_challenger.*`, `monitoring.sequential.*`, `alerting.push.*`, `data_source.extra.*`.
+- Cách dùng: các mục từ “Thử mô hình mới và promotion” trong [docs/operations.md](docs/operations.md).
+
 ### Máy chủ web của dashboard (Phase 2, US3 lát F–G)
 
 - **`sa serve`** chạy dashboard chỉ đọc và API `/api`; mọi trang cần đăng nhập. **`sa auth hash-password`** và **`sa auth new-api-key`** tạo thông tin đăng nhập.

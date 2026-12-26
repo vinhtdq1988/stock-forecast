@@ -8,6 +8,7 @@ import typer
 from stock_analysis.cli.composition import AppContext, open_app
 from stock_analysis.cli.help_text import bilingual
 from stock_analysis.cli.output import CommandResult, ConfigOption, JsonOption, run_command
+from stock_analysis.pipeline.degradation import latest_measures
 from stock_analysis.pipeline.drift import drift_streaks
 from stock_analysis.pipeline.safe_mode import in_safe_mode, resume
 
@@ -19,6 +20,12 @@ monitor_app = typer.Typer(
 )
 
 
+_NO_SEQUENTIAL = (
+    "Chưa có ngưỡng cảnh báo suy giảm: cần một lần `sa backtest` của mô hình hiện hành, rồi chạy "
+    "`sa monitor calibrate`."
+)
+
+
 def _number(value: float | None) -> str:
     return "—" if value is None else f"{value:.4f}"
 
@@ -26,7 +33,7 @@ def _number(value: float | None) -> str:
 def _status(context: AppContext, result: CommandResult) -> None:
     repository = context.repository
     events = repository.load_monitor_events("measure")
-    reference = repository.latest_drift_reference(context.model_spec_version)
+    reference = repository.latest_drift_reference(context.champion_version())
     entered = in_safe_mode(repository.load_safe_mode_events())
     streaks = drift_streaks(events)
     session = max((event.session for event in events), default=None)
@@ -35,12 +42,19 @@ def _status(context: AppContext, result: CommandResult) -> None:
         {"name": name, **payload, "streak": streaks[name].count if name in streaks else 0}
         for name, payload in sorted(latest.items())
     ]
+    sequential = [
+        {"horizon": horizon, "session": event.session.isoformat(), **event.payload}
+        for horizon, event in latest_measures(
+            repository.load_monitor_events("sequential"), context.champion_version()
+        ).items()
+    ]
     result.items.append(
         {
             "session": session.isoformat() if session else None,
             "calibrated_at": reference.created_at.isoformat() if reference else None,
             "safe_mode": entered.model_dump(mode="json") if entered else None,
             "measures": measures,
+            "sequential": sequential,
         }
     )
     if entered is None:
@@ -51,6 +65,13 @@ def _status(context: AppContext, result: CommandResult) -> None:
     if reference is None:
         result.lines.append(
             "Chưa đặt ngưỡng cho mô hình hiện hành; chạy `sa monitor calibrate` để có cảnh báo."
+        )
+    elif not reference.payload.get("sequential"):
+        result.lines.append(_NO_SEQUENTIAL)
+    for row in sequential:
+        result.lines.append(
+            f"Suy giảm {row['horizon']}: {_number(row['value'])} (ngưỡng {_number(row['limit'])}), "
+            f"so với {row['baseline']}, {row['sessions']} phiên có kết quả"
         )
     if session is None:
         result.lines.append("Chưa có số đo nào.")
@@ -106,6 +127,15 @@ def calibrate(config: ConfigOption = None, as_json: JsonOption = False) -> None:
         result.lines += [
             f"  {name:<36} ngưỡng {item['limit']:.4f}"
             for name, item in reference.payload["metrics"].items()
+        ]
+        sequential = reference.payload.get("sequential")
+        if not sequential:
+            result.lines.append(_NO_SEQUENTIAL)
+            return
+        result.lines += [
+            f"Ngưỡng suy giảm {name}: {item['reference']['limit']:.4f}, so với {item['baseline']}, "
+            f"từ backtest {item['date_from']} đến {item['date_to']}"
+            for name, item in sequential["horizons"].items()
         ]
 
     run_command("monitor", as_json=as_json, action=action)

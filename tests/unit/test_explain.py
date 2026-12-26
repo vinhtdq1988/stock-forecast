@@ -133,6 +133,38 @@ def test_the_opening_names_the_chosen_class_score_and_the_agreement(lang: Langua
     assert "80%" in opening
 
 
+# --- chế độ thị trường -------------------------------------------------------------------------
+
+REGIME_SENTENCES = {
+    "vi": {
+        "trending_up": "Chế độ thị trường: xu hướng tăng.",
+        "trending_down": "Chế độ thị trường: xu hướng giảm.",
+        "ranging": "Chế độ thị trường: đi ngang.",
+        "high_vol": "Chế độ thị trường: biến động mạnh.",
+    },
+    "en": {
+        "trending_up": "Market regime: trending up.",
+        "trending_down": "Market regime: trending down.",
+        "ranging": "Market regime: ranging.",
+        "high_vol": "Market regime: high volatility.",
+    },
+}
+
+
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_the_regime_is_named_only_when_the_forecast_has_one(lang: Language) -> None:
+    plain = explain(forecast(), [], TEMPLATES, SETTINGS, lang)
+
+    for name, sentence in REGIME_SENTENCES[lang].items():
+        given = forecast().model_copy(update={"regime": name})
+        text = explain(given, [], TEMPLATES, SETTINGS, lang)
+        assert sentence in text
+        # Bỏ câu này đi thì còn đúng nguyên văn cũ.
+        assert text.replace(f" {sentence}", "") == plain
+    assert "Chế độ thị trường" not in plain
+    assert "Market regime" not in plain
+
+
 # --- chọn lý do --------------------------------------------------------------------------------
 
 

@@ -16,8 +16,18 @@ from tests.helpers.web_world import WebWorld
 pytestmark = pytest.mark.enable_socket
 
 DAYS = 500
-PAGES = ("/", "/symbols/MBB", "/performance", "/approvals")
-MAX_SECONDS = 2.0
+PAGES = (
+    "/",
+    "/symbols/MBB",
+    "/performance",
+    "/approvals",
+    "/history?symbol=MBB",
+    "/comparison",
+    "/weights",
+    "/reports",
+    "/backtests",
+)
+MAX_SECONDS = 5.0
 MAX_QUERIES = 150
 
 

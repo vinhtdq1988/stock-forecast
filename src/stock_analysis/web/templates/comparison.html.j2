@@ -1,0 +1,31 @@
+{% extends 'base.html.j2' %}
+{% block title %}{{ t('comparison.title') }}{% endblock %}
+{% block content %}
+<h1>{{ t('comparison.title') }}</h1>
+<p>{{ t('comparison.champion') }}: <code>{{ view.champion_spec }}</code></p>
+{% if view.items %}
+<p class="muted">{{ t('comparison.note') }}</p>
+{% endif %}
+{% for item in view.items %}
+<h2><code>{{ item.model_spec_version }}</code></h2>
+<p>{{ t('comparison.experiment') }}: {{ item.experiment_id }}</p>
+{% if item.horizons %}
+<p class="muted">{{ t('comparison.after', day=item.after|day) }}{% if item.learned %} {{ t('comparison.learned') }}{% endif %}</p>
+<div class="scroll"><table>
+<thead><tr><th>{{ t('comparison.horizon') }}</th><th>{{ t('comparison.sessions') }}</th><th>{{ t('comparison.pairs') }}</th><th>{{ t('comparison.improvement') }}</th><th>{{ t('comparison.interval') }}</th><th>{{ t('comparison.status') }}</th></tr></thead>
+<tbody>
+{% for name, found in item.horizons.items() %}
+<tr><td>{{ name }}</td><td>{{ found.sessions }}/{{ item.min_sessions }}</td><td>{{ found.pairs }}</td><td>{{ '—' if found.improvement is none else '%+.4f'|format(found.improvement) }}</td><td>{{ '—' if found.ci is none else '%+.4f – %+.4f'|format(found.ci[0], found.ci[1]) }}</td><td>{% if found.enough %}{{ t('comparison.enough') }}{% else %}{{ t('comparison.not_enough') }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table></div>
+{% if item.long_horizons %}
+<p class="muted">{{ t('comparison.long', names=item.long_horizons|join(', ')) }}</p>
+{% endif %}
+{% else %}
+<p>{{ t('comparison.not_comparable') }}</p>
+{% endif %}
+{% else %}
+<p>{{ t('comparison.empty') }}</p>
+{% endfor %}
+{% endblock %}

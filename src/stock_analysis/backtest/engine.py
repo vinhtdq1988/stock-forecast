@@ -10,10 +10,11 @@ Chuỗi giá tính nhãn chỉ điều chỉnh bằng sự kiện đến ngày c
 import logging
 import math
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
+from functools import partial
 from typing import Any, Literal
 
 import pandas as pd
@@ -21,6 +22,7 @@ import pandas as pd
 from stock_analysis.backtest import baselines
 from stock_analysis.backtest.holdout import SymbolData
 from stock_analysis.backtest.label_series import symbol_label_codes
+from stock_analysis.backtest.ml_training import TrainedModels, train_models, training_data
 from stock_analysis.backtest.training import (
     CLASSES,
     TrainingSchedule,
@@ -33,7 +35,8 @@ from stock_analysis.backtest.windows import EvaluationWindow
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import StockAnalysisError
-from stock_analysis.core.forecasting import ForecastModel, forecast_days
+from stock_analysis.core.extra_data import ExtraData
+from stock_analysis.core.forecasting import ForecastModel, extras_aggregator, forecast_days
 from stock_analysis.core.models import Forecast, Signal
 
 logger = logging.getLogger(__name__)
@@ -97,6 +100,10 @@ class EngineSettings:
     embargo: int
     random_draws: int
     seed: int
+    # Nhịp học lại của mô hình học máy (`learning.refit_every`), khác nhịp của baseline.
+    model_refit_every: int
+    # Các cửa sổ còn khóa. `None` là nơi gọi chưa cho biết, khi đó không được huấn luyện mô hình.
+    locked: tuple[tuple[date, date], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +127,8 @@ class EngineResult:
     forecasts: pd.DataFrame
     outcomes: tuple[SymbolOutcome, ...]
     signals: pd.DataFrame | None = None
+    # Mô hình của từng mốc học; chỉ có khi một phương pháp đang bật cần mô hình.
+    trained: TrainedModels | None = None
 
 
 @dataclass(frozen=True)
@@ -130,7 +139,13 @@ class SignalsResult:
     outcomes: tuple[SymbolOutcome, ...]
 
 
-def engine_settings(config: AppConfig, windows: Sequence[EvaluationWindow]) -> EngineSettings:
+def engine_settings(
+    config: AppConfig,
+    windows: Sequence[EvaluationWindow],
+    *,
+    locked: Sequence[tuple[date, date]] | None = None,
+) -> EngineSettings:
+    """`locked` là ngày đầu và ngày cuối của các cửa sổ còn khóa, bắt buộc khi có học máy."""
     backtest = config.backtest
     return EngineSettings(
         windows=tuple(windows),
@@ -143,7 +158,92 @@ def engine_settings(config: AppConfig, windows: Sequence[EvaluationWindow]) -> E
         embargo=embargo_sessions(backtest.embargo, config.labels.horizons),
         random_draws=backtest.random_baseline_draws,
         seed=backtest.seed,
+        model_refit_every=config.learning.refit_every,
+        locked=None if locked is None else tuple(locked),
     )
+
+
+def train_schedule(
+    model: ForecastModel,
+    data: Sequence[SymbolData],
+    *,
+    index_bars: pd.DataFrame,
+    calendar: TradingCalendar,
+    settings: EngineSettings,
+) -> TrainedModels | None:
+    """Huấn luyện mô hình tại mọi mốc của các cửa sổ được chạy; `None` khi không ai cần mô hình.
+
+    Mô hình học chung mọi mã, nên phải gọi với đủ mã và trước khi chia việc theo mã.
+    """
+    learner = next((item for item in model.analyzers if getattr(item, "needs_model", False)), None)
+    if learner is None:
+        return None
+    if settings.locked is None:
+        raise StockAnalysisError(
+            "Không huấn luyện được: nơi gọi chưa cho biết các cửa sổ khóa", step="backtest"
+        )
+    found = training_data(
+        data,
+        index_bars=index_bars,
+        calendar=calendar,
+        cutoff=settings.cutoff,
+        history_start=settings.history_start,
+        labels=model.labels,
+        indicators=model.indicators,
+    )
+    if not found.sessions:
+        return TrainedModels({})
+    schedule = TrainingSchedule(
+        found.sessions, anchor=settings.anchor, refit_every=settings.model_refit_every
+    )
+    # Thêm mốc của ngày cắt, vì bước tái học cần mốc này dù nó nằm trong cửa sổ khóa.
+    days = [found.sessions[-1]] + [
+        day
+        for day in found.sessions
+        if any(window.start <= day <= window.end for window in settings.windows)
+    ]
+    return train_models(
+        found,
+        [found.sessions[max(schedule.refit_position(day), 0)] for day in days],
+        horizons=model.labels.horizons,
+        embargo=settings.embargo,
+        locked=settings.locked,
+        params=getattr(learner, "params"),  # noqa: B009 - cổng `Analyzer` không khai báo `params`
+        seed=settings.seed,
+    )
+
+
+def with_models(
+    model_factory: Callable[[], ForecastModel], trained: TrainedModels
+) -> Callable[[], ForecastModel]:
+    """Hàm dựng mô hình kèm lịch mô hình đã học; vẫn gửi được sang tiến trình khác."""
+    return partial(_scheduled, model_factory, trained)
+
+
+def _scheduled(model_factory: Callable[[], ForecastModel], trained: TrainedModels) -> ForecastModel:
+    return replace(model_factory(), schedule=trained.schedule)
+
+
+def with_extra(
+    model_factory: Callable[[], ForecastModel], extra: Mapping[str, ExtraData]
+) -> Callable[[], ForecastModel]:
+    """Hàm dựng mô hình kèm dữ liệu bổ sung theo mã. Mỗi ngày của backtest chỉ thấy phần đã biết,
+    vì ngữ cảnh cắt lại bằng `cut_extra` như lúc chạy hằng ngày."""
+    return partial(_supplied, model_factory, extra)
+
+
+def _supplied(
+    model_factory: Callable[[], ForecastModel], extra: Mapping[str, ExtraData]
+) -> ForecastModel:
+    return replace(model_factory(), extra=extra)
+
+
+def _before_learning(model_factory: Callable[[], ForecastModel]) -> ForecastModel:
+    """Cách tổng hợp cần học chưa có tham số trong engine: tín hiệu được ghi ở đây, phần học tuần tự
+    (`walk_forward_learning.py`) mới tổng hợp lại bằng tham số đã học."""
+    model = model_factory()
+    needy = extras_aggregator(model.aggregator)
+    return model if needy is None else replace(model, aggregator=needy.before_learning())
 
 
 def resolve_workers(setting: int | Literal["auto"], jobs: int) -> int:
@@ -363,14 +463,23 @@ def _run_all(
     workers: int,
     record_signals: bool,
     signals_only: bool,
-) -> list[_Job]:
+) -> tuple[list[_Job], TrainedModels | None]:
+    model, trained = model_factory(), None
+    if model.schedule is None:
+        trained = train_schedule(
+            model, data, index_bars=index_bars, calendar=calendar, settings=settings
+        )
+    if trained is not None:
+        model_factory = with_models(model_factory, trained)
+    if extras_aggregator(model.aggregator) is not None:
+        model_factory = partial(_before_learning, model_factory)
     jobs = sorted(data, key=lambda item: item.instrument.symbol)
     arguments = [
         (model_factory, job, index_bars, calendar, settings, record_signals, signals_only)
         for job in jobs
     ]
     if workers <= 1 or len(jobs) <= 1:
-        return [_run_job(*item) for item in arguments]
+        return [_run_job(*item) for item in arguments], trained
     done: list[_Job] = []
     with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
         futures = [pool.submit(_run_job, *item) for item in arguments]
@@ -379,7 +488,7 @@ def _run_all(
                 done.append(future.result())
             except Exception as error:  # tiến trình con chết
                 done.append(_failed(job.instrument.symbol, error))
-    return done
+    return done, trained
 
 
 def _signal_frame(done: Sequence[_Job]) -> pd.DataFrame:
@@ -402,9 +511,10 @@ def run_engine(
     """Chạy mọi mã qua các cửa sổ; kết quả không phụ thuộc số tiến trình và thứ tự chạy.
 
     `model_factory` phải gửi được sang tiến trình khác khi `workers` lớn hơn 1. Với
-    `record_signals=True`, kết quả có thêm bảng tín hiệu; dự báo không đổi.
+    `record_signals=True`, kết quả có thêm bảng tín hiệu; dự báo không đổi. Phương pháp học máy
+    được huấn luyện ở tiến trình chính trước khi chia việc.
     """
-    done = _run_all(
+    done, trained = _run_all(
         model_factory,
         data,
         index_bars=index_bars,
@@ -421,6 +531,7 @@ def run_engine(
         frame.reset_index(drop=True),
         tuple(job.outcome for job in done),
         _signal_frame(done) if record_signals else None,
+        trained,
     )
 
 
@@ -434,7 +545,7 @@ def run_signals(
     workers: int = 1,
 ) -> SignalsResult:
     """Chỉ chạy các phương pháp và ghi tín hiệu: không baseline, không đòi đủ nhãn để học."""
-    done = _run_all(
+    done, _ = _run_all(
         model_factory,
         data,
         index_bars=index_bars,

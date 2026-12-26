@@ -1,6 +1,7 @@
 """Báo cáo tuần và gói xem xét tháng (FR-038).
 
-Hàm thuần: nhận dữ liệu đã đọc sẵn, trả Markdown kèm tuyên bố miễn trừ. Đề xuất loại phương pháp chỉ
+Hàm thuần: nhận dữ liệu đã đọc sẵn, trả các mục (`PeriodicPage`). File Markdown và trang web của
+dashboard cùng dựng từ các mục đó nên không thể lệch nhau. Đề xuất loại phương pháp chỉ
 là chữ trong báo cáo; không nơi nào ở đây đổi cấu hình hay kho dữ liệu.
 """
 
@@ -9,9 +10,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
-import jinja2
 import numpy as np
 
+from stock_analysis.backtest.comparison import ShadowComparison
 from stock_analysis.backtest.metrics_probability import (
     brier_rows,
     calibration_bins,
@@ -29,7 +30,7 @@ from stock_analysis.core.models import (
 from stock_analysis.reporting.daily_report import RESUME_COMMAND, approve_command
 from stock_analysis.reporting.disclaimer import add_to_markdown
 from stock_analysis.reporting.locales import Locales
-from stock_analysis.reporting.scorecard_report import scorecard_markdown, scorecard_view
+from stock_analysis.reporting.scorecard_report import RowView, scorecard_view
 
 # Số lần tái học liên tiếp ở trọng số tối thiểu trước khi được đề xuất loại (plan.md).
 REFITS_AT_FLOOR = 3
@@ -75,6 +76,7 @@ class WeeklyData:
     alerts: tuple[Alert, ...]
     revisions: tuple[MonitorEvent, ...]
     safe_mode: tuple[SafeModeEvent, ...]
+    comparisons: tuple[ShadowComparison, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,7 @@ class ReviewData:
     pending: tuple[tuple[str, date, int], ...]
     experiments: tuple[Experiment, ...]
     safe_mode: SafeModeEvent | None
+    comparisons: tuple[ShadowComparison, ...] = ()
 
 
 def calibration_rows(rows: Sequence[ScoredForecast]) -> list[CalibrationRow]:
@@ -170,12 +173,58 @@ def removal_findings(
     return tuple(found)
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
-    """Bảng Markdown; không có hàng nào thì trả chuỗi rỗng."""
-    if not rows:
-        return ""
-    lines = [header, ["---"] * len(header), *rows]
-    return "\n".join(f"| {' | '.join(line)} |" for line in lines)
+@dataclass(frozen=True)
+class Table:
+    """Một bảng chữ. Ô có thể chứa dấu ` quanh mã; trang web bỏ dấu này khi hiện."""
+
+    header: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]
+
+    def markdown(self) -> str:
+        lines = [self.header, ("---",) * len(self.header), *self.rows]
+        return "\n".join(f"| {' | '.join(line)} |" for line in lines)
+
+
+@dataclass(frozen=True)
+class Section:
+    """Một mục của báo cáo. File Markdown và trang web dựng từ cùng các mục này.
+
+    `empty` là câu thay thế khi không có cả bảng lẫn dòng nào.
+    """
+
+    title: str
+    notes: tuple[str, ...] = ()
+    table: Table | None = None
+    lines: tuple[str, ...] = ()
+    empty: str = ""
+
+    def markdown(self) -> str:
+        parts = [f"## {self.title}", *self.notes]
+        if self.table is not None:
+            parts.append(self.table.markdown())
+        if self.lines:
+            parts.append("\n".join(f"- {line}" for line in self.lines))
+        if self.table is None and not self.lines:
+            parts.append(self.empty)
+        return "\n\n".join(part for part in parts if part)
+
+
+@dataclass(frozen=True)
+class PeriodicPage:
+    """Nội dung của một báo cáo ở một ngôn ngữ, chưa có tuyên bố miễn trừ."""
+
+    title: str
+    intro: tuple[str, ...]
+    sections: tuple[Section, ...]
+
+    def markdown(self) -> str:
+        parts = [f"# {self.title}", *self.intro, *(item.markdown() for item in self.sections)]
+        return "\n\n".join(parts) + "\n"
+
+
+def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> Table | None:
+    """Không có hàng nào thì không có bảng."""
+    return Table(tuple(header), tuple(tuple(row) for row in rows)) if rows else None
 
 
 class _Text:
@@ -190,18 +239,59 @@ class _Text:
     def column(self, key: str) -> str:
         return self.locales.lookup(self.lang, f"report.scorecard.columns.{key}")
 
-    def scorecard(self, snapshot: ScorecardSnapshot | None) -> str:
+    def scorecard(self, snapshot: ScorecardSnapshot | None) -> Section:
         found = [] if snapshot is None else [snapshot]
         view = scorecard_view(found, self.locales, self.lang)
-        return scorecard_markdown(view, self.locales, level=2)
+        if not view.specs:
+            return Section(view.title, empty=view.empty or "")
+        [spec] = view.specs
+        labels = {metric.key: metric.label for row in spec.rows for metric in row.metrics}
+        day = self.locales.lookup(self.lang, "report.scorecard.data_day")
+        return Section(
+            view.title,
+            notes=(
+                f"Model spec `{spec.model_spec_version}` ({day} {spec.data_day})",
+                spec.band_note or "",
+            ),
+            table=_table(
+                [
+                    self.column("horizon"),
+                    self.column("window"),
+                    self.column("n"),
+                    self.column("n_effective"),
+                    self.column("status"),
+                    *labels.values(),
+                ],
+                [
+                    [
+                        row.horizon,
+                        row.window_label,
+                        str(row.n),
+                        _MISSING if row.n_effective is None else str(row.n_effective),
+                        row.status_text,
+                        *self._metrics(row, labels),
+                    ]
+                    for row in spec.rows
+                ],
+            ),
+            lines=tuple(
+                f"{found.horizon} · {found.metric}: "
+                + "; ".join(f"{name} {diff}" for name, diff in found.items)
+                for found in spec.baselines
+            ),
+            empty=self.locales.lookup(self.lang, "report.scorecard.empty"),
+        )
 
-    def methods(self, snapshot: ScorecardSnapshot | None) -> str:
+    @staticmethod
+    def _metrics(row: RowView, labels: Mapping[str, str]) -> list[str]:
+        by_key = {metric.key: metric.text for metric in row.metrics}
+        return [by_key.get(key, _MISSING) for key in labels]
+
+    def methods(self, snapshot: ScorecardSnapshot | None) -> Table | None:
         if snapshot is None:
-            return ""
+            return None
         view = scorecard_view([snapshot], self.locales, self.lang, kind="analyzer", window="all")
         rows = view.specs[0].rows
-        if not rows:
-            return ""
         labels = {metric.key: metric.label for row in rows for metric in row.metrics}
         return _table(
             [
@@ -217,16 +307,13 @@ class _Text:
                     row.horizon,
                     str(row.n),
                     row.status_text,
-                    *(
-                        next((m.text for m in row.metrics if m.key == key), _MISSING)
-                        for key in labels
-                    ),
+                    *self._metrics(row, labels),
                 ]
                 for row in rows
             ],
         )
 
-    def calibration(self, rows: Sequence[CalibrationRow]) -> str:
+    def calibration(self, rows: Sequence[CalibrationRow]) -> Table | None:
         return _table(
             [self.column("horizon"), self.t("score_kind"), "n", "ECE", "Brier"],
             [
@@ -241,8 +328,10 @@ class _Text:
             ],
         )
 
-    def weights(self, states: Sequence[LearnedState], statuses: Mapping[str, StateStatus]) -> str:
-        return _table(
+    def weights(
+        self, states: Sequence[LearnedState], statuses: Mapping[str, StateStatus]
+    ) -> Section:
+        table = _table(
             [self.t("cutoff"), self.t("state"), self.column("status"), self.t("weight_values")],
             [
                 [
@@ -258,8 +347,45 @@ class _Text:
                 for state in by_cutoff(states)
             ],
         )
+        return Section(self.t("weights"), table=table, empty=self.t("no_states"))
 
-    def revisions(self, events: Sequence[MonitorEvent]) -> str:
+    def _compared(self, item: ShadowComparison) -> list[list[str]]:
+        spec = f"`{item.model_spec_version}`"
+        if not item.horizons:
+            return [[spec, _MISSING, _MISSING, _MISSING, _MISSING, self.t("not_comparable")]]
+        return [
+            [
+                spec,
+                name,
+                f"{found.sessions}/{item.min_sessions}",
+                _MISSING if found.improvement is None else f"{found.improvement:+.4f}",
+                _MISSING if found.ci is None else f"{found.ci[0]:+.4f} – {found.ci[1]:+.4f}",
+                self.t("enough_sessions" if found.enough else "not_enough_sessions"),
+            ]
+            for name, found in item.horizons.items()
+        ]
+
+    def comparisons(self, items: Sequence[ShadowComparison]) -> Section:
+        """Champion so với từng challenger. Khung dài luôn kèm lưu ý chỉ xác nhận “không hỏng”."""
+        long = sorted({name for item in items for name in item.long_horizons})
+        notes = [self.t("comparison_note")] if items else []
+        if long:
+            notes.append(self.t("comparison_long").replace("{names}", ", ".join(long)))
+        columns = ("challenger", "horizon", "shadow_sessions", "improvement", "interval")
+        return Section(
+            self.t("comparison"),
+            notes=tuple(notes),
+            table=_table(
+                [
+                    *(self.column(key) if key == "horizon" else self.t(key) for key in columns),
+                    self.column("status"),
+                ],
+                [row for item in items for row in self._compared(item)],
+            ),
+            empty=self.t("no_challengers"),
+        )
+
+    def revisions(self, events: Sequence[MonitorEvent]) -> Table | None:
         return _table(
             [self.t(key) for key in ("symbol", "revised_day", "old_price", "new_price")],
             [
@@ -273,7 +399,7 @@ class _Text:
             ],
         )
 
-    def removals(self, findings: Sequence[RemovalFinding]) -> str:
+    def removals(self, findings: Sequence[RemovalFinding]) -> Table | None:
         return _table(
             [self.t("method"), self.t("refits_at_floor"), self.t("conclusion")],
             [
@@ -282,47 +408,116 @@ class _Text:
             ],
         )
 
-    def render(self, template: str, **variables: Any) -> str:
-        environment = jinja2.Environment(
-            loader=jinja2.PackageLoader("stock_analysis.reporting", "templates"),
-            trim_blocks=True,
-            lstrip_blocks=True,
-            keep_trailing_newline=True,
-            undefined=jinja2.StrictUndefined,
-            autoescape=False,  # đầu ra là Markdown, không phải HTML
+    def alert(self, item: Alert) -> str:
+        times = f" ×{item.occurrences}" if item.occurrences > 1 else ""
+        state = self.t(f"alert_{item.status}")
+        return f"`{item.kind}` ({item.subject}): {item.message}{times} — {state}"
+
+    def safe_mode(self, event: SafeModeEvent) -> str:
+        kind = self.t(f"safe_mode_{event.kind}")
+        return f"{event.at:%Y-%m-%d %H:%M}: {kind} ({event.actor}). {event.reason}"
+
+    def waiting(self, state_id: str, cutoff: date, waited: int) -> str:
+        return (
+            f"`{state_id}` ({self.t('cutoff')} {cutoff}), "
+            f"{self.t('waited').replace('{count}', str(waited))}; "
+            f"{self.t('approve')}: `{approve_command(state_id)}`"
         )
-        body = environment.get_template(template).render(
-            t=self.t,
-            approve_command=approve_command,
-            resume_command=RESUME_COMMAND,
-            **variables,
+
+
+def weekly_page(data: WeeklyData, *, lang: Language, locales: Locales) -> PeriodicPage:
+    """Nội dung báo cáo tuần ở ngôn ngữ `lang`."""
+    text = _Text(locales, lang)
+    methods = text.methods(data.snapshot)
+    calibration = text.calibration(calibration_rows(data.scored))
+    return PeriodicPage(
+        title=f"{text.t('weekly_title')} {data.start} – {data.end}",
+        intro=(f"Model spec: `{data.model_spec_version}`",),
+        sections=(
+            text.scorecard(data.snapshot),
+            Section(
+                text.t("methods"),
+                notes=(text.t("methods_note"),) if methods else (),
+                table=methods,
+                empty=text.t("no_methods"),
+            ),
+            Section(
+                text.t("calibration"),
+                notes=(text.t("calibration_note"),) if calibration else (),
+                table=calibration,
+                empty=locales.lookup(lang, "report.scorecard.empty"),
+            ),
+            text.weights(data.states, data.statuses),
+            text.comparisons(data.comparisons),
+            Section(
+                text.t("alerts"),
+                lines=tuple(text.alert(item) for item in data.alerts),
+                empty=text.t("none"),
+            ),
+            Section(
+                text.t("revisions"), table=text.revisions(data.revisions), empty=text.t("none")
+            ),
+            Section(
+                text.t("safe_mode_events"),
+                lines=tuple(text.safe_mode(item) for item in data.safe_mode),
+                empty=text.t("none"),
+            ),
+        ),
+    )
+
+
+def review_page(data: ReviewData, *, lang: Language, locales: Locales) -> PeriodicPage:
+    """Nội dung gói xem xét tháng ở ngôn ngữ `lang`."""
+    text = _Text(locales, lang)
+    intro = [f"Model spec: `{data.model_spec_version}`"]
+    if data.safe_mode is not None:
+        intro.append(
+            f"{text.t('safe_mode_since')} {data.safe_mode.effective_from}. "
+            f"{data.safe_mode.reason}. {text.t('resume')}: `{RESUME_COMMAND}`"
         )
-        return add_to_markdown(body)
+    source = (
+        f"{text.t('ablation_source')} `{data.ablation_run_id}`."
+        if data.ablation_run_id
+        else text.t("no_ablation")
+    )
+    return PeriodicPage(
+        title=f"{text.t('review_title')} {data.month}",
+        intro=tuple(intro),
+        sections=(
+            Section(
+                text.t("removals"),
+                notes=(
+                    text.t("removals_note").replace("{count}", str(REFITS_AT_FLOOR)),
+                    source,
+                ),
+                table=text.removals(data.removals),
+                empty=text.t("no_states"),
+            ),
+            Section(
+                text.t("pending"),
+                lines=tuple(text.waiting(*item) for item in data.pending),
+                empty=text.t("none"),
+            ),
+            Section(
+                text.t("experiments"),
+                lines=tuple(
+                    f"`{item.experiment_id}` ({item.registered_at.date()}): {item.hypothesis}"
+                    for item in data.experiments
+                ),
+                empty=text.t("none"),
+            ),
+            text.weights(data.states, data.statuses),
+            text.comparisons(data.comparisons),
+            text.scorecard(data.snapshot),
+        ),
+    )
 
 
 def render_weekly(data: WeeklyData, *, lang: Language, locales: Locales) -> str:
     """Báo cáo tuần ở ngôn ngữ `lang`, đã kèm tuyên bố miễn trừ song ngữ."""
-    text = _Text(locales, lang)
-    return text.render(
-        "weekly_report.md.j2",
-        data=data,
-        scorecard=text.scorecard(data.snapshot),
-        methods=text.methods(data.snapshot),
-        calibration=text.calibration(calibration_rows(data.scored)),
-        no_outcomes=locales.lookup(lang, "report.scorecard.empty"),
-        weights=text.weights(data.states, data.statuses),
-        revisions=text.revisions(data.revisions),
-    )
+    return add_to_markdown(weekly_page(data, lang=lang, locales=locales).markdown())
 
 
 def render_review(data: ReviewData, *, lang: Language, locales: Locales) -> str:
     """Gói xem xét tháng ở ngôn ngữ `lang`, đã kèm tuyên bố miễn trừ song ngữ."""
-    text = _Text(locales, lang)
-    return text.render(
-        "review_pack.md.j2",
-        data=data,
-        refits_needed=REFITS_AT_FLOOR,
-        removals=text.removals(data.removals),
-        weights=text.weights(data.states, data.statuses),
-        scorecard=text.scorecard(data.snapshot),
-    )
+    return add_to_markdown(review_page(data, lang=lang, locales=locales).markdown())

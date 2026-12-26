@@ -26,9 +26,16 @@ from stock_analysis.core.models import (
     Language,
     ScorecardSnapshot,
 )
-from stock_analysis.core.ports import Clock, ExperimentRepository, Exporter, ReportRepository
+from stock_analysis.core.ports import (
+    ChallengerRepository,
+    Clock,
+    ExperimentRepository,
+    Exporter,
+    ReportRepository,
+)
 from stock_analysis.pipeline.explain import ensure_explanations
 from stock_analysis.pipeline.monitor import waiting_approvals
+from stock_analysis.pipeline.promotion import open_comparisons
 from stock_analysis.pipeline.safe_mode import in_safe_mode, safe_mode_enabled
 from stock_analysis.reporting.daily_report import DailyReportData, build_daily_report
 from stock_analysis.reporting.locales import Locales
@@ -172,7 +179,7 @@ def run_report(
 # --- báo cáo tuần và gói tháng ----------------------------------------------------------------
 
 
-class PeriodicRepository(ReportRepository, ExperimentRepository, Protocol):
+class PeriodicRepository(ReportRepository, ExperimentRepository, ChallengerRepository, Protocol):
     """Những gì báo cáo tuần và gói tháng cần đọc; hai báo cáo này không ghi gì vào kho."""
 
 
@@ -219,25 +226,33 @@ def _snapshot(repository: ReportRepository, spec: str, session: date) -> Scoreca
     return found[-1] if found else None
 
 
-def run_weekly(
+def week_name(day: date) -> str:
+    """Tên tuần ISO, ví dụ `2024-W26`."""
+    year, week, _ = day.isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+def month_name(day: date) -> str:
+    return f"{day:%Y-%m}"
+
+
+def weekly_data(
     *,
     repository: PeriodicRepository,
     config: AppConfig,
     session: date,
-    clock: Clock,
-    locales: Locales,
-    reports_dir: Path,
+    now: datetime,
     current_version: str,
-) -> PeriodicResult:
-    """Ghi báo cáo của tuần chứa `session` (từ thứ Hai đến `session`) vào `reports_dir/weekly/`."""
+) -> WeeklyData:
+    """Dữ liệu của tuần chứa `session`, từ thứ Hai đến `session`. Chỉ đọc."""
     start = session - timedelta(days=session.weekday())
-    zone = clock.now().tzinfo
+    zone = now.tzinfo
     spec = _spec_in_use(repository, session, current_version)
 
     def within(moment: datetime) -> bool:
         return start <= moment.astimezone(zone).date() <= session
 
-    data = WeeklyData(
+    return WeeklyData(
         start=start,
         end=session,
         model_spec_version=spec,
@@ -265,11 +280,33 @@ def run_weekly(
             if start <= item.session <= session
         ),
         safe_mode=tuple(item for item in repository.load_safe_mode_events() if within(item.at)),
+        comparisons=open_comparisons(
+            repository, champion_spec=spec, config=config, session=session, until=session
+        ),
     )
-    year, week, _ = session.isocalendar()
+
+
+def run_weekly(
+    *,
+    repository: PeriodicRepository,
+    config: AppConfig,
+    session: date,
+    clock: Clock,
+    locales: Locales,
+    reports_dir: Path,
+    current_version: str,
+) -> PeriodicResult:
+    """Ghi báo cáo của tuần chứa `session` (từ thứ Hai đến `session`) vào `reports_dir/weekly/`."""
+    data = weekly_data(
+        repository=repository,
+        config=config,
+        session=session,
+        now=clock.now(),
+        current_version=current_version,
+    )
     return _write_periodic(
         reports_dir / WEEKLY_DIR,
-        f"{year}-W{week:02d}",
+        week_name(session),
         {lang: render_weekly(data, lang=lang, locales=locales) for lang in LANGUAGES},
     )
 
@@ -283,27 +320,23 @@ def _latest_ablation(
     return None
 
 
-def run_review(
+def review_data(
     *,
     repository: PeriodicRepository,
     config: AppConfig,
     session: date,
-    clock: Clock,
+    now: datetime,
     calendar: TradingCalendar,
-    locales: Locales,
-    reports_dir: Path,
     current_version: str,
-) -> PeriodicResult:
-    """Ghi gói xem xét của tháng chứa `session` vào `reports_dir/review/`. Chỉ đọc kho và cấu hình:
-    đề xuất loại phương pháp không tự có hiệu lực."""
-    now = clock.now()
+) -> ReviewData:
+    """Dữ liệu gói xem xét của tháng chứa `session`. Chỉ đọc."""
     spec = _spec_in_use(repository, session, current_version)
     states = repository.load_learned_states(model_spec_version=spec)
     events = repository.load_state_events()
     waiting = waiting_approvals(states, events, now=now, calendar=calendar)
     ablation = _latest_ablation(repository, spec)
-    data = ReviewData(
-        month=f"{session:%Y-%m}",
+    return ReviewData(
+        month=month_name(session),
         model_spec_version=spec,
         snapshot=_snapshot(repository, spec, session),
         states=tuple(states),
@@ -327,6 +360,32 @@ def run_review(
         safe_mode=in_safe_mode(repository.load_safe_mode_events())
         if safe_mode_enabled(config)
         else None,
+        comparisons=open_comparisons(
+            repository, champion_spec=spec, config=config, session=session, until=session
+        ),
+    )
+
+
+def run_review(
+    *,
+    repository: PeriodicRepository,
+    config: AppConfig,
+    session: date,
+    clock: Clock,
+    calendar: TradingCalendar,
+    locales: Locales,
+    reports_dir: Path,
+    current_version: str,
+) -> PeriodicResult:
+    """Ghi gói xem xét của tháng chứa `session` vào `reports_dir/review/`. Chỉ đọc kho và cấu hình:
+    đề xuất loại phương pháp không tự có hiệu lực."""
+    data = review_data(
+        repository=repository,
+        config=config,
+        session=session,
+        now=clock.now(),
+        calendar=calendar,
+        current_version=current_version,
     )
     return _write_periodic(
         reports_dir / REVIEW_DIR,

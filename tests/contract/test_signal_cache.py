@@ -38,7 +38,8 @@ def computed(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, date]]:
 
 
 def cache_dir(world: BacktestWorld) -> Path:
-    return world.directory / "artifacts" / "cache" / "signals"
+    spec = world.context().model_spec_version
+    return world.directory / "artifacts" / "cache" / "signals" / spec
 
 
 def saved() -> CachedSignals:

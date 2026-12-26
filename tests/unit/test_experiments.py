@@ -39,6 +39,11 @@ LEARNING_KEYS = {
     "learning.noninferiority_margin",
     "learning.calibration",
 }
+# Cổng promotion (spec 003). Số challenger tối đa là cách vận hành, không phải ngưỡng.
+CHALLENGER_KEYS = {
+    "champion_challenger.min_shadow_sessions",
+    "champion_challenger.non_inferiority_margin",
+}
 
 
 class Ledger:
@@ -129,6 +134,7 @@ def test_the_snapshot_holds_every_threshold_and_the_phase_rule(ledger: Ledger) -
         "sensitivity.min_stable_share",
         "sensitivity.max_param_ratio",
         *LEARNING_KEYS,
+        *CHALLENGER_KEYS,
         "phase_rule",
     }
     assert set(found) == expected
@@ -361,6 +367,41 @@ def test_an_experiment_registered_before_learning_existed_is_not_refused(ledger:
 
     assert compare_thresholds(current, old).keys == ()
     assert set(LATE_KEYS) >= LEARNING_KEYS
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("champion_challenger", "non_inferiority_margin", 0.05),
+        ("champion_challenger", "min_shadow_sessions", 10),
+        ("significance", "alpha", 0.2),
+    ],
+)
+def test_changing_a_promotion_threshold_after_registration_is_found(
+    ledger: Ledger, section: str, field: str, value: float
+) -> None:
+    registered = ledger.register().registered_thresholds
+    assert registered is not None
+
+    changed = thresholds_snapshot(with_section(ledger.config, section, **{field: value}))
+
+    assert compare_thresholds(changed, registered).keys == (f"{section}.{field}",)
+
+
+def test_the_number_of_challengers_is_not_a_threshold(ledger: Ledger) -> None:
+    changed = with_section(ledger.config, "champion_challenger", max_challengers=1)
+
+    assert thresholds_snapshot(changed) == thresholds_snapshot(ledger.config)
+
+
+def test_an_experiment_registered_before_challengers_existed_is_not_refused(
+    ledger: Ledger,
+) -> None:
+    current = thresholds_snapshot(ledger.config)
+    old = {key: value for key, value in current.items() if key not in CHALLENGER_KEYS}
+
+    assert compare_thresholds(current, old).keys == ()
+    assert set(LATE_KEYS) >= CHALLENGER_KEYS
 
 
 def test_a_structure_other_than_the_registered_one_is_refused(ledger: Ledger) -> None:
