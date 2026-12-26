@@ -11,17 +11,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# File đo thời gian tải trang. Chạy chung với test khác thì máy bận và số đo sai.
-SPEED_TESTS = "tests/integration/test_web_performance.py"
+# Các file đo thời gian chạy. Chạy chung với test khác thì máy bận và số đo sai.
+SPEED_TESTS = (
+    "tests/integration/test_challenger_performance.py",
+    "tests/integration/test_evaluate_performance.py",
+    "tests/integration/test_learning_performance.py",
+    "tests/integration/test_web_performance.py",
+)
 
 STEPS: tuple[tuple[str, ...], ...] = (
     ("ruff", "format", "--check", "."),
     ("ruff", "check", "."),
     ("mypy",),
     # `-n auto`: chia test cho nhiều tiến trình (pytest-xdist), vì bộ test integration chạy rất lâu.
-    ("pytest", "-n", "auto", "--cov", f"--ignore={SPEED_TESTS}"),
+    # `--dist loadscope`: test cùng file ở cùng một tiến trình, nên fixture `scope="module"` chỉ
+    # dựng một lần.
+    (
+        *("pytest", "-n", "auto", "--dist", "loadscope", "--cov"),
+        *(f"--ignore={path}" for path in SPEED_TESTS),
+    ),
     # Chạy một mình sau cùng: không chia tiến trình, không đo độ phủ.
-    ("pytest", SPEED_TESTS),
+    ("pytest", *SPEED_TESTS),
 )
 
 

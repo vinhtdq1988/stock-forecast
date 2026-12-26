@@ -71,3 +71,19 @@ def test_speed_tests_run_alone_and_none_is_skipped(check: ModuleType) -> None:
 
     assert alone == ("pytest", *ignored)
     assert all((SCRIPT.parents[1] / path).is_file() for path in ignored)
+
+
+def test_every_performance_file_runs_alone(check: ModuleType) -> None:
+    """Thêm file đo thời gian mới mà quên khai báo thì test này báo lỗi."""
+    root = SCRIPT.parents[1]
+    found = sorted(
+        path.relative_to(root).as_posix() for path in root.glob("tests/**/test_*_performance.py")
+    )
+
+    assert sorted(check.SPEED_TESTS) == found
+
+
+def test_parallel_step_keeps_each_file_in_one_process(check: ModuleType) -> None:
+    parallel = check.STEPS[-2]
+
+    assert parallel[parallel.index("--dist") + 1] == "loadscope"
