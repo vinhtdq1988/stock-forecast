@@ -6,7 +6,7 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 ### Học máy, promotion mô hình và cảnh báo suy giảm (Phase 3)
 
-- **Chưa được dùng trên dữ liệu thật** cho tới khi Phase 2 đạt nghiệm thu.
+- **Chạy trên dữ liệu thật từ 27/12/2026** (commit `6ce9747`), trước khi Phase 2 nghiệm thu xong, theo quyết định của chủ dự án. Các phần ghi “đang tắt” dưới đây vẫn tắt.
 - **Schema cơ sở dữ liệu lên phiên bản 15** (thêm 12 đến 15) và không đảo ngược được. `sa run` tự nâng schema, nên **sao lưu trước khi nâng cấp bản chạy thật**.
 - **`model_spec_version` của cấu hình mặc định không đổi**, nên chuỗi dự báo thật không bị cắt.
 - **Thử mô hình mới:** `sa challenger` chạy tối đa 3 mô hình song song với mô hình chính. `sa promote` chỉ đổi mô hình chính khi đủ bốn điều kiện và có người duyệt. `sa experiment new` và `sa backtest` có thêm `--overlay`.
