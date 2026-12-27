@@ -351,14 +351,14 @@ Các việc này **không có checkbox** vì agent không làm thay được. Ch
 
 | # | Việc | Khi nào | Trạng thái |
 |---|---|---|---|
-| C1 | Chạy `uv run python scripts/check.py` để kiểm toàn bộ. Mốc để agent bắt đầu là T001, không phải việc này | Lúc nào cũng được, nhưng phải xong trước C5. Không chặn T002–T068 | Chưa làm |
+| C1 | Chạy `uv run python scripts/check.py` để kiểm toàn bộ. Mốc để agent bắt đầu là T001, không phải việc này | Lúc nào cũng được, nhưng phải xong trước C5. Không chặn T002–T068 | Đã đạt ngày 2026-12-27: 4168 test đạt, 1 bỏ qua, độ phủ 98% |
 | C2 | Xác nhận các con số mô phỏng trong plan | Trước C6 | Chưa xác nhận |
 | C3 | Đối chiếu lô, biên độ, bước giá, thuế, T+ với văn bản gốc; bổ sung nguồn và đặt `verified: true` trong `config/trading_rules_vn.yaml` | Sau T006, trước C6 | Chưa làm |
 | C4 | Kiểm các ngày thiếu giá của `E1VFVN30` trên file CafeF thật | Trước C6 | Chưa làm |
 | C5 | Chọn bản sao lưu nguồn rồi chạy `sa simulate init --from <file>` một lần duy nhất. Làm trên máy không giữ dữ liệu thật đang vận hành | Sau T068, C1 và C8 | Chưa làm |
 | C6 | Chạy theo trình tự ở plan, lệnh nào cũng có `--config config/simulation.yaml`: đăng ký thí nghiệm, nạp dữ liệu và backtest, `sa simulate run`, `sa simulate decide` | Sau C2–C5; mở T069 | Chưa làm |
 | C7 | Xác nhận Phase 3 đạt nghiệm thu, kèm bằng chứng theo `requirements.md` mục 12.1. Phase 2 phải đạt trước | Mở T070 và mọi bước sau đó | Chưa xác nhận |
-| C8 | Chạy `uv run python scripts/check.py` rồi commit | Sau mỗi story | Chưa làm |
+| C8 | Chạy `uv run python scripts/check.py` rồi commit | Sau mỗi story | Đã đạt cho US2 (`0b66b1f`, ngày 2026-12-27). Các story sau: chưa làm |
 | C9 | Kiểm danh sách VN30 và ngành hiện hành, sao lưu dữ liệu thật, chép mẫu vào `config/local.yaml`, nạp lịch sử | Sau T119, khi quyết định cho phép | Chưa làm |
 | C10 | Đăng ký thí nghiệm mới cho 30 mã, chạy lại backtest và mô phỏng trên cùng bản sao | Sau C9; mở T120 | Chưa làm |
 | C11 | US3: commit phần chuẩn bị sau T131; commit phần bổ sung sau T136 và kiểm bằng `git diff --name-only` | Trong Bước 5 | Chưa làm |
