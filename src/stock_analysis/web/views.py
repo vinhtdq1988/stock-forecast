@@ -6,7 +6,7 @@ giải thích và scorecard đều là thứ đã được lưu (hoặc `build_d
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -81,6 +81,8 @@ class OverviewView:
     missing: tuple[MissingSymbol, ...]
     # Đúng khi mọi ô là xác suất đã hiệu chỉnh; chưa hiệu chỉnh thì phải gọi là “điểm tin cậy”.
     calibrated: bool
+    # Tên công ty trong cấu hình; mã chưa khai báo tên thì không có mặt ở đây.
+    names: Mapping[str, str] = field(default_factory=dict)
 
 
 def _report(
@@ -99,8 +101,9 @@ def overview_view(
     day = session or latest_session(repository)
     horizons = tuple(config.labels.horizons)
     symbols = configured_symbols(config)
+    names = {item.symbol: item.name for item in config.universe.symbols if item.name}
     if day is None:
-        return OverviewView(None, None, horizons, symbols, (), (), False)
+        return OverviewView(None, None, horizons, symbols, (), (), False, names)
     data = _report(repository, config, day, now)
     return OverviewView(
         session=day,
@@ -110,6 +113,7 @@ def overview_view(
         cells=data.overview,
         missing=data.missing,
         calibrated=bool(data.overview) and all(row.calibrated for row in data.overview),
+        names=names,
     )
 
 

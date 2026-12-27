@@ -588,3 +588,60 @@ def test_without_login_the_login_page_leads_to_the_overview(open_world: WebWorld
     for shown in (client.get("/login"), login(client)):
         assert (shown.status_code, shown.headers["location"]) == (303, "/")
         assert "set-cookie" not in shown.headers
+
+
+# --- lọc và ghim mã ---------------------------------------------------------------------------
+
+
+def listed(page: str) -> list[str]:
+    return re.findall(r'href="/symbols/([A-Z0-9]+)\?', page)
+
+
+def test_the_overview_filters_by_symbol_and_keeps_the_filter_in_links(world: WebWorld) -> None:
+    page = world.signed_in().get("/?q=mb&trend=").text
+
+    assert listed(page) == ["MBB"]
+    assert 'href="/?q=mb&amp;lang=en"' in page or 'href="/?q=mb&lang=en"' in page
+
+
+def test_a_pinned_symbol_comes_first_and_can_be_unpinned(world: WebWorld) -> None:
+    client = world.signed_in()
+    last = symbols()[-1]
+
+    answer = client.get(f"/?q={last}&pin={last}", follow_redirects=False)
+
+    assert answer.status_code == 303
+    assert answer.headers["location"] == f"/?q={last}"
+    cookie = answer.headers["set-cookie"].lower()
+    assert "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert listed(client.get("/").text) == [last, *symbols()[:-1]]
+    assert listed(client.get("/?pinned=1").text) == [last]
+    assert client.get(f"/?unpin={last}").headers["location"] == "/"
+    assert listed(client.get("/").text) == list(symbols())
+    assert listed(client.get("/?pinned=1").text) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "status"),
+    [("pin=XXX", 404), ("unpin=%3Cb%3E", 404), ("trend=LEN", 422), ("q=" + "a" * 65, 422)],
+)
+def test_a_bad_filter_or_pin_is_refused(world: WebWorld, query: str, status: int) -> None:
+    answer = world.signed_in().get(f"/?{query}", follow_redirects=False)
+
+    assert answer.status_code == status
+    assert "set-cookie" not in answer.headers
+
+
+def test_a_search_text_is_escaped(world: WebWorld) -> None:
+    page = world.signed_in().get("/", params={"q": '"><img src=x>'}).text
+
+    assert "<img" not in page
+    assert listed(page) == []
+
+
+def test_a_stranger_cannot_pin(world: WebWorld) -> None:
+    answer = world.client().get("/?pin=MBB", follow_redirects=False)
+
+    assert answer.status_code == 401
+    assert "set-cookie" not in answer.headers

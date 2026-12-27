@@ -424,3 +424,15 @@ def test_an_english_symbol_page_has_no_vietnamese_letters_outside_the_stored_tex
         page = page.replace(text, "")
 
     assert DIACRITICS.findall(page) == []
+
+
+def test_the_alerts_can_be_folded_and_the_summary_names_their_kinds() -> None:
+    found = (OpenAlert("safe_mode", "a", "một"), OpenAlert("disk", "b", "hai"))
+
+    page = RENDERER.approvals("vi", ApprovalView(), banner(alerts=found))
+    summary = page.split("<summary>")[1].split("</summary>")[0]
+
+    assert "2 cảnh báo đang mở" in summary
+    assert "safe_mode, disk" in summary
+    assert "một" not in summary
+    assert "<details" not in RENDERER.approvals("vi", ApprovalView(), banner())

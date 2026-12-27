@@ -11,8 +11,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from http import HTTPStatus
-from typing import Annotated, Any
-from urllib.parse import parse_qs
+from typing import Annotated, Any, Literal
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -37,6 +37,12 @@ from stock_analysis.web.comparison import comparison_view
 from stock_analysis.web.context import DashboardContext
 from stock_analysis.web.history import history_view
 from stock_analysis.web.i18n import pick_language
+from stock_analysis.web.overview_filter import (
+    OverviewFilter,
+    Trend,
+    read_favorites,
+    write_favorites,
+)
 from stock_analysis.web.periodic import PeriodicKind, periodic_view
 from stock_analysis.web.render import Renderer
 from stock_analysis.web.settings import DashboardCredentials
@@ -44,6 +50,7 @@ from stock_analysis.web.weights import weights_view
 
 SESSION_COOKIE = "sa_session"
 LANGUAGE_COOKIE = "sa_lang"
+FAVORITES_COOKIE = "sa_pins"
 API_KEY_HEADER = "X-API-Key"
 # Tên được chấp nhận khi chạy không đăng nhập. Trang web lạ có thể trỏ tên miền của nó về máy người
 # xem (DNS rebinding); khi đó `Host` là tên miền ấy nên bị từ chối.
@@ -51,6 +58,7 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 PUBLIC_PATHS = frozenset({"/healthz", "/login"})
 MAX_FORM_BYTES = 8 * 1024
 LANGUAGE_COOKIE_SECONDS = 365 * 24 * 3600
+FAVORITES_COOKIE_SECONDS = 365 * 24 * 3600
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'none'; "
@@ -292,12 +300,39 @@ def create_app(context: DashboardContext) -> FastAPI:
         return HTMLResponse(page)
 
     @app.get("/", include_in_schema=False)
-    def overview(request: Request) -> Response:
+    def overview(
+        request: Request,
+        q: Annotated[str, Query(max_length=64)] = "",
+        trend: Trend = "",
+        pinned: Literal["", "1"] = "",
+        pin: str = "",
+        unpin: str = "",
+    ) -> Response:
+        """`pin` và `unpin` chỉ đổi cookie của trình duyệt, rồi chuyển về địa chỉ không còn hai
+        tham số đó để tải lại trang không ghim lại lần nữa."""
+        chosen = OverviewFilter(text=q.strip(), trend=trend, pinned_only=bool(pinned))
+        symbols = views.configured_symbols(context.config)
+        favorites = read_favorites(request.cookies.get(FAVORITES_COOKIE), symbols)
+        if pin or unpin:
+            if not {pin, unpin} - {""} <= set(symbols):
+                raise views.NotFoundError(pin or unpin)
+            query = urlencode(chosen.params())
+            response = RedirectResponse(f"/?{query}" if query else "/", HTTPStatus.SEE_OTHER)
+            kept = write_favorites((favorites | ({pin} - {""})) - {unpin})
+            set_cookie(response, FAVORITES_COOKIE, kept, FAVORITES_COOKIE_SECONDS)
+            return response
         with context.open_repository() as repository:
             view = views.overview_view(
                 repository=repository, config=context.config, now=context.clock.now()
             )
-            return html(renderer.overview(language(request), view, context.banner(repository)))
+            page = renderer.overview(
+                language(request),
+                view,
+                context.banner(repository),
+                chosen=chosen,
+                favorites=favorites,
+            )
+            return html(page)
 
     @app.get("/symbols/{symbol}", include_in_schema=False)
     def symbol_page(request: Request, symbol: str) -> Response:

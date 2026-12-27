@@ -22,6 +22,7 @@ from stock_analysis.web.banner import Banner
 from stock_analysis.web.comparison import ComparisonView
 from stock_analysis.web.history import HistoryRow, HistoryView
 from stock_analysis.web.i18n import Translator
+from stock_analysis.web.overview_filter import OverviewFilter, visible_symbols
 from stock_analysis.web.periodic import PeriodicView
 from stock_analysis.web.views import ApprovalView, OverviewView, SymbolView
 from stock_analysis.web.weights import WeightsView
@@ -121,13 +122,26 @@ class Renderer:
         sai tên hay sai mật khẩu)."""
         return self._page("login", lang, path="/login", banner=None, error=error, next=next_path)
 
-    def overview(self, lang: Language, view: OverviewView, banner: Banner) -> str:
+    def overview(
+        self,
+        lang: Language,
+        view: OverviewView,
+        banner: Banner,
+        *,
+        chosen: OverviewFilter | None = None,
+        favorites: frozenset[str] = frozenset(),
+    ) -> str:
+        chosen = chosen or OverviewFilter()
         return self._page(
             "overview",
             lang,
             path="/",
+            query=_query(chosen.params()),
             banner=banner,
             view=view,
+            chosen=chosen,
+            favorites=favorites,
+            shown=visible_symbols(view, chosen, favorites),
             by_cell={(cell.symbol, cell.horizon): cell for cell in view.cells},
             absent={item.symbol: item for item in view.missing},
         )

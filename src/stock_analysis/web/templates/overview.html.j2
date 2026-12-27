@@ -6,11 +6,31 @@
 <p>{{ t('overview.empty') }}</p>
 {% else %}
 <p class="muted">{{ t('overview.session') }}: {{ view.session|day }} · {{ t('overview.model_spec') }}: <code>{{ view.model_spec_version or '—' }}</code></p>
+<form class="filter" method="get" action="/">
+<label>{{ t('overview.search') }} <input type="search" name="q" maxlength="64" value="{{ chosen.text }}"></label>
+<label>{{ t('overview.trend') }} <select name="trend">
+<option value="">{{ t('overview.trend_all') }}</option>
+{% for name in ('UP', 'SIDEWAYS', 'DOWN') %}
+<option value="{{ name }}"{% if chosen.trend == name %} selected{% endif %}>{{ label(name) }}</option>
+{% endfor %}
+<option value="uncertain"{% if chosen.trend == 'uncertain' %} selected{% endif %}>{{ t('overview.uncertain') }}</option>
+<option value="none"{% if chosen.trend == 'none' %} selected{% endif %}>{{ t('overview.no_forecast') }}</option>
+</select></label>
+<label><input type="checkbox" name="pinned" value="1"{% if chosen.pinned_only %} checked{% endif %}> {{ t('overview.pinned_only') }}</label>
+<button type="submit">{{ t('overview.apply') }}</button>
+{% if chosen.active %}
+<a href="/?lang={{ lang }}">{{ t('overview.clear') }}</a>
+<span class="muted">{{ t('overview.shown', shown=shown|length, total=view.symbols|length) }}</span>
+{% endif %}
+</form>
+{% if not shown %}
+<p>{{ t('overview.no_match') }}</p>
+{% else %}
 <div class="scroll"><table>
 <thead><tr><th>{{ t('overview.symbol') }}</th>{% for horizon in view.horizons %}<th>{{ horizon }}</th>{% endfor %}</tr></thead>
 <tbody>
-{% for symbol in view.symbols %}
-<tr><td><a href="/symbols/{{ symbol }}?lang={{ lang }}">{{ symbol }}</a></td>
+{% for symbol in shown %}
+<tr><td>{% if symbol in favorites %}<a class="pin on" href="/?{{ query }}unpin={{ symbol }}&amp;lang={{ lang }}" title="{{ t('overview.unpin', symbol=symbol) }}" aria-label="{{ t('overview.unpin', symbol=symbol) }}">★</a>{% else %}<a class="pin" href="/?{{ query }}pin={{ symbol }}&amp;lang={{ lang }}" title="{{ t('overview.pin', symbol=symbol) }}" aria-label="{{ t('overview.pin', symbol=symbol) }}">☆</a>{% endif %}<a href="/symbols/{{ symbol }}?lang={{ lang }}">{{ symbol }}</a>{% if view.names.get(symbol) %}<br><span class="muted">{{ view.names[symbol] }}</span>{% endif %}</td>
 {% for horizon in view.horizons %}
 {% set cell = by_cell.get((symbol, horizon)) %}
 {% if cell is none %}
@@ -23,5 +43,6 @@
 {% endfor %}
 </tbody>
 </table></div>
+{% endif %}
 {% endif %}
 {% endblock %}

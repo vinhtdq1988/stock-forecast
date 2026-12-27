@@ -21,7 +21,8 @@ Dashboard cho người dùng xem dự báo, giải thích và hiệu quả thự
 |---|---|---|
 | `GET /healthz` | Không | Chỉ “còn sống”, không có dữ liệu |
 | `GET /login`, `POST /login`, `POST /logout` | — | Đây là hai route `POST` duy nhất |
-| `GET /` | Phiên | Tổng quan 5 mã × 2 khung |
+| `GET /?q=&trend=&pinned=` | Phiên | Tổng quan 5 mã × 2 khung, lọc theo mã hoặc tên, trạng thái dự báo và mã đã ghim |
+| `GET /?pin=` và `GET /?unpin=` | Phiên | Ghim hoặc bỏ ghim một mã trong cookie, rồi chuyển về trang tổng quan và giữ bộ lọc |
 | `GET /symbols/{mã}` | Phiên | Giải thích, lý do ngược chiều, vùng giá, đóng góp từng phương pháp, biểu đồ |
 | `GET /performance` | Phiên | Bảng điểm, baseline, dải kỳ vọng |
 | `GET /approvals` | Phiên | Trạng thái học chờ duyệt và challenger đủ điều kiện promotion; chỉ xem, không có nút hay form duyệt |
@@ -84,6 +85,7 @@ Giá trị ngày trong payload là kiểu `date`; lớp HTTP chuyển thành chu
 | Mục | Quy định |
 |---|---|
 | Cookie phiên | `HttpOnly`, `SameSite=Strict`, `Secure` (theo `delivery.dashboard.cookie_secure`, mặc định bật) |
+| Cookie mã ghim `sa_pins` | Cùng thuộc tính với cookie phiên, hạn 365 ngày. Riêng cho từng trình duyệt, không ghi vào kho; mã không có trong cấu hình bị bỏ qua |
 | Token | `<thân base64url>.<chữ ký HMAC-SHA256>`; thân chỉ có tên người dùng và hạn |
 | Hạn | `delivery.dashboard.session_hours` (mặc định 12) |
 | Đăng nhập sai | Quá `login_max_attempts` (5) lần trong `login_window_minutes` (10) thì bị chặn; đăng nhập đúng không bị tính. Thông báo không nói sai tên hay sai mật khẩu |
@@ -128,8 +130,8 @@ Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
 
 | Trang | Quy tắc hiển thị |
 |---|---|
-| Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ. Đang ở safe mode thì banner luôn có cảnh báo `safe_mode` và `healthy` là sai, kể cả khi bước `monitor` chưa ghi cảnh báo |
-| Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất |
+| Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ. Đang ở safe mode thì banner luôn có cảnh báo `safe_mode` và `healthy` là sai, kể cả khi bước `monitor` chưa ghi cảnh báo. Danh sách cảnh báo thu gọn sẵn, bấm để mở; dòng thu gọn luôn hiện số lượng và loại cảnh báo |
+| Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất. Mã ghim đứng đầu bảng. Lọc theo trạng thái giữ lại mã có **ít nhất một khung** khớp |
 | Chi tiết mã | Thiếu hình thì ghi “chưa có biểu đồ”, trang vẫn hiện |
 | Hiệu quả thực tế | Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy, **không có lớp CSS tốt hay xấu** |
 | Chờ duyệt | Mỗi bản chờ: mốc `T`, số phiên đã chờ, thay đổi trọng số, kết quả rào chắn và lệnh duyệt. Không có bản nào thì ghi rõ. Luôn nhắc duyệt bằng dòng lệnh. Challenger đã đạt ba điều kiện (a), (b), (c) của cổng promotion thì hiện kèm lệnh `sa promote` để chép |

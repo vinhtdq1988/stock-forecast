@@ -9,9 +9,14 @@
 {% if banner.missed %}
 <p>{{ t('banner.missed', days=banner.missed|map('day')|join(', ')) }}</p>
 {% endif %}
+{% if banner.alerts %}
+<details>
+<summary>{{ t('banner.alerts', count=banner.alerts|length) }}: <strong>{{ banner.alerts|map(attribute='kind')|unique|join(', ') }}</strong></summary>
 {% for alert in banner.alerts %}
 <p><strong>{{ alert.kind }}</strong> ({{ alert.subject }}): {{ alert.message }}</p>
 {% endfor %}
+</details>
+{% endif %}
 {% if banner.pending_approvals %}
 <p>{{ t('banner.pending', count=banner.pending_approvals) }}</p>
 {% endif %}
