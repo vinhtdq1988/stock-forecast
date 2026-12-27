@@ -27,6 +27,7 @@ from stock_analysis.ops.deploy.remote import SERVER, DeployError, Remote, privil
 from stock_analysis.ops.deploy.server_env import (
     PROXY_SERVICE,
     PUBLIC_VARIABLES,
+    WEB_SERVICE,
     ServerEnv,
     dashboard_ports,
     env_text,
@@ -47,6 +48,8 @@ _STAGED_ENV = "/tmp/stock-analysis-server.env"
 _STAGED_DOCKER_SCRIPT = "/tmp/stock-analysis-install-docker.sh"
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 BUILD_TIMEOUT = 60 * 60.0
+# Mạng Docker dùng chung với reverse proxy của dự án khác trên máy chủ (xem `docker-compose.yml`).
+EDGE_NETWORK = "edge"
 DOCKER_INSTALL_TIMEOUT = 30 * 60.0
 
 # Cài Docker từ kho apt chính thức của Docker (https://docs.docker.com/engine/install/ubuntu/).
@@ -188,11 +191,22 @@ def _write_env(remote: Remote, prefix: str, existing: str, env: ServerEnv) -> No
     require(remote.run(f"{prefix}ln -sfn {ENV_FILE} {RELEASE_DIR}/.env"), "nối file .env")
 
 
+def _ensure_edge_network(remote: Remote, prefix: str) -> None:
+    """Tạo mạng dùng chung khi chưa có. Có rồi thì giữ nguyên vì dự án khác đang dùng."""
+    if not remote.run(f"{prefix}docker network inspect {EDGE_NETWORK}").ok:
+        require(
+            remote.run(f"{prefix}docker network create {EDGE_NETWORK}"),
+            "tạo mạng Docker dùng chung",
+        )
+
+
 def _start(remote: Remote, prefix: str, commit: str, dashboard: tuple[str, ...]) -> None:
     require(
         remote.run(_in_release(prefix, "docker compose build", commit), timeout=BUILD_TIMEOUT),
         "dựng image",
     )
+    if WEB_SERVICE in dashboard:
+        _ensure_edge_network(remote, prefix)
     require(
         remote.run(_in_release(prefix, "docker compose up -d", commit), timeout=BUILD_TIMEOUT),
         "khởi động container",

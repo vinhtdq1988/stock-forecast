@@ -7,6 +7,9 @@
 # (COMPOSE_PROFILES, do scripts/deploy.py đặt theo các biến đã có):
 #   dashboard         `web`, chỉ máy chủ truy cập được (xem từ ngoài qua đường hầm SSH)
 #   dashboard-public  thêm `proxy`, mở một cổng HTTPS ra ngoài
+#
+# `web` còn nằm trong mạng `edge`, dùng chung với reverse proxy của dự án khác trên cùng máy chủ.
+# Proxy đó gọi nó bằng tên `stock-web` (docs/operations.md, “Dùng chung nginx có sẵn”).
 services:
   app:
     build:
@@ -47,6 +50,11 @@ services:
       timeout: 10s
       start_period: 1m
       retries: 3
+    networks:
+      default:
+      edge:
+        # Tên riêng, vì dự án khác trong mạng này cũng có service tên `web`.
+        aliases: ["stock-web"]
 
   proxy:
     profiles: ["dashboard-public"]
@@ -62,6 +70,11 @@ services:
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+
+networks:
+  # scripts/deploy.py tạo mạng này nếu chưa có; không dự án nào sở hữu nó.
+  edge:
+    external: true
 
 volumes:
   caddy_data:

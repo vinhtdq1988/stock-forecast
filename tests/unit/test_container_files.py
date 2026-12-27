@@ -191,6 +191,18 @@ def test_the_web_service_is_reachable_only_from_the_server_itself(compose: dict[
     assert "/healthz" in str(web["healthcheck"]["test"])
 
 
+def test_only_the_web_service_joins_the_shared_network_under_its_own_name(
+    compose: dict[str, Any],
+) -> None:
+    assert compose["networks"] == {"edge": {"external": True}}
+    assert service(compose, "web")["networks"] == {
+        "default": None,
+        "edge": {"aliases": ["stock-web"]},
+    }
+    for name in ("app", "proxy"):
+        assert "networks" not in service(compose, name)
+
+
 def test_the_web_service_gets_only_its_own_variables_by_name(compose: dict[str, Any]) -> None:
     web = service(compose, "web")
 
