@@ -1,11 +1,12 @@
 # Quy tắc giao dịch theo ngày hiệu lực, dùng cho `sa simulate`.
 #
-# MỌI DÒNG DƯỚI ĐÂY CHƯA ĐƯỢC ĐỐI CHIẾU với văn bản gốc. `sa simulate run` từ chối chạy khi giai đoạn
+# Chủ dự án xác nhận các dòng dưới đây ngày 27/12/2026; `source` do AI tra, chỗ nào chưa đọc được
+# nguyên văn thì ghi ngay trong `source`. `sa simulate run` từ chối chạy khi giai đoạn
 # mô phỏng còn dòng `verified: false`.
 #
 # Việc của chủ dự án với từng dòng:
 #   1. kiểm ngày hiệu lực (`from`, `to`) và giá trị (`value`) với văn bản gốc;
-#   2. thay `source` bằng số hiệu văn bản;
+#   2. kiểm `source` có đúng là văn bản quy định giá trị đó không;
 #   3. đặt `verified: true`.
 #
 # Các dòng của cùng một quy tắc phải nối tiếp nhau, không chồng và không hở ngày. `to: null` là còn
@@ -14,28 +15,28 @@
 # Số cổ phiếu của một lô chẵn.
 lot_size:
   HOSE:
-    - {from: 2016-01-01, to: 2021-01-03, value: 10, source: "cần chủ dự án bổ sung", verified: false}
-    - {from: 2021-01-04, to: null, value: 100, source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2016-01-01, to: 2021-01-03, value: 10, source: "342/QĐ-SGDHCM (22/8/2016), 67/QĐ-SGDHCM (2018); số lô 10 chưa đọc được nguyên văn, khớp với khối lượng thật của 5 mã", verified: true}
+    - {from: 2021-01-04, to: null, value: 100, source: "894/QĐ-SGDHCM (30/12/2020); 352/QĐ-SGDHCM (30/6/2021), Điều 8 khoản 1", verified: true}
 
 # Biên độ dao động so với giá tham chiếu.
 price_band:
   HOSE:
-    - {from: 2016-01-01, to: null, value: 0.07, source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2016-01-01, to: null, value: 0.07, source: "352/QĐ-SGDHCM (30/6/2021), Điều 9 khoản 6; trước 5/7/2021 theo 342/QĐ-SGDHCM (2016) và 67/QĐ-SGDHCM (2018), chưa đọc được nguyên văn, khớp với giá thật của 5 mã", verified: true}
 
 # Bước giá của cổ phiếu: các cặp [giá từ (đồng), bước (đồng)].
 tick_size:
   HOSE:
-    - {from: 2016-01-01, to: 2016-09-11, value: [[0, 100], [50000, 500], [100000, 1000]], source: "cần chủ dự án bổ sung", verified: false}
-    - {from: 2016-09-12, to: null, value: [[0, 10], [10000, 50], [50000, 100]], source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2016-01-01, to: 2016-09-11, value: [[0, 100], [50000, 500], [100000, 1000]], source: "Cột “Quy định cũ” trong thông báo của SHS về 341 và 342/QĐ-SGDHCM (22/8/2016)", verified: true}
+    - {from: 2016-09-12, to: null, value: [[0, 10], [10000, 50], [50000, 100]], source: "341 và 342/QĐ-SGDHCM (22/8/2016, hiệu lực 12/9/2016); 352/QĐ-SGDHCM (30/6/2021), Điều 8 khoản 4", verified: true}
 
 # Thuế tính trên giá trị bán.
 sell_tax:
   HOSE:
-    - {from: 2016-01-01, to: null, value: 0.001, source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2016-01-01, to: null, value: 0.001, source: "Thông tư 111/2013/TT-BTC Điều 11, sửa bởi Thông tư 92/2015/TT-BTC Điều 16; từ 2026 là Nghị định 253/2026/NĐ-CP Điều 54", verified: true}
 
 # Số phiên từ phiên mua đến phiên đầu tiên bán được Ở GIÁ MỞ CỬA. Từ cuối tháng 8/2022 cổ phiếu về
 # trong chiều T+2, nhưng lệnh bán ở giá mở cửa vẫn phải chờ T+3, nên hai dòng cùng giá trị 3.
 settlement:
   HOSE:
-    - {from: 2016-01-01, to: 2022-08-28, value: 3, source: "cần chủ dự án bổ sung", verified: false, note: "Cổ phiếu về cuối ngày T+2"}
-    - {from: 2022-08-29, to: null, value: 3, source: "cần chủ dự án bổ sung", verified: false, note: "Cổ phiếu về trong chiều T+2"}
+    - {from: 2016-01-01, to: 2022-08-28, value: 3, source: "211/QĐ-VSD (18/12/2015): thanh toán T+2, 16h00, theo thông báo của SSI ngày 24/12/2015", verified: true, note: "Cổ phiếu về cuối ngày T+2"}
+    - {from: 2022-08-29, to: null, value: 3, source: "109/QĐ-VSD (19/8/2022, hiệu lực 29/8/2022): thanh toán T+2, phân bổ trước 13h00", verified: true, note: "Cổ phiếu về trong chiều T+2"}
