@@ -115,10 +115,11 @@ Cơ sở dữ liệu nằm ở `data/db/`, file giá gốc ở `data/raw/`. Cả
 ## Phát triển
 
 ```powershell
-uv run python scripts/check.py   # định dạng, lint, kiểu, test và độ phủ
+uv run python scripts/check.py        # định dạng, lint, kiểu, test và độ phủ
+uv run python scripts/check.py unit   # chỉ chạy một phần
 ```
 
-Lệnh trên chạy khoảng 40 phút. Khi đang viết code, chỉ cần chạy phần liên quan: xem [Quy tắc chạy test](CLAUDE.md#quy-tắc-chạy-test).
+Lệnh đầu chạy hơn một giờ. Khi đang viết code, chỉ cần chạy phần liên quan. Danh sách các phần và cách chọn: xem [Quy tắc chạy test](CLAUDE.md#quy-tắc-chạy-test).
 
 | Muốn biết | Đọc |
 |---|---|
