@@ -533,6 +533,29 @@ class BacktestRun(Model):
         return value
 
 
+class SimulationRun(Model):
+    """Kết quả của một biến thể ở một mức chi phí trong một lần mô phỏng (`simulation_runs`).
+
+    Các dòng cùng `run_id` thuộc một lần chạy. `rule_hash` là mã của bộ quy tắc mua bán, không gồm
+    mức chi phí, và là đơn vị đếm biến thể.
+    """
+
+    run_id: str = Field(min_length=1)
+    variant: str = Field(min_length=1)
+    cost_level: str = Field(min_length=1)
+    experiment_id: str = Field(min_length=1)
+    backtest_run_id: str = Field(min_length=1)
+    rule_hash: str = Field(min_length=1)
+    trading_rules_hash: str = Field(min_length=1)
+    data_hash: str = Field(min_length=1)
+    result_hash: str = Field(min_length=1)
+    period: str = Field(min_length=1)
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    artifacts_path: str = Field(min_length=1)
+    code_version: str = Field(min_length=1)
+    created_at: AwareDatetime
+
+
 OutcomeStatus = Literal["ok", "unevaluable", "suspect"]
 BaselineName = Literal["random", "majority", "persistence", "buy_hold", "climatology"]
 

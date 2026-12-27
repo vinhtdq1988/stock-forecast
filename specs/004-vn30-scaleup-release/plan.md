@@ -320,6 +320,7 @@ Có thêm một test ghim `model_spec_version` để chắc cấu hình mới kh
 | File | Lý do |
 |---|---|
 | `tests/unit/test_migrator.py` | Ghim phiên bản cấu trúc dữ liệu là 15 |
+| `tests/contract/test_migrator_0015.py` | Nâng lên bản mới nhất rồi đòi chỉ thêm ba bảng của `0015`; đổi thành chỉ nâng đến bản 15 |
 | `tests/unit/test_container_files.py` | Ghim tập biến môi trường của dịch vụ `web` và nội dung image |
 | `tests/unit/test_check_script.py` | Kiểm danh sách test đo thời gian, nếu ghim `SPEED_TESTS` |
 | `tests/unit/test_config_schema.py`, `tests/unit/test_default_config.py`, `tests/unit/test_experiments.py` | Có khóa cấu hình và khóa đăng ký mới |

@@ -152,6 +152,13 @@ class SqliteExperiments(SqliteDatabase):
             everything |= found
             if row["experiment_id"] == experiment_id:
                 own |= found
+        # Một bộ quy tắc mua bán là một biến thể; các mức chi phí của nó có chung `rule_hash`.
+        for row in self.connection.execute(
+            "SELECT DISTINCT experiment_id, rule_hash FROM simulation_runs"
+        ):
+            everything.add(row["rule_hash"])
+            if row["experiment_id"] == experiment_id:
+                own.add(row["rule_hash"])
         return len(own | extra), len(everything | extra)
 
     def record_holdout(self, usage: HoldoutUsage) -> HoldoutUsage:

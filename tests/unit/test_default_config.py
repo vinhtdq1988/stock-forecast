@@ -7,7 +7,8 @@ import pytest
 import yaml
 
 from stock_analysis.cli.composition import AppContext, load_builtin_plugins
-from stock_analysis.config.schema import AppConfig, parse_config
+from stock_analysis.config.loader import load_config
+from stock_analysis.config.schema import AppConfig, SimulationConfig, parse_config
 from stock_analysis.config.version import model_spec_version
 from stock_analysis.registry import default_registry
 from tests.helpers.plugins import isolated_plugins
@@ -45,6 +46,23 @@ def test_the_new_analyzers_are_off_by_default() -> None:
     states = {item["id"]: item["enabled"] for item in DEFAULT["analyzers"]}
 
     assert {name: states[name] for name in NEW} == dict.fromkeys(NEW, False)
+
+
+def test_the_simulation_section_is_written_out_with_the_values_of_the_schema() -> None:
+    config = parse_config(DEFAULT)
+
+    assert config.simulation == SimulationConfig()
+    assert set(DEFAULT["simulation"]) == set(SimulationConfig.model_fields)
+
+
+def test_the_simulation_config_never_points_at_the_real_database() -> None:
+    real = parse_config(DEFAULT).storage
+    found = load_config(ROOT / "config" / "simulation.yaml", base_dir=ROOT, env={})
+
+    assert found.storage.db_path != real.db_path
+    assert found.storage.artifacts_dir != real.artifacts_dir
+    assert found.simulation == SimulationConfig()
+    assert spec(found) == spec(parse_config(DEFAULT))
 
 
 @pytest.mark.parametrize("name", NEW)

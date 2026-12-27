@@ -216,6 +216,17 @@ def test_champion_challenger_does_not_change_the_model() -> None:
     assert config_version(config(data), FILES) != config_version(config(), FILES)
 
 
+@pytest.mark.parametrize("changes", [None, {"capital": 5_000_000}, {"signal_fields": ["p_up"]}])
+def test_simulation_does_not_change_the_champion(changes: Data | None) -> None:
+    data = defaults()
+    data.pop("simulation", None)
+    if changes is not None:
+        data["simulation"] = changes
+    found = config(data)
+
+    assert model_spec_version(found, registered_components(found)) == CHAMPION_SPECS[False]
+
+
 @pytest.mark.parametrize("name", ["calendar", "corporate_actions"])
 def test_file_content_is_part_of_config_version_only(name: str) -> None:
     changed = {**FILES, name: "changed: true\n"}

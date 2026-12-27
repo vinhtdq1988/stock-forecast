@@ -65,7 +65,7 @@ Khi rà lại code, có bốn file plan chưa liệt kê nhưng cần sửa. Duy
 
 T001 là mốc để agent bắt đầu. Không phải chờ C1 mới làm T002–T068.
 
-- [ ] T001 Kiểm nhanh trên code hiện tại với `tests/unit` (chạy `-n auto`), `tests/contract`, `tests/lookahead` và `tests/golden`; ghi kết quả thật làm mốc. Có test đỏ thì dừng và báo, không sửa lẫn vào phase này (specs/004-vn30-scaleup-release/implement-report.md) [S2]
+- [x] T001 Kiểm nhanh trên code hiện tại với `tests/unit` (chạy `-n auto`), `tests/contract`, `tests/lookahead` và `tests/golden`; ghi kết quả thật làm mốc. Có test đỏ thì dừng và báo, không sửa lẫn vào phase này (specs/004-vn30-scaleup-release/implement-report.md) [S2]
 
 ## Bước 1: US2 – Mô phỏng chiến lược (P1)
 
@@ -73,94 +73,94 @@ T001 là mốc để agent bắt đầu. Không phải chờ C1 mới làm T002�
 
 ### 1A. Quy tắc thị trường theo ngày hiệu lực
 
-- [ ] T002 Viết test tra quy tắc của một ngày và một sàn: đúng ở ngày liền trước và đúng ngày đổi của lô, biên độ, bước giá, thuế, T+; ngày trước mốc đầu tiên thì báo lỗi; giá trần, sàn tính từ giá tham chiếu và làm tròn theo bước giá khớp số tính tay (tests/unit/test_trading_rules.py) [S2]
-- [ ] T003 Viết kiểu dữ liệu và các hàm thuần cho T002 (src/stock_analysis/core/trading_rules.py) [S2]
-- [ ] T004 Viết test đọc bảng quy tắc: thiếu văn bản nguồn, chồng ngày, hở ngày hoặc khóa lạ thì báo `ConfigError` nêu đúng dòng; liệt kê được các quy tắc chưa `verified` trong một giai đoạn (tests/unit/test_trading_rules.py) [S2]
-- [ ] T005 Viết phần đọc và kiểm bảng quy tắc (src/stock_analysis/config/trading_rules.py) [S2]
-- [ ] T006 Tạo bảng quy tắc, mọi dòng để `verified: false`. Không tự nghĩ ra số hiệu văn bản: chỗ chưa biết ghi “cần chủ dự án bổ sung”. Thêm vào T004 một test đọc được chính file này (config/trading_rules_vn.yaml) [S2]
+- [x] T002 Viết test tra quy tắc của một ngày và một sàn: đúng ở ngày liền trước và đúng ngày đổi của lô, biên độ, bước giá, thuế, T+; ngày trước mốc đầu tiên thì báo lỗi; giá trần, sàn tính từ giá tham chiếu và làm tròn theo bước giá khớp số tính tay (tests/unit/test_trading_rules.py) [S2]
+- [x] T003 Viết kiểu dữ liệu và các hàm thuần cho T002 (src/stock_analysis/core/trading_rules.py) [S2]
+- [x] T004 Viết test đọc bảng quy tắc: thiếu văn bản nguồn, chồng ngày, hở ngày hoặc khóa lạ thì báo `ConfigError` nêu đúng dòng; liệt kê được các quy tắc chưa `verified` trong một giai đoạn (tests/unit/test_trading_rules.py) [S2]
+- [x] T005 Viết phần đọc và kiểm bảng quy tắc (src/stock_analysis/config/trading_rules.py) [S2]
+- [x] T006 Tạo bảng quy tắc, mọi dòng để `verified: false`. Không tự nghĩ ra số hiệu văn bản: chỗ chưa biết ghi “cần chủ dự án bổ sung”. Thêm vào T004 một test đọc được chính file này (config/trading_rules_vn.yaml) [S2]
 
 ### 1B. Cấu hình mô phỏng
 
-- [ ] T007 Viết test mục `simulation`: đúng mặc định theo bảng số của plan; từ chối tỷ trọng ngoài (0, 1], phí âm, dưới ba mức chi phí, tên biến thể trùng, thiếu biến thể `main`, khóa lạ; file cấu hình cũ thiếu mục này vẫn hợp lệ (tests/unit/test_config_schema.py) [S2]
-- [ ] T008 Cập nhật test cấu hình mặc định cho mục `simulation`, không nới lỏng phép kiểm nào (tests/unit/test_default_config.py) [S2]
-- [ ] T009 Viết test bảo vệ: thêm hoặc đổi mục `simulation` không làm đổi `model_spec_version` đang ghim (tests/unit/test_config_version.py) [S2]
-- [ ] T010 Thêm các lớp cấu hình `simulation`: quy tắc mua bán, rủi ro, bộ lọc, bốn biến thể, ba mức chi phí (src/stock_analysis/config/schema.py) [S2]
-- [ ] T011 Thêm mục `simulation` (config/default.yaml) [S2]
-- [ ] T012 Thêm cùng mục vào hợp đồng và ghi đây là các giá trị phải đăng ký; chạy lại T007–T009 cùng `test_config_loader.py` (specs/001-trend-forecast-poc/contracts/config.md) [S2]
-- [ ] T013 Tạo cấu hình dùng cho mọi lần mô phỏng, trỏ `db_path` và `artifacts_dir` sang vùng của bản sao; thêm vào T008 một test bảo đảm hai đường dẫn này khác đường dẫn của `default.yaml` (config/simulation.yaml) [S2]
+- [x] T007 Viết test mục `simulation`: đúng mặc định theo bảng số của plan; từ chối tỷ trọng ngoài (0, 1], phí âm, dưới ba mức chi phí, tên biến thể trùng, thiếu biến thể `main`, khóa lạ; file cấu hình cũ thiếu mục này vẫn hợp lệ (tests/unit/test_config_schema.py) [S2]
+- [x] T008 Cập nhật test cấu hình mặc định cho mục `simulation`, không nới lỏng phép kiểm nào (tests/unit/test_default_config.py) [S2]
+- [x] T009 Viết test bảo vệ: thêm hoặc đổi mục `simulation` không làm đổi `model_spec_version` đang ghim (tests/unit/test_config_version.py) [S2]
+- [x] T010 Thêm các lớp cấu hình `simulation`: quy tắc mua bán, rủi ro, bộ lọc, bốn biến thể, ba mức chi phí (src/stock_analysis/config/schema.py) [S2]
+- [x] T011 Thêm mục `simulation` (config/default.yaml) [S2]
+- [x] T012 Thêm cùng mục vào hợp đồng và ghi đây là các giá trị phải đăng ký; chạy lại T007–T009 cùng `test_config_loader.py` (specs/001-trend-forecast-poc/contracts/config.md) [S2]
+- [x] T013 Tạo cấu hình dùng cho mọi lần mô phỏng, trỏ `db_path` và `artifacts_dir` sang vùng của bản sao; thêm vào T008 một test bảo đảm hai đường dẫn này khác đường dẫn của `default.yaml` (config/simulation.yaml) [S2]
 
 ### 1C. Lưu trữ
 
-- [ ] T014 Viết test migration `0016`: nâng từ schema 15 có dữ liệu thì mọi dòng cũ giữ nguyên; bảng `simulation_runs` chặn sửa, xóa và ghi đè; ghi rồi đọc lại đủ trường (tests/contract/test_simulation_repository.py) [S2]
-- [ ] T015 Đổi số phiên bản schema đang ghim từ 15 thành 16 (tests/unit/test_migrator.py) [S2]
-- [ ] T016 Viết test đếm biến thể: thêm một bộ quy tắc mới thì số đếm tăng đúng một; ba mức chi phí chỉ tính một; chạy lại bộ cũ không tăng (tiêu chí 16). Viết test lưu danh sách lệnh và tài sản từng ngày thành Parquet, không ghi đè kết quả đã có (tests/contract/test_simulation_repository.py) [S2]
-- [ ] T017 Thêm kiểu `SimulationRun` (src/stock_analysis/core/models.py) [S2]
-- [ ] T018 Thêm cổng đọc, ghi lần mô phỏng và cổng lưu file kết quả (src/stock_analysis/core/ports.py) [S2]
-- [ ] T019 Viết migration tạo bảng `simulation_runs` kèm trigger chặn sửa, xóa (src/stock_analysis/adapters/storage/sqlite/migrations/0016_simulations.sql) [S2]
-- [ ] T020 Viết kho đọc, ghi lần mô phỏng (src/stock_analysis/adapters/storage/sqlite/simulations.py) [S2]
-- [ ] T021 Đếm thêm biến thể mô phỏng trong `count_variants` (src/stock_analysis/adapters/storage/sqlite/experiments.py) [S2]
-- [ ] T022 Ghép kho mới vào `SqliteRepository` (src/stock_analysis/adapters/storage/sqlite/repository.py) [S2]
-- [ ] T023 Lưu và đọc file kết quả mô phỏng, ghi vào chỗ tạm rồi đổi tên như phần backtest; chạy lại T014–T016 (src/stock_analysis/adapters/storage/artifacts.py) [S2]
+- [x] T014 Viết test migration `0016`: nâng từ schema 15 có dữ liệu thì mọi dòng cũ giữ nguyên; bảng `simulation_runs` chặn sửa, xóa và ghi đè; ghi rồi đọc lại đủ trường (tests/contract/test_simulation_repository.py) [S2]
+- [x] T015 Đổi số phiên bản schema đang ghim từ 15 thành 16 (tests/unit/test_migrator.py) [S2]
+- [x] T016 Viết test đếm biến thể: thêm một bộ quy tắc mới thì số đếm tăng đúng một; ba mức chi phí chỉ tính một; chạy lại bộ cũ không tăng (tiêu chí 16). Viết test lưu danh sách lệnh và tài sản từng ngày thành Parquet, không ghi đè kết quả đã có (tests/contract/test_simulation_repository.py) [S2]
+- [x] T017 Thêm kiểu `SimulationRun` (src/stock_analysis/core/models.py) [S2]
+- [x] T018 Thêm cổng đọc, ghi lần mô phỏng và cổng lưu file kết quả (src/stock_analysis/core/ports.py) [S2]
+- [x] T019 Viết migration tạo bảng `simulation_runs` kèm trigger chặn sửa, xóa (src/stock_analysis/adapters/storage/sqlite/migrations/0016_simulations.sql) [S2]
+- [x] T020 Viết kho đọc, ghi lần mô phỏng (src/stock_analysis/adapters/storage/sqlite/simulations.py) [S2]
+- [x] T021 Đếm thêm biến thể mô phỏng trong `count_variants` (src/stock_analysis/adapters/storage/sqlite/experiments.py) [S2]
+- [x] T022 Ghép kho mới vào `SqliteRepository` (src/stock_analysis/adapters/storage/sqlite/repository.py) [S2]
+- [x] T023 Lưu và đọc file kết quả mô phỏng, ghi vào chỗ tạm rồi đổi tên như phần backtest; chạy lại T014–T016 (src/stock_analysis/adapters/storage/artifacts.py) [S2]
 
 ### 1D. Khớp lệnh và quản trị rủi ro
 
-- [ ] T024 Viết test tính tay cho tiêu chí 1, 2, 3: khớp ở giá mở cửa *t+1*; mở cửa ở trần khi mua hoặc ở sàn khi bán thì không khớp và có lý do; cổ phiếu chưa về thì chưa bán được (tests/unit/test_simulation.py) [S2]
-- [ ] T025 Viết phần lõi: tiền, vị thế, ngày cổ phiếu về, khớp lệnh, phí, thuế bán, trượt giá (src/stock_analysis/backtest/simulation.py) [S2]
-- [ ] T026 Viết test cho tiêu chí 4, 5 và cách thoát: `DOWN` chỉ đóng vị thế hoặc đứng ngoài; thiếu tiền mua một lô thì bỏ lệnh và ghi lại; hết 5 phiên kể từ dự báo `UP` gần nhất thì bán; cuối giai đoạn bán hết ở giá đóng cửa và chịu chi phí (tests/unit/test_simulation.py) [S2]
-- [ ] T027 Thêm quy tắc vào, thoát lệnh và làm tròn lô cho T026 (src/stock_analysis/backtest/simulation.py) [S2]
-- [ ] T028 Viết test cho tiêu chí 6, 8: hai lệnh ở hai phía ngày đổi quy tắc dùng đúng quy tắc của ngày khớp; sự kiện quyền thật thì cộng đúng tiền hoặc cổ phiếu; sự kiện suy ra thì dùng lợi suất điều chỉnh và đánh dấu “gần đúng” (tests/unit/test_simulation.py) [S2]
-- [ ] T029 Thêm quy tắc theo ngày khớp và phần xử lý sự kiện quyền (src/stock_analysis/backtest/simulation.py) [S2]
-- [ ] T030 Viết test cho tiêu chí 7, 14: vượt giới hạn thanh khoản, tỷ trọng mã hoặc tỷ trọng ngành thì giảm khối lượng hoặc bỏ lệnh, có lý do; giá trị giao dịch bình quân chỉ dùng dữ liệu đến phiên *t* (tests/unit/test_simulation_risk.py) [S2]
-- [ ] T031 Viết các hàm tính khối lượng được phép mua (src/stock_analysis/backtest/simulation_risk.py) [S2]
-- [ ] T032 Viết test cho tiêu chí 9–13: chạm mức cắt lỗ; giá mở cửa nhảy qua mức cắt lỗ; chưa bán được thì chờ phiên bán được đầu tiên; chỉnh mức cắt lỗ qua ngày không hưởng quyền; một ngày chạm cả hai mức thì lấy trường hợp xấu hơn (tests/unit/test_simulation_risk.py) [S2]
-- [ ] T033 Viết các hàm cắt lỗ theo ATR và mức chốt lời tùy chọn, mặc định tắt (src/stock_analysis/backtest/simulation_risk.py) [S2]
-- [ ] T034 Viết test ghép rủi ro vào mô phỏng: nhiều lệnh mua cùng phiên vượt vốn hoặc vượt trần ngành thì giảm cùng tỷ lệ, đổi thứ tự mã không đổi kết quả; sau cắt lỗ phải có `UP` mới thì mới mua lại; `no_risk` bỏ qua mọi quy tắc rủi ro; đếm lệnh bị chặn theo lý do (tests/unit/test_simulation.py) [S2]
-- [ ] T035 Ghép quản trị rủi ro vào vòng mô phỏng (src/stock_analysis/backtest/simulation.py) [S2]
-- [ ] T036 Viết test bộ lọc VN-Index và bộ lọc độ rộng: đúng tại biên trung bình 50 phiên và biên 0,5; bộ lọc chỉ chặn mua, không ép bán; chưa đủ dữ liệu để tính thì không mua và ghi lý do (tests/unit/test_simulation.py) [S2]
-- [ ] T037 Thêm hai bộ lọc (src/stock_analysis/backtest/simulation.py) [S2]
-- [ ] T038 Viết test chống nhìn trước cho cả bốn biến thể: đổi giá, khối lượng, chỉ số, độ rộng và dự báo sau phiên *t* không làm đổi lệnh đã quyết định đến *t*. Đỏ thì sửa lỗi trước khi đi tiếp (tests/lookahead/test_simulation.py) [S2]
+- [x] T024 Viết test tính tay cho tiêu chí 1, 2, 3: khớp ở giá mở cửa *t+1*; mở cửa ở trần khi mua hoặc ở sàn khi bán thì không khớp và có lý do; cổ phiếu chưa về thì chưa bán được (tests/unit/test_simulation.py) [S2]
+- [x] T025 Viết phần lõi: tiền, vị thế, ngày cổ phiếu về, khớp lệnh, phí, thuế bán, trượt giá (src/stock_analysis/backtest/simulation.py) [S2]
+- [x] T026 Viết test cho tiêu chí 4, 5 và cách thoát: `DOWN` chỉ đóng vị thế hoặc đứng ngoài; thiếu tiền mua một lô thì bỏ lệnh và ghi lại; hết 5 phiên kể từ dự báo `UP` gần nhất thì bán; cuối giai đoạn bán hết ở giá đóng cửa và chịu chi phí (tests/unit/test_simulation.py) [S2]
+- [x] T027 Thêm quy tắc vào, thoát lệnh và làm tròn lô cho T026 (src/stock_analysis/backtest/simulation.py) [S2]
+- [x] T028 Viết test cho tiêu chí 6, 8: hai lệnh ở hai phía ngày đổi quy tắc dùng đúng quy tắc của ngày khớp; sự kiện quyền thật thì cộng đúng tiền hoặc cổ phiếu; sự kiện suy ra thì dùng lợi suất điều chỉnh và đánh dấu “gần đúng” (tests/unit/test_simulation.py) [S2]
+- [x] T029 Thêm quy tắc theo ngày khớp và phần xử lý sự kiện quyền (src/stock_analysis/backtest/simulation.py) [S2]
+- [x] T030 Viết test cho tiêu chí 7, 14: vượt giới hạn thanh khoản, tỷ trọng mã hoặc tỷ trọng ngành thì giảm khối lượng hoặc bỏ lệnh, có lý do; giá trị giao dịch bình quân chỉ dùng dữ liệu đến phiên *t* (tests/unit/test_simulation_risk.py) [S2]
+- [x] T031 Viết các hàm tính khối lượng được phép mua (src/stock_analysis/backtest/simulation_risk.py) [S2]
+- [x] T032 Viết test cho tiêu chí 9–13: chạm mức cắt lỗ; giá mở cửa nhảy qua mức cắt lỗ; chưa bán được thì chờ phiên bán được đầu tiên; chỉnh mức cắt lỗ qua ngày không hưởng quyền; một ngày chạm cả hai mức thì lấy trường hợp xấu hơn (tests/unit/test_simulation_risk.py) [S2]
+- [x] T033 Viết các hàm cắt lỗ theo ATR và mức chốt lời tùy chọn, mặc định tắt (src/stock_analysis/backtest/simulation_risk.py) [S2]
+- [x] T034 Viết test ghép rủi ro vào mô phỏng: nhiều lệnh mua cùng phiên vượt vốn hoặc vượt trần ngành thì giảm cùng tỷ lệ, đổi thứ tự mã không đổi kết quả; sau cắt lỗ phải có `UP` mới thì mới mua lại; `no_risk` bỏ qua mọi quy tắc rủi ro; đếm lệnh bị chặn theo lý do (tests/unit/test_simulation.py) [S2]
+- [x] T035 Ghép quản trị rủi ro vào vòng mô phỏng (src/stock_analysis/backtest/simulation.py) [S2]
+- [x] T036 Viết test bộ lọc VN-Index và bộ lọc độ rộng: đúng tại biên trung bình 50 phiên và biên 0,5; bộ lọc chỉ chặn mua, không ép bán; chưa đủ dữ liệu để tính thì không mua và ghi lý do (tests/unit/test_simulation.py) [S2]
+- [x] T037 Thêm hai bộ lọc (src/stock_analysis/backtest/simulation.py) [S2]
+- [x] T038 Viết test chống nhìn trước cho cả bốn biến thể: đổi giá, khối lượng, chỉ số, độ rộng và dự báo sau phiên *t* không làm đổi lệnh đã quyết định đến *t*. Đỏ thì sửa lỗi trước khi đi tiếp (tests/lookahead/test_simulation.py) [S2]
 
 ### 1E. Chỉ số, mốc so sánh và quyết định
 
-- [ ] T039 Viết test từng chỉ số ở FR-008 trên chuỗi tài sản ngắn tính tay, gồm trường hợp không có lệnh hoặc không có lệnh lỗ; tách theo năm và theo ngành; khoảng tin cậy 95% của chênh lệch lấy mẫu theo khối 20 phiên, cùng seed thì cùng kết quả (tests/unit/test_simulation_metrics.py) [S2]
-- [ ] T040 Viết các chỉ số, dùng lại `bootstrap.py` (src/stock_analysis/backtest/simulation_metrics.py) [S2]
-- [ ] T041 Viết test ba mốc: mua và giữ từng mã; cả nhóm chia đều vốn, cùng vốn và cùng chi phí; giữ VN30. Thiếu chỉ số thì dùng `E1VFVN30`, ghi rõ là quỹ, liệt kê ngày thiếu giá và không tự điền (tiêu chí 21) (tests/unit/test_simulation_benchmarks.py) [S2]
-- [ ] T042 Viết ba mốc so sánh (src/stock_analysis/backtest/simulation_benchmarks.py) [S2]
-- [ ] T043 Viết test bảng quyết định: ba dòng, đúng tại biên 0 của chênh lệch và của cận dưới; chỉ nhận kết quả `main` ở mức chi phí giữa; cấu hình khác rơi vào dòng khác thì quyết định không đổi và được ghi “chỉ để tham khảo”; trên 30 mã mà chênh lệch bằng 0 hoặc âm thì ghi “chưa hơn mua và giữ sau chi phí” và giữ 30 mã (tiêu chí 22, 24, 25) (tests/unit/test_simulation_decision.py) [S2]
-- [ ] T044 Viết hàm quyết định theo FR-016 (src/stock_analysis/backtest/simulation_decision.py) [S2]
-- [ ] T045 Thêm `core/trading_rules.py` và năm file `backtest/simulation*.py` vào phần kiểm hàm thuần (tests/unit/test_architecture.py) [S2]
+- [x] T039 Viết test từng chỉ số ở FR-008 trên chuỗi tài sản ngắn tính tay, gồm trường hợp không có lệnh hoặc không có lệnh lỗ; tách theo năm và theo ngành; khoảng tin cậy 95% của chênh lệch lấy mẫu theo khối 20 phiên, cùng seed thì cùng kết quả (tests/unit/test_simulation_metrics.py) [S2]
+- [x] T040 Viết các chỉ số, dùng lại `bootstrap.py` (src/stock_analysis/backtest/simulation_metrics.py) [S2]
+- [x] T041 Viết test ba mốc: mua và giữ từng mã; cả nhóm chia đều vốn, cùng vốn và cùng chi phí; giữ VN30. Thiếu chỉ số thì dùng `E1VFVN30`, ghi rõ là quỹ, liệt kê ngày thiếu giá và không tự điền (tiêu chí 21) (tests/unit/test_simulation_benchmarks.py) [S2]
+- [x] T042 Viết ba mốc so sánh (src/stock_analysis/backtest/simulation_benchmarks.py) [S2]
+- [x] T043 Viết test bảng quyết định: ba dòng, đúng tại biên 0 của chênh lệch và của cận dưới; chỉ nhận kết quả `main` ở mức chi phí giữa; cấu hình khác rơi vào dòng khác thì quyết định không đổi và được ghi “chỉ để tham khảo”; trên 30 mã mà chênh lệch bằng 0 hoặc âm thì ghi “chưa hơn mua và giữ sau chi phí” và giữ 30 mã (tiêu chí 22, 24, 25) (tests/unit/test_simulation_decision.py) [S2]
+- [x] T044 Viết hàm quyết định theo FR-016 (src/stock_analysis/backtest/simulation_decision.py) [S2]
+- [x] T045 Thêm `core/trading_rules.py` và năm file `backtest/simulation*.py` vào phần kiểm hàm thuần (tests/unit/test_architecture.py) [S2]
 
 ### 1F. Độ rộng thị trường
 
-- [ ] T046 Viết test đếm mã tăng, giảm trên file mẫu nhỏ đếm tay: loại quỹ và chứng quyền; mã đứng giá không tính vào bên nào; đổi danh sách mã theo dõi không đổi kết quả (tests/contract/test_cafef_breadth.py) [S2]
-- [ ] T047 Viết phần đếm từ giá điều chỉnh của file toàn sàn. Trả về kiểu `BreadthDay` có sẵn trong `src/stock_analysis/core/extra_data.py`, không tạo kiểu mới trùng nghĩa (src/stock_analysis/adapters/datasource/cafef_breadth.py) [S2]
-- [ ] T048 Thêm cách lấy độ rộng vào nguồn CafeF, không đổi các hàm đang có; chạy lại `test_market_data_source.py` (src/stock_analysis/adapters/datasource/csv_cafef.py) [S2]
+- [x] T046 Viết test đếm mã tăng, giảm trên file mẫu nhỏ đếm tay: loại quỹ và chứng quyền; mã đứng giá không tính vào bên nào; đổi danh sách mã theo dõi không đổi kết quả (tests/contract/test_cafef_breadth.py) [S2]
+- [x] T047 Viết phần đếm từ giá điều chỉnh của file toàn sàn. Trả về kiểu `BreadthDay` có sẵn trong `src/stock_analysis/core/extra_data.py`, không tạo kiểu mới trùng nghĩa (src/stock_analysis/adapters/datasource/cafef_breadth.py) [S2]
+- [x] T048 Thêm cách lấy độ rộng vào nguồn CafeF, không đổi các hàm đang có; chạy lại `test_market_data_source.py` (src/stock_analysis/adapters/datasource/csv_cafef.py) [S2]
 
 ### 1G. Đăng ký thí nghiệm
 
-- [ ] T049 Viết test bản chụp lúc đăng ký có quy tắc mua bán, quy tắc quyết định và danh sách mã; đổi một trong ba sau khi đăng ký thì bị phát hiện; thí nghiệm cũ thiếu khóa danh sách mã được hiểu là 5 mã pilot, thiếu khóa mô phỏng thì không bị coi là lệch (tests/unit/test_experiments.py) [S2]
-- [ ] T050 Chụp và so các khóa mới (src/stock_analysis/pipeline/experiments.py) [S2]
+- [x] T049 Viết test bản chụp lúc đăng ký có quy tắc mua bán, quy tắc quyết định và danh sách mã; đổi một trong ba sau khi đăng ký thì bị phát hiện; thí nghiệm cũ thiếu khóa danh sách mã được hiểu là 5 mã pilot, thiếu khóa mô phỏng thì không bị coi là lệch (tests/unit/test_experiments.py) [S2]
+- [x] T050 Chụp và so các khóa mới (src/stock_analysis/pipeline/experiments.py) [S2]
 
 ### 1H. Bản sao, cả luồng và báo cáo
 
-- [ ] T051 Viết test tạo bản sao: nguồn mở chỉ đọc và giữ nguyên mã băm; bản sao có dấu nhận diện và ngày tách; đã có bản sao thì từ chối ghi đè; nguồn không tồn tại thì báo lỗi và không để lại file dở (tests/integration/test_simulate.py) [S2]
-- [ ] T052 Viết phần tạo và nhận diện bản sao (src/stock_analysis/pipeline/simulation_ledger.py) [S2]
-- [ ] T053 Viết test từ chối, mỗi trường hợp trong danh sách của plan một test: không có dấu bản sao; chưa đăng ký hoặc quy tắc khác bản đăng ký; quy tắc dùng một trong sáu trường điểm tin cậy; quy tắc thị trường chưa `verified`; dữ liệu hoặc mô hình khác lần backtest nguồn; cần cửa sổ khóa (tiêu chí 15, 18). Sau mỗi lần từ chối, kho và thư mục kết quả không đổi (tests/integration/test_simulate.py) [S2]
-- [ ] T054 Viết phần kiểm điều kiện, chạy trước mọi lệnh ghi (src/stock_analysis/pipeline/simulate.py) [S2]
-- [ ] T055 Viết test chạy đủ bốn biến thể × ba mức chi phí và lưu kết quả; chạy hai lần cho cùng mã băm kết quả; chạy lại không tăng số biến thể (tiêu chí 16, 17) (tests/integration/test_simulate.py) [S2]
-- [ ] T056 Viết phần đọc dự báo, giá, `E1VFVN30` và độ rộng, chạy các biến thể rồi lưu (src/stock_analysis/pipeline/simulate.py) [S2]
-- [ ] T057 Viết test báo cáo theo tiêu chí 19, 20: đủ mọi mục ở FR-008; ba mức chi phí; hai phép so; tỷ lệ vốn đã dùng; số lệnh bị chặn theo lý do; số biến thể đã thử; các ghi chú bắt buộc ở đầu báo cáo và tuyên bố miễn trừ song ngữ (tests/integration/test_simulate.py) [S2]
-- [ ] T058 Thêm chuỗi tiếng Việt cho báo cáo (src/stock_analysis/locales/vi.yaml) [S2]
-- [ ] T059 Thêm chuỗi tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S2]
-- [ ] T060 Viết mẫu báo cáo (src/stock_analysis/reporting/templates/simulation_report.md.j2) [S2]
-- [ ] T061 Viết phần dựng báo cáo (src/stock_analysis/reporting/simulation_report.py) [S2]
-- [ ] T062 Nối kho, nguồn giá, bảng quy tắc và phần mô phỏng (src/stock_analysis/cli/composition.py) [S2]
-- [ ] T063 Viết test bốn lệnh `init`, `run`, `report`, `decide`: mã thoát, thông báo lỗi rõ ràng, `decide` in đúng một dòng của bảng kèm nội dung để ghi vào tài liệu (tests/integration/test_simulate.py) [S2]
-- [ ] T064 Viết nhóm lệnh `sa simulate`; chạy lại toàn bộ `test_simulate.py` cùng `test_cli_help.py` (src/stock_analysis/cli/commands/simulate.py) [S2]
-- [ ] T065 Viết test cả luồng, từ tạo bản sao đến quyết định: mã băm của cơ sở dữ liệu gốc và phiên bản schema của nó không đổi (tiêu chí 23) (tests/integration/test_simulate.py) [S2]
-- [ ] T066 Viết hướng dẫn chạy mô phỏng: trình tự lệnh đều có `--config config/simulation.yaml`, cảnh báo quên `--config` sẽ nâng schema dữ liệu thật, schema 16 (docs/operations.md) [S2]
-- [ ] T067 Thêm nhóm lệnh `sa simulate` (README.md) [S2]
-- [ ] T068 Kiểm nhanh cả story: mọi file test của US2, `tests/contract`, `tests/golden`, `test_cli_backtest.py`, `test_cli_experiment.py`. Đối chiếu đủ 25 tiêu chí với test; phần nào chỉ kiểm được sau C6 thì ghi rõ. Ghi thêm rằng nhóm B chưa làm và Phase 4 chưa nghiệm thu (specs/004-vn30-scaleup-release/implement-report.md) [S2]
+- [x] T051 Viết test tạo bản sao: nguồn mở chỉ đọc và giữ nguyên mã băm; bản sao có dấu nhận diện và ngày tách; đã có bản sao thì từ chối ghi đè; nguồn không tồn tại thì báo lỗi và không để lại file dở (tests/integration/test_simulate.py) [S2]
+- [x] T052 Viết phần tạo và nhận diện bản sao (src/stock_analysis/pipeline/simulation_ledger.py) [S2]
+- [x] T053 Viết test từ chối, mỗi trường hợp trong danh sách của plan một test: không có dấu bản sao; chưa đăng ký hoặc quy tắc khác bản đăng ký; quy tắc dùng một trong sáu trường điểm tin cậy; quy tắc thị trường chưa `verified`; dữ liệu hoặc mô hình khác lần backtest nguồn; cần cửa sổ khóa (tiêu chí 15, 18). Sau mỗi lần từ chối, kho và thư mục kết quả không đổi (tests/integration/test_simulate.py) [S2]
+- [x] T054 Viết phần kiểm điều kiện, chạy trước mọi lệnh ghi (src/stock_analysis/pipeline/simulate.py) [S2]
+- [x] T055 Viết test chạy đủ bốn biến thể × ba mức chi phí và lưu kết quả; chạy hai lần cho cùng mã băm kết quả; chạy lại không tăng số biến thể (tiêu chí 16, 17) (tests/integration/test_simulate.py) [S2]
+- [x] T056 Viết phần đọc dự báo, giá, `E1VFVN30` và độ rộng, chạy các biến thể rồi lưu (src/stock_analysis/pipeline/simulate.py) [S2]
+- [x] T057 Viết test báo cáo theo tiêu chí 19, 20: đủ mọi mục ở FR-008; ba mức chi phí; hai phép so; tỷ lệ vốn đã dùng; số lệnh bị chặn theo lý do; số biến thể đã thử; các ghi chú bắt buộc ở đầu báo cáo và tuyên bố miễn trừ song ngữ (tests/integration/test_simulate.py) [S2]
+- [x] T058 Thêm chuỗi tiếng Việt cho báo cáo (src/stock_analysis/locales/vi.yaml) [S2]
+- [x] T059 Thêm chuỗi tiếng Anh tương ứng (src/stock_analysis/locales/en.yaml) [S2]
+- [x] T060 Viết mẫu báo cáo (src/stock_analysis/reporting/templates/simulation_report.md.j2) [S2]
+- [x] T061 Viết phần dựng báo cáo (src/stock_analysis/reporting/simulation_report.py) [S2]
+- [x] T062 Nối kho, nguồn giá, bảng quy tắc và phần mô phỏng (src/stock_analysis/cli/composition.py) [S2]
+- [x] T063 Viết test bốn lệnh `init`, `run`, `report`, `decide`: mã thoát, thông báo lỗi rõ ràng, `decide` in đúng một dòng của bảng kèm nội dung để ghi vào tài liệu (tests/integration/test_simulate.py) [S2]
+- [x] T064 Viết nhóm lệnh `sa simulate`; chạy lại toàn bộ `test_simulate.py` cùng `test_cli_help.py` (src/stock_analysis/cli/commands/simulate.py) [S2]
+- [x] T065 Viết test cả luồng, từ tạo bản sao đến quyết định: mã băm của cơ sở dữ liệu gốc và phiên bản schema của nó không đổi (tiêu chí 23) (tests/integration/test_simulate.py) [S2]
+- [x] T066 Viết hướng dẫn chạy mô phỏng: trình tự lệnh đều có `--config config/simulation.yaml`, cảnh báo quên `--config` sẽ nâng schema dữ liệu thật, schema 16 (docs/operations.md) [S2]
+- [x] T067 Thêm nhóm lệnh `sa simulate` (README.md) [S2]
+- [x] T068 Kiểm nhanh cả story: mọi file test của US2, `tests/contract`, `tests/golden`, `test_cli_backtest.py`, `test_cli_experiment.py`. Đối chiếu đủ 25 tiêu chí với test; phần nào chỉ kiểm được sau C6 thì ghi rõ. Ghi thêm rằng nhóm B chưa làm và Phase 4 chưa nghiệm thu (specs/004-vn30-scaleup-release/implement-report.md) [S2]
 
 ---
 
@@ -391,3 +391,9 @@ Ký cổng phát hành, đổi nguồn dữ liệu có giấy phép và chờ đ
 | SC-003, SC-005 | T024–T068, C6 |
 | SC-004 | T137, T146 |
 | SC-006 | T069, T075, T077 |
+
+---
+
+# Việc đang chặn
+
+Không còn. T068 từng bị chặn bởi `tests/contract/test_migrator_0015.py`. Chủ dự án đã đồng ý thêm file này vào phạm vi của [plan.md](./plan.md). Test giờ chỉ nâng đến bản 15, nên không đỏ lại khi có migration mới.

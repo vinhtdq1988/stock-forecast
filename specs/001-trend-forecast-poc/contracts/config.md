@@ -199,6 +199,25 @@ champion_challenger:
   max_challengers: 3
   min_shadow_sessions: 60        # số phiên đã chấm tối thiểu, tính riêng từng khung
   non_inferiority_margin: 0.0    # δ: mức Brier được phép kém hơn champion
+# Mô phỏng chiến lược (spec 004). Mọi giá trị được chụp khi đăng ký thí nghiệm, trừ đường dẫn file quy tắc. Không ảnh hưởng dự báo.
+simulation:
+  capital: 1000000000            # vốn ban đầu (đồng)
+  target_weight: equal           # equal = 1 / số mã, hoặc một số trong (0, 1]
+  signal_fields: [label]         # trường của dự báo mà quy tắc dùng; không được dùng điểm tin cậy
+  rules: {horizon: h5, hold_sessions: 5}   # bán khi hết số phiên này kể từ dự báo tăng gần nhất
+  liquidity: {share: 0.05, sessions: 20}   # mỗi lệnh tối đa 5% giá trị giao dịch bình quân 20 phiên
+  risk: {stop_atr: 2.0, atr_sessions: 14, take_profit_atr: null, max_symbol_weight: 0.2, max_sector_weight: 0.4}
+  filters: {index: VNINDEX, index_sessions: 50, breadth_sessions: 5, breadth_min: 0.5}
+  variants:                      # chỉ `main` dùng để quyết định
+    - {name: main, risk: true, index_filter: false, breadth_filter: false}
+    - {name: no_risk, risk: false, index_filter: false, breadth_filter: false}
+    - {name: index_filter, risk: true, index_filter: true, breadth_filter: false}
+    - {name: index_breadth_filter, risk: true, index_filter: true, breadth_filter: true}
+  costs:                         # phí và trượt giá mỗi chiều; mức `mid` dùng để quyết định; thuế bán ở file quy tắc
+    - {name: low, fee: 0.001, slippage: 0.0005}
+    - {name: mid, fee: 0.0015, slippage: 0.001}
+    - {name: high, fee: 0.0025, slippage: 0.002}
+  trading_rules_file: config/trading_rules_vn.yaml
 logging: {level: INFO, dir: data/logs, max_bytes: 10000000, backup_count: 10}
 ```
 
@@ -232,6 +251,8 @@ Từ đợt US6 thêm các số của rào chắn tự học: `learning.*` trừ
 `learning`: `shrinkage` từ 0 đến 1; `weight_bounds` có dạng `[thấp, cao]` với 0 ≤ thấp < cao ≤ 1; các số còn lại không âm. Mục này chỉ được băm vào `model_spec_version` khi `enabled: true`, trừ `approval_reminder_sessions`. Đổi mục `monitoring` không đổi `model_spec_version`. Mọi số trong `learning` và `monitoring.drift` là giá trị khởi điểm, **chưa hiệu chỉnh** trên dữ liệu thật.
 
 Từ spec 003 thêm hai số của cổng promotion: `champion_challenger.min_shadow_sessions` và `champion_challenger.non_inferiority_margin` (δ). Mức ý nghĩa của cổng là `significance.alpha`, vốn đã phải đăng ký. Cổng promotion luôn dùng giá trị trong bản đăng ký. Thí nghiệm cũ thiếu hai khóa này vẫn chạy backtest được, nhưng không dùng để bật challenger. Mục `champion_challenger` không làm đổi `model_spec_version`.
+
+Từ spec 004 thêm `simulation.*` (trừ `trading_rules_file`), quy tắc quyết định và danh sách mã. `simulation` phải có biến thể `main` (có quản trị rủi ro, không có bộ lọc), mức chi phí `mid` và ít nhất ba mức chi phí; tỷ trọng nằm trong (0, 1]; phí và trượt giá không âm. Thí nghiệm cũ thiếu danh sách mã được hiểu là 5 mã pilot; thiếu `simulation.*` thì vẫn chạy backtest được nhưng không dùng để mô phỏng. Mục `simulation` không làm đổi `model_spec_version`.
 
 `seed` cũng được chụp lại. Đổi `seed` không bị từ chối, nhưng báo cáo phải nêu, vì thử nhiều seed có thể làm đổi một kết luận sát ngưỡng.
 

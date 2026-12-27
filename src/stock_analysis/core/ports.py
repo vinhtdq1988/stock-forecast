@@ -58,6 +58,7 @@ from stock_analysis.core.models import (
     ScoredForecast,
     Signal,
     SignalOutcome,
+    SimulationRun,
 )
 from stock_analysis.core.notification import (
     NotificationKey,
@@ -808,8 +809,41 @@ class ArtifactStore(Protocol):
     def load_report(self, run_id: str) -> str | None: ...
 
 
+class SimulationArtifacts(Protocol):
+    """File kết quả của mỗi lần mô phỏng, mỗi lần một thư mục; không bao giờ ghi đè."""
+
+    def simulation_dir(self, run_id: str) -> Path: ...
+
+    def save_simulation(
+        self,
+        run_id: str,
+        *,
+        tables: Mapping[str, pd.DataFrame],
+        summary: Mapping[str, Any],
+        reports: Mapping[str, str],
+    ) -> str:
+        """Ghi trọn thư mục hoặc không ghi gì; trả đường dẫn. Mỗi bảng thành một file Parquet."""
+        ...
+
+    def load_simulation_summary(self, run_id: str) -> dict[str, Any] | None: ...
+
+    def load_simulation_table(self, run_id: str, name: str) -> pd.DataFrame: ...
+
+
 class BacktestRepository(AnalysisRepository, ExperimentRepository, Protocol):
     """Những gì một lần backtest cần."""
+
+
+class SimulationRepository(BacktestRepository, Protocol):
+    """Những gì một lần mô phỏng cần: dữ liệu của backtest và sổ các lần mô phỏng (chỉ thêm)."""
+
+    def save_simulation_runs(self, runs: Sequence[SimulationRun]) -> None:
+        """Lưu mọi dòng của một lần chạy trong một transaction; lỗi thì không lưu gì."""
+        ...
+
+    def load_simulation_runs(self, *, run_id: str | None = None) -> list[SimulationRun]:
+        """Theo thứ tự ghi."""
+        ...
 
 
 class LearnRepository(BacktestRepository, Protocol):

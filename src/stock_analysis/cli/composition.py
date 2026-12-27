@@ -41,6 +41,7 @@ from stock_analysis.aggregators.frame import FRAME_VERSION
 from stock_analysis.config.loader import load_config
 from stock_analysis.config.overlay import apply_overlay
 from stock_analysis.config.schema import AppConfig
+from stock_analysis.config.trading_rules import load_trading_rules
 from stock_analysis.config.version import (
     config_version,
     model_spec_version,
@@ -61,7 +62,7 @@ from stock_analysis.core.explain import ExplainTemplates
 from stock_analysis.core.forecasting import ForecastModel
 from stock_analysis.core.labels import LABELS_VERSION
 from stock_analysis.core.learned import DriftReference
-from stock_analysis.core.models import ConfigVersion, Direction, ForecastRole
+from stock_analysis.core.models import ConfigVersion, Direction, ForecastRole, RawFileSet
 from stock_analysis.core.notification import Notifier
 from stock_analysis.core.ports import (
     BackupStore,
@@ -97,6 +98,13 @@ from stock_analysis.pipeline.notify import NotifyResult, enabled_channels, run_n
 from stock_analysis.pipeline.reconcile import ReconcileOutcome, run_reconcile
 from stock_analysis.pipeline.report import ReportResult, run_report
 from stock_analysis.pipeline.scorecard import ScorecardResult, run_scorecard
+from stock_analysis.pipeline.simulate import (
+    VN30_FUND,
+    MarketFile,
+    SimulationOutcome,
+    run_simulation,
+)
+from stock_analysis.pipeline.simulation_ledger import require_copy
 from stock_analysis.pipeline.steps import PostStep, StepContext, StepOutcome
 from stock_analysis.plugin_discovery import discover_plugins
 from stock_analysis.reporting.locales import explain_templates, load_locales, reason_codes_of
@@ -930,6 +938,47 @@ class AppContext:
         """Mô hình của file phủ, kèm champion hiện tại để đo trên cùng dữ liệu."""
         return replace(
             self.with_overlay(overlay).backtest_setup(), champion=self.champion().backtest_setup()
+        )
+
+    def open_simulation_copy(self) -> SqliteRepository:
+        """Kho của bản sao mô phỏng. Kiểm dấu trước khi nâng schema, nên dữ liệu thật không đổi."""
+        require_copy(self.repository.path)
+        self.repository.migrate()
+        return self.repository
+
+    def market_file(self, until: date) -> MarketFile:
+        """Độ rộng thị trường và giá quỹ VN30, từ file giá điều chỉnh mới nhất phủ đến `until`."""
+        files = [
+            item
+            for item in self.repository.load_raw_files()
+            if item.dataset == "adjusted" and item.file_date >= until
+        ]
+        if not files:
+            return MarketFile()
+        chosen = max(files, key=lambda item: (item.file_date, item.fetched_at))
+        source, wanted = self.data_source(chosen.source), RawFileSet(adjusted=chosen)
+        read_breadth = getattr(source, "read_breadth", None)
+        return MarketFile(
+            breadth=read_breadth(wanted) if callable(read_breadth) else (),
+            fund=source.read_adjusted_bars(wanted, [VN30_FUND]).bars,
+        )
+
+    def simulate(
+        self, *, experiment_id: str, backtest_run_id: str, run_id: str
+    ) -> SimulationOutcome:
+        """Mô phỏng mọi biến thể đã đăng ký trên dự báo của một lần backtest."""
+        return run_simulation(
+            self.backtest_setup(),
+            repository=self.open_simulation_copy(),
+            artifacts=self.artifact_store(),
+            calendar=self.calendar,
+            clock=self.clock,
+            rules=load_trading_rules(self.base_dir / self.config.simulation.trading_rules_file),
+            read_market_file=self.market_file,
+            locales=load_locales(),
+            experiment_id=experiment_id,
+            backtest_run_id=backtest_run_id,
+            run_id=run_id,
         )
 
     @contextmanager

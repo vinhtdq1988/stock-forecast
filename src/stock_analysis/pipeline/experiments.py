@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, get_args
 
+from stock_analysis.backtest.simulation_decision import DECISION_RULE
 from stock_analysis.backtest.windows import evaluation_windows
 from stock_analysis.config.schema import AppConfig
 from stock_analysis.core.calendar import TradingCalendar
@@ -42,6 +43,12 @@ LATE_KEYS: tuple[str, ...] = (
     "champion_challenger.min_shadow_sessions",
     "champion_challenger.non_inferiority_margin",
 )
+# Quy tắc mua bán và quy tắc quyết định của mô phỏng (spec 004). Thí nghiệm cũ không có các khóa
+# này: vẫn chạy backtest được, nhưng không dùng để mô phỏng.
+SIMULATION_PREFIX = "simulation."
+SYMBOLS_KEY = "universe.symbols"
+# Thí nghiệm đăng ký trước khi có `universe.symbols` đều dùng 5 mã này.
+PILOT_SYMBOLS = ("MBB", "SSI", "STB", "VCB", "VNM")
 # Cách vận hành, không phải ngưỡng: bật tự học đã làm đổi cấu trúc mô hình đã đăng ký.
 _LEARNING_OPERATION = ("enabled", "auto_apply", "approval_reminder_sessions")
 
@@ -81,12 +88,21 @@ def thresholds_snapshot(config: AppConfig) -> dict[str, Any]:
     # `max_challengers` là cách vận hành, không phải ngưỡng của cổng promotion.
     for key in ("min_shadow_sessions", "non_inferiority_margin"):
         found[f"champion_challenger.{key}"] = data["champion_challenger"][key]
+    found |= {
+        f"{SIMULATION_PREFIX}{key}": value
+        for key, value in data["simulation"].items()
+        if key != "trading_rules_file"
+    }
+    found[f"{SIMULATION_PREFIX}decision_rule"] = dict(DECISION_RULE)
+    found[SYMBOLS_KEY] = sorted(item["symbol"] for item in data["universe"]["symbols"])
     found["phase_rule"] = dict(PHASE_RULE)
     return found
 
 
 def _differs(key: str, current: Mapping[str, Any], registered: Mapping[str, Any]) -> bool:
-    if key not in registered and key in LATE_KEYS:
+    if key == SYMBOLS_KEY:
+        return bool(current.get(key) != registered.get(key, list(PILOT_SYMBOLS)))
+    if key not in registered and (key in LATE_KEYS or key.startswith(SIMULATION_PREFIX)):
         return False
     return key not in current or key not in registered or current[key] != registered[key]
 

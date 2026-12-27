@@ -849,6 +849,114 @@ class ChampionChallengerConfig(FrozenModel):
     non_inferiority_margin: NonNegativeFloat = 0.0
 
 
+# --- simulation (spec 004) ---------------------------------------------------------------------
+
+# Biến thể và mức chi phí duy nhất được dùng để quyết định (FR-016).
+MAIN_VARIANT = "main"
+MAIN_COST = "mid"
+
+
+class SimulationRules(FrozenModel):
+    """Khung dự báo được dùng, và số phiên giữ tối đa kể từ dự báo tăng gần nhất."""
+
+    horizon: Name = "h5"
+    hold_sessions: PositiveInt = 5
+
+
+class LiquidityConfig(FrozenModel):
+    """Mỗi lệnh tối đa `share` của giá trị giao dịch bình quân `sessions` phiên."""
+
+    share: UnitScore = 0.05
+    sessions: PositiveInt = 20
+
+
+class SimulationRiskConfig(FrozenModel):
+    """Cắt lỗ theo ATR và tỷ trọng tối đa. `take_profit_atr` trống là không chốt lời."""
+
+    stop_atr: PositiveFloat = 2.0
+    atr_sessions: PositiveInt = 14
+    take_profit_atr: PositiveFloat | None = None
+    max_symbol_weight: UnitScore = 0.2
+    max_sector_weight: UnitScore = 0.4
+
+
+class SimulationFilterConfig(FrozenModel):
+    """Bộ lọc xu hướng chỉ số và độ rộng thị trường; chỉ chặn lệnh mua."""
+
+    index: Name = "VNINDEX"
+    index_sessions: PositiveInt = 50
+    breadth_sessions: PositiveInt = 5
+    breadth_min: UnitScore = 0.5
+
+
+class VariantConfig(FrozenModel):
+    """Một bộ quy tắc mua bán được đếm là một biến thể."""
+
+    name: Name
+    risk: bool
+    index_filter: bool
+    breadth_filter: bool
+
+
+class CostLevel(FrozenModel):
+    """Phí và trượt giá mỗi chiều. Thuế bán nằm ở bảng quy tắc theo ngày."""
+
+    name: Name
+    fee: Annotated[float, Field(ge=0, lt=1)]
+    slippage: Annotated[float, Field(ge=0, lt=1)]
+
+
+class SimulationConfig(FrozenModel):
+    """Mô phỏng chiến lược (spec 004, US2). Không ảnh hưởng dự báo.
+
+    Mọi khóa trừ `trading_rules_file` được chụp lại khi đăng ký thí nghiệm.
+    """
+
+    capital: PositiveFloat = 1_000_000_000
+    target_weight: Literal["equal"] | UnitScore = "equal"
+    # Trường của dự báo mà quy tắc đọc. Điểm tin cậy chưa hiệu chỉnh bị từ chối lúc chạy (FR-018).
+    signal_fields: Annotated[tuple[Name, ...], Field(strict=False, min_length=1)] = ("label",)
+    rules: SimulationRules = SimulationRules()
+    liquidity: LiquidityConfig = LiquidityConfig()
+    risk: SimulationRiskConfig = SimulationRiskConfig()
+    filters: SimulationFilterConfig = SimulationFilterConfig()
+    variants: Annotated[tuple[VariantConfig, ...], Field(strict=False)] = (
+        VariantConfig(name=MAIN_VARIANT, risk=True, index_filter=False, breadth_filter=False),
+        VariantConfig(name="no_risk", risk=False, index_filter=False, breadth_filter=False),
+        VariantConfig(name="index_filter", risk=True, index_filter=True, breadth_filter=False),
+        VariantConfig(
+            name="index_breadth_filter", risk=True, index_filter=True, breadth_filter=True
+        ),
+    )
+    costs: Annotated[tuple[CostLevel, ...], Field(strict=False, min_length=3)] = (
+        CostLevel(name="low", fee=0.001, slippage=0.0005),
+        CostLevel(name=MAIN_COST, fee=0.0015, slippage=0.001),
+        CostLevel(name="high", fee=0.0025, slippage=0.002),
+    )
+    trading_rules_file: ConfigPath = Path("config/trading_rules_vn.yaml")
+
+    @field_validator("variants")
+    @classmethod
+    def _main_variant_is_the_registered_one(
+        cls, value: tuple[VariantConfig, ...]
+    ) -> tuple[VariantConfig, ...]:
+        _require_unique([item.name for item in value], "tên biến thể")
+        main = next((item for item in value if item.name == MAIN_VARIANT), None)
+        if main is None:
+            raise ValueError(f"thiếu biến thể “{MAIN_VARIANT}”")
+        if not main.risk or main.index_filter or main.breadth_filter:
+            raise ValueError(f"“{MAIN_VARIANT}” phải có quản trị rủi ro và không có bộ lọc")
+        return value
+
+    @field_validator("costs")
+    @classmethod
+    def _has_the_main_cost(cls, value: tuple[CostLevel, ...]) -> tuple[CostLevel, ...]:
+        _require_unique([item.name for item in value], "tên mức chi phí")
+        if MAIN_COST not in {item.name for item in value}:
+            raise ValueError(f"thiếu mức chi phí “{MAIN_COST}”")
+        return value
+
+
 class AppConfig(FrozenModel):
     """Toàn bộ cấu hình sau khi hợp nhất."""
 
@@ -876,6 +984,7 @@ class AppConfig(FrozenModel):
     significance: SignificanceConfig = SignificanceConfig()
     sensitivity: SensitivityConfig = SensitivityConfig()
     champion_challenger: ChampionChallengerConfig = ChampionChallengerConfig()
+    simulation: SimulationConfig = SimulationConfig()
     schedule: ScheduleConfig
     logging: LoggingConfig
 

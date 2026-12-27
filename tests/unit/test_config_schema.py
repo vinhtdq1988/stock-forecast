@@ -949,6 +949,101 @@ def test_bad_champion_challenger_values_are_rejected_with_their_path(key: str, v
     assert f"champion_challenger.{key}" in issue_paths(data)
 
 
+# --- simulation (spec 004, US2) ------------------------------------------------------------------
+
+
+def test_simulation_has_the_numbers_of_the_plan() -> None:
+    found = parse_config(contract_defaults()).simulation
+
+    assert (found.capital, found.target_weight) == (1_000_000_000, "equal")
+    assert (found.rules.horizon, found.rules.hold_sessions) == ("h5", 5)
+    assert (found.liquidity.share, found.liquidity.sessions) == (0.05, 20)
+    risk = found.risk
+    assert (risk.stop_atr, risk.atr_sessions, risk.take_profit_atr) == (2.0, 14, None)
+    assert (risk.max_symbol_weight, risk.max_sector_weight) == (0.2, 0.4)
+    filters = found.filters
+    assert (filters.index_sessions, filters.breadth_sessions, filters.breadth_min) == (50, 5, 0.5)
+    assert [(v.name, v.risk, v.index_filter, v.breadth_filter) for v in found.variants] == [
+        ("main", True, False, False),
+        ("no_risk", False, False, False),
+        ("index_filter", True, True, False),
+        ("index_breadth_filter", True, True, True),
+    ]
+    assert [(c.name, c.fee, c.slippage) for c in found.costs] == [
+        ("low", 0.001, 0.0005),
+        ("mid", 0.0015, 0.001),
+        ("high", 0.0025, 0.002),
+    ]
+
+
+def test_a_config_without_simulation_is_still_valid() -> None:
+    data = contract_defaults()
+    data.pop("simulation")
+
+    assert parse_config(data) == parse_config(contract_defaults())
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("simulation.capital", 0),
+        ("simulation.target_weight", 1.01),
+        ("simulation.target_weight", 0.0),
+        ("simulation.risk.max_symbol_weight", 0.0),
+        ("simulation.risk.max_sector_weight", 1.5),
+        ("simulation.liquidity.share", 0.0),
+        ("simulation.costs.0.fee", -0.001),
+        ("simulation.costs.0.slippage", -0.001),
+        ("simulation.surprise", 1),
+        ("simulation.risk.surprise", 1),
+    ],
+)
+def test_bad_simulation_values_are_rejected_with_their_path(path: str, value: Any) -> None:
+    data = contract_defaults()
+    set_key(data, path, value)
+
+    assert any(found.startswith(path) for found in issue_paths(data))
+
+
+def _two_costs(data: Data) -> None:
+    data["simulation"]["costs"].pop()
+
+
+def _no_mid_cost(data: Data) -> None:
+    data["simulation"]["costs"][1]["name"] = "giua"
+
+
+def _repeated_variant(data: Data) -> None:
+    data["simulation"]["variants"][1]["name"] = "main"
+
+
+def _no_main_variant(data: Data) -> None:
+    data["simulation"]["variants"].pop(0)
+
+
+def _main_with_a_filter(data: Data) -> None:
+    data["simulation"]["variants"][0]["index_filter"] = True
+
+
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        (_two_costs, "simulation.costs"),
+        (_no_mid_cost, "simulation.costs"),
+        (_repeated_variant, "simulation.variants"),
+        (_no_main_variant, "simulation.variants"),
+        (_main_with_a_filter, "simulation.variants"),
+    ],
+)
+def test_the_registered_main_configuration_is_always_present(
+    change: Callable[[Data], None], path: str
+) -> None:
+    data = contract_defaults()
+    change(data)
+
+    assert issue_paths(data) == [path]
+
+
 # --- monitoring.sequential, alerting.push (spec 003, US6) ----------------------------------------
 
 

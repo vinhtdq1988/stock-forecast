@@ -1,0 +1,30 @@
+# Cấu hình dùng cho MỌI lệnh của phần mô phỏng (`--config config/simulation.yaml`).
+#
+# File này chuyển cơ sở dữ liệu và kết quả sang bản sao, để dữ liệu thật không đổi. Quên `--config` thì
+# `sa experiment`, `sa backtest` và `sa ingest` sẽ làm việc trên dữ liệu thật và nâng schema của nó.
+#
+# Quy tắc mua bán, bốn biến thể và ba mức chi phí nằm ở mục `simulation` dưới đây, giống hệt
+# `config/default.yaml`. Chúng được chụp lại khi đăng ký thí nghiệm; đổi sau đó là phải đăng ký mới.
+
+storage:
+  db_path: data/simulation/stock_analysis.sqlite
+  artifacts_dir: data/simulation/artifacts
+
+simulation:
+  capital: 1000000000
+  target_weight: equal
+  signal_fields: [label]
+  rules: {horizon: h5, hold_sessions: 5}
+  liquidity: {share: 0.05, sessions: 20}
+  risk: {stop_atr: 2.0, atr_sessions: 14, take_profit_atr: null, max_symbol_weight: 0.2, max_sector_weight: 0.4}
+  filters: {index: VNINDEX, index_sessions: 50, breadth_sessions: 5, breadth_min: 0.5}
+  variants:
+    - {name: main, risk: true, index_filter: false, breadth_filter: false}
+    - {name: no_risk, risk: false, index_filter: false, breadth_filter: false}
+    - {name: index_filter, risk: true, index_filter: true, breadth_filter: false}
+    - {name: index_breadth_filter, risk: true, index_filter: true, breadth_filter: true}
+  costs:
+    - {name: low, fee: 0.001, slippage: 0.0005}
+    - {name: mid, fee: 0.0015, slippage: 0.001}
+    - {name: high, fee: 0.0025, slippage: 0.002}
+  trading_rules_file: config/trading_rules_vn.yaml

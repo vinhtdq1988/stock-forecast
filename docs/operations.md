@@ -175,7 +175,7 @@ SC-004 đòi ít nhất một lần tái học tự chạy qua rào chắn, đư
 
 ### Trước khi triển khai bản mới
 
-1. **Sao lưu** bằng `sa backup run`, vì `sa run` tự nâng schema (nay là 15) và không đảo ngược được. Nên thử nâng cấp trên một bản sao trước.
+1. **Sao lưu** bằng `sa backup run`, vì `sa run` tự nâng schema (nay là 16) và không đảo ngược được. Nên thử nâng cấp trên một bản sao trước.
 2. **Kiểm champion:** nếu đã từng promotion, bản mới có thể làm mã mô hình khác với bản đã duyệt. Khi đó `sa run` dừng và nêu cả hai mã, và phiên hôm đó có thể bị lỡ. Chạy thử bản mới trên bản sao dữ liệu trước.
 3. **Khi bị lệch:** quay lại cấu hình hoặc commit cũ. Muốn giữ thay đổi thì đưa nó qua promotion như một challenger.
 
@@ -208,6 +208,41 @@ Không có challenger nào đủ điều kiện vẫn là kết quả hợp lệ
 - Chạy `sa backtest` (nếu chưa có của champion mới) rồi `sa monitor calibrate`, vì ngưỡng cảnh báo suy giảm thuộc về từng mô hình.
 - Các challenger còn lại phải đo lại với champion mới và đếm lại phiên thử.
 - **Quay lại champion cũ:** không có đường tắt. Giữ mô hình cũ làm challenger để tiếp tục so, rồi promotion ngược lại khi đủ điều kiện.
+
+## Mô phỏng chiến lược
+
+Phần này thử mua bán theo dự báo trên dữ liệu quá khứ, có tính phí, thuế, trượt giá và luật giao dịch. Mọi việc chạy trên một **bản sao** cơ sở dữ liệu.
+
+> **Luôn thêm `--config config/simulation.yaml`.** Nếu quên, `sa experiment`, `sa backtest` và `sa ingest` sẽ làm việc trên dữ liệu thật và nâng schema của nó lên 16, không đảo ngược được. Chỉ `sa simulate` tự từ chối khi không thấy dấu bản sao. Vì vậy, nên chạy trên máy không giữ dữ liệu thật đang vận hành.
+
+### Trước lần chạy đầu
+
+1. Đối chiếu từng dòng của `config/trading_rules_vn.yaml` với văn bản gốc, điền `source` rồi đặt `verified: true`. Còn dòng chưa đối chiếu trong giai đoạn thì lệnh từ chối chạy. Việc này do chủ dự án làm.
+2. Xem lại các con số ở mục `simulation` của `config/simulation.yaml`. Sau khi đăng ký thí nghiệm thì không được đổi.
+
+### Trình tự lệnh
+
+```bash
+uv run sa simulate init --from data/db/stock_analysis.sqlite --config config/simulation.yaml
+uv run sa experiment new --id sim5 --hypothesis "..." --criteria "Bảng FR-016" --config config/simulation.yaml
+uv run sa quality --config config/simulation.yaml
+uv run sa adjust --config config/simulation.yaml
+uv run sa backtest --experiment sim5 --config config/simulation.yaml
+uv run sa simulate run --experiment sim5 --backtest <run_id của backtest> --config config/simulation.yaml
+uv run sa simulate report <run_id của mô phỏng> --config config/simulation.yaml
+uv run sa simulate decide <run_id của mô phỏng> --config config/simulation.yaml
+```
+
+- `--from` là file ở khóa `storage.db_path` của cấu hình đang chạy thật.
+- `sa simulate init` chỉ đọc file nguồn và không ghi đè bản sao đã có. Giữ bản sao này cho mọi lần mô phỏng, vì nó lưu số biến thể đã thử.
+- `sa simulate report` có thêm `--lang en`.
+- `sa simulate decide` in kết luận và nội dung để chép vào `docs/simulation-decision.md`. Người quyết định tự điền tên và ngày.
+
+### Đọc kết quả
+
+- Chỉ **cấu hình chính ở mức chi phí giữa** được dùng để quyết định. Mọi kết quả khác chỉ để tham khảo.
+- Quy tắc được đặt sau khi đã thấy số liệu quá khứ, nên kết quả tốt chưa phải bằng chứng độc lập.
+- Không có chỉ số VN30 thì báo cáo dùng quỹ `E1VFVN30` và liệt kê các khoảng phiên thiếu giá. Lợi nhuận hằng năm của mốc này vẫn tính trên cả giai đoạn, kể cả các phiên thiếu.
 
 ## Cảnh báo mô hình kém dần
 
@@ -403,7 +438,7 @@ Mã thoát 0 khi mọi cặp đạt, 1 khi có cặp `FAIL`. Chi tiết ở [con
 
 ### Trước khi nâng cấp bản chạy thật
 
-Schema cơ sở dữ liệu nay ở phiên bản 15 (Phase 2 dừng ở 11, Phase 3 thêm 12 đến 15). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
+Schema cơ sở dữ liệu nay ở phiên bản 16 (Phase 2 dừng ở 11, Phase 3 thêm 12 đến 15, Phase 4 thêm 16 cho mô phỏng). **Sao lưu cơ sở dữ liệu trước** (`sa backup run`), vì migration không đảo ngược được.
 
 ## Sao lưu và khôi phục
 

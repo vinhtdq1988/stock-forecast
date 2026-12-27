@@ -282,6 +282,29 @@ PROMOTION_PURE_FILES = (
 )
 
 
+SIMULATION_PURE_FILES = (
+    "core/trading_rules.py",
+    "backtest/simulation.py",
+    "backtest/simulation_risk.py",
+    "backtest/simulation_metrics.py",
+    "backtest/simulation_benchmarks.py",
+    "backtest/simulation_decision.py",
+)
+
+
+def test_the_simulation_rules_are_pure_functions() -> None:
+    found = {
+        name: sorted(
+            module
+            for module in imports_of(PACKAGE / name)
+            if any(is_inside(module, bad) for bad in US5_FORBIDDEN)
+        )
+        for name in SIMULATION_PURE_FILES
+    }
+
+    assert found == {name: [] for name in SIMULATION_PURE_FILES}
+
+
 def test_the_promotion_and_monitoring_rules_are_pure_functions() -> None:
     found = {
         name: sorted(

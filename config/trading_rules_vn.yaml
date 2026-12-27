@@ -1,0 +1,41 @@
+# Quy tắc giao dịch theo ngày hiệu lực, dùng cho `sa simulate`.
+#
+# MỌI DÒNG DƯỚI ĐÂY CHƯA ĐƯỢC ĐỐI CHIẾU với văn bản gốc. `sa simulate run` từ chối chạy khi giai đoạn
+# mô phỏng còn dòng `verified: false`.
+#
+# Việc của chủ dự án với từng dòng:
+#   1. kiểm ngày hiệu lực (`from`, `to`) và giá trị (`value`) với văn bản gốc;
+#   2. thay `source` bằng số hiệu văn bản;
+#   3. đặt `verified: true`.
+#
+# Các dòng của cùng một quy tắc phải nối tiếp nhau, không chồng và không hở ngày. `to: null` là còn
+# hiệu lực.
+
+# Số cổ phiếu của một lô chẵn.
+lot_size:
+  HOSE:
+    - {from: 2016-01-01, to: 2021-01-03, value: 10, source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2021-01-04, to: null, value: 100, source: "cần chủ dự án bổ sung", verified: false}
+
+# Biên độ dao động so với giá tham chiếu.
+price_band:
+  HOSE:
+    - {from: 2016-01-01, to: null, value: 0.07, source: "cần chủ dự án bổ sung", verified: false}
+
+# Bước giá của cổ phiếu: các cặp [giá từ (đồng), bước (đồng)].
+tick_size:
+  HOSE:
+    - {from: 2016-01-01, to: 2016-09-11, value: [[0, 100], [50000, 500], [100000, 1000]], source: "cần chủ dự án bổ sung", verified: false}
+    - {from: 2016-09-12, to: null, value: [[0, 10], [10000, 50], [50000, 100]], source: "cần chủ dự án bổ sung", verified: false}
+
+# Thuế tính trên giá trị bán.
+sell_tax:
+  HOSE:
+    - {from: 2016-01-01, to: null, value: 0.001, source: "cần chủ dự án bổ sung", verified: false}
+
+# Số phiên từ phiên mua đến phiên đầu tiên bán được Ở GIÁ MỞ CỬA. Từ cuối tháng 8/2022 cổ phiếu về
+# trong chiều T+2, nhưng lệnh bán ở giá mở cửa vẫn phải chờ T+3, nên hai dòng cùng giá trị 3.
+settlement:
+  HOSE:
+    - {from: 2016-01-01, to: 2022-08-28, value: 3, source: "cần chủ dự án bổ sung", verified: false, note: "Cổ phiếu về cuối ngày T+2"}
+    - {from: 2022-08-29, to: null, value: 3, source: "cần chủ dự án bổ sung", verified: false, note: "Cổ phiếu về trong chiều T+2"}

@@ -39,12 +39,18 @@ def old(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     connection.close()
 
 
-def test_upgrading_from_version_14_only_adds_three_tables(old: sqlite3.Connection) -> None:
+def test_upgrading_from_version_14_only_adds_three_tables(
+    old: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # Chỉ nâng đến bản 15, để các migration sau này không làm sai phép kiểm.
+    directory = tmp_path / "migrations_v14"
+    [added] = migrator.MIGRATIONS_DIR.glob("0015_*.sql")
+    shutil.copy(added, directory / added.name)
     kept = [*KEPT, *INSERTS, *NEW_ROWS]
     before = {name: rows(old, name) for name in kept}
     objects = {kind: set(schema(old, kind)) for kind in ("table", "view", "trigger", "index")}
 
-    assert migrator.migrate(old) == migrator.latest_version()
+    assert migrator.migrate(old, directory) == 15
 
     assert {name: rows(old, name) for name in kept} == before
     assert set(schema(old, "table")) - objects["table"] == set(TABLES)

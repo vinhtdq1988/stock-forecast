@@ -45,6 +45,20 @@ CHALLENGER_KEYS = {
     "champion_challenger.non_inferiority_margin",
 }
 
+# Quy tắc mua bán và quy tắc quyết định (spec 004). Đường dẫn file quy tắc là cách vận hành.
+SIMULATION_KEYS = {
+    "simulation.capital",
+    "simulation.target_weight",
+    "simulation.signal_fields",
+    "simulation.rules",
+    "simulation.liquidity",
+    "simulation.risk",
+    "simulation.filters",
+    "simulation.variants",
+    "simulation.costs",
+    "simulation.decision_rule",
+}
+
 
 class Ledger:
     """Kho dữ liệu trống, cấu hình mặc định và lịch thật."""
@@ -135,6 +149,8 @@ def test_the_snapshot_holds_every_threshold_and_the_phase_rule(ledger: Ledger) -
         "sensitivity.max_param_ratio",
         *LEARNING_KEYS,
         *CHALLENGER_KEYS,
+        *SIMULATION_KEYS,
+        "universe.symbols",
         "phase_rule",
     }
     assert set(found) == expected
@@ -428,6 +444,54 @@ def test_ablation_and_sensitivity_refuse_exploration(
 
     with pytest.raises(ConfigError, match="đăng ký"):
         _check_request(exploration, BacktestRequest(**request_))
+
+
+def with_symbols(config: AppConfig, *names: str) -> AppConfig:
+    first = config.universe.symbols[0]
+    symbols = tuple(first.model_copy(update={"symbol": name}) for name in names)
+    return with_section(config, "universe", symbols=symbols)
+
+
+def test_changing_the_trading_rules_after_registration_is_found(ledger: Ledger) -> None:
+    registered = thresholds_snapshot(ledger.config)
+    risk = ledger.config.simulation.risk.model_copy(update={"stop_atr": 3.0})
+
+    changed = thresholds_snapshot(with_section(ledger.config, "simulation", risk=risk))
+    moved = with_section(ledger.config, "simulation", trading_rules_file=Path("x.yaml"))
+
+    assert compare_thresholds(changed, registered).keys == ("simulation.risk",)
+    assert compare_thresholds(thresholds_snapshot(moved), registered).keys == ()
+
+
+def test_changing_the_decision_rule_after_registration_is_found(ledger: Ledger) -> None:
+    current = thresholds_snapshot(ledger.config)
+    registered = {**current, "simulation.decision_rule": {"variant": "no_risk"}}
+
+    assert compare_thresholds(current, registered).keys == ("simulation.decision_rule",)
+
+
+def test_changing_the_symbol_list_after_registration_is_found(ledger: Ledger) -> None:
+    registered = thresholds_snapshot(with_symbols(ledger.config, "MBB", "SSI"))
+    reordered = thresholds_snapshot(with_symbols(ledger.config, "SSI", "MBB"))
+    longer = thresholds_snapshot(with_symbols(ledger.config, "MBB", "SSI", "VCB"))
+
+    assert compare_thresholds(reordered, registered).keys == ()
+    assert compare_thresholds(longer, registered).keys == ("universe.symbols",)
+
+
+def test_an_old_experiment_is_about_the_five_pilot_symbols(ledger: Ledger) -> None:
+    pilot = thresholds_snapshot(with_symbols(ledger.config, "MBB", "SSI", "STB", "VCB", "VNM"))
+    old = {
+        key: value
+        for key, value in pilot.items()
+        if key != "universe.symbols" and key not in SIMULATION_KEYS
+    }
+    more = thresholds_snapshot(
+        with_symbols(ledger.config, "MBB", "SSI", "STB", "VCB", "VNM", "FPT")
+    )
+
+    assert compare_thresholds(pilot, old).keys == ()
+    assert compare_thresholds(more, old).keys == ("universe.symbols",)
 
 
 def test_the_dead_zone_of_the_trend_analyzer_is_a_threshold(ledger: Ledger) -> None:

@@ -8,11 +8,13 @@ from pathlib import Path
 import httpx
 import pandas as pd
 
+from stock_analysis.adapters.datasource.cafef_breadth import count_breadth
 from stock_analysis.adapters.datasource.cafef_download import SOURCE_ID, CafefDownloader
 from stock_analysis.adapters.datasource.cafef_names import parse_zip_name, zip_name
 from stock_analysis.adapters.datasource.cafef_reader import check_file, read_file
 from stock_analysis.config.schema import CsvCafefConfig
 from stock_analysis.core.calendar import TradingCalendar
+from stock_analysis.core.extra_data import BreadthDay
 from stock_analysis.core.models import BarBatch, Dataset, FetchResult, RawFile, RawFileSet
 from stock_analysis.core.ports import Clock, RawStore
 from stock_analysis.registry import register_datasource
@@ -89,6 +91,17 @@ class CsvCafefSource:
     def read_index_bars(self, files: RawFileSet, codes: Sequence[str]) -> BarBatch:
         # Chỉ số tính bằng điểm, không đổi đơn vị.
         return self._read(files.index, codes, 1.0)
+
+    def read_breadth(self, files: RawFileSet) -> tuple[BreadthDay, ...]:
+        """Độ rộng thị trường từng phiên, đếm từ mọi cổ phiếu trong file giá điều chỉnh."""
+        if files.adjusted is None:
+            return ()
+        return count_breadth(
+            self._store.read(files.adjusted),
+            files.adjusted.file_date,
+            self._settings.format,
+            on_bad_row=self._settings.on_bad_row,
+        )
 
     def _check(self, content: bytes, dataset: Dataset, day: date) -> None:
         required = self._index_codes if dataset == "index" else ()

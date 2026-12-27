@@ -66,6 +66,7 @@ Không cần nhập cổ tức hay phát hành thêm trước. Chỗ nào chưa 
 | `sa experiment` | Đăng ký và xem thí nghiệm backtest |
 | `sa backtest` | Kiểm định trên quá khứ và ghi báo cáo |
 | `sa report --run-id <mã>` | In lại báo cáo của một lần backtest |
+| `sa simulate init`, `run`, `report`, `decide` | Mô phỏng mua bán theo dự báo trên bản sao dữ liệu. Luôn thêm `--config config/simulation.yaml`; hướng dẫn ở [docs/operations.md](docs/operations.md#mô-phỏng-chiến-lược) |
 | `sa challenger add`, `list`, `close` | Chạy thử mô hình mới song song với mô hình chính |
 | `sa promote --spec <mã>` | Đưa mô hình thử lên làm mô hình chính khi đủ bằng chứng; `--dry-run` chỉ kiểm |
 | `sa monitor status`, `calibrate` | Xem và đặt ngưỡng cảnh báo mô hình kém dần. Hướng dẫn ở [docs/operations.md](docs/operations.md#thử-mô-hình-mới-và-promotion) |
