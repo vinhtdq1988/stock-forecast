@@ -27,6 +27,7 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 
 - **`sa serve`** chạy dashboard chỉ đọc và API `/api`; mọi trang cần đăng nhập. **`sa auth hash-password`** và **`sa auth new-api-key`** tạo thông tin đăng nhập.
 - **Trên máy chủ:** service `web` chỉ nghe nội bộ, xem qua đường hầm SSH. Đặt `DASHBOARD_PORT` thì có thêm `proxy` (Caddy) mở cổng HTTPS. Không đặt biến nào thì dashboard tắt, `app` chạy như cũ.
+- **Dùng chung nginx của dự án khác:** service `web` vào thêm mạng Docker `edge` với tên `stock-web`, để có `https://stock.aidd-solution.com` và `https://stock-api.aidd-solution.com` mà không mở thêm cổng. `scripts/deploy.py` tự tạo mạng này.
 - **`DASHBOARD_NO_LOGIN=1`** cho xem không cần mật khẩu qua đường hầm SSH. Không dùng được khi mở cổng ra ngoài.
 - **`scripts/deploy.py` không còn ghi đè cả file `.env`:** chỉ thay biến được đặt lần đó, giữ nguyên phần còn lại.
 - **Phụ thuộc mới:** `fastapi`, `uvicorn`; nhóm `deploy` có `paramiko`.

@@ -318,12 +318,46 @@ Dashboard khi đó chỉ mở được ở `localhost`. Ai đăng nhập đượ
 | Cách | Đặt thêm | Mở bằng | Lưu ý |
 |---|---|---|---|
 | Đường hầm SSH (mặc định, kín nhất) | Không | `ssh -L 8000:127.0.0.1:8000 <người dùng>@<máy chủ>`, rồi `http://localhost:8000` | Không mở cổng nào. Dùng Chrome, Edge hoặc Firefox; Safari không gửi cookie bảo mật qua `http` |
+| **Dùng chung nginx có sẵn** (cách dự án đang chọn) | Không | `https://stock.aidd-solution.com` | Không mở thêm cổng. Xem mục “Dùng chung nginx có sẵn” |
 | HTTPS, chứng chỉ tự ký | `DASHBOARD_PORT=8443` | `https://<máy chủ>:8443` | Trình duyệt cảnh báo chứng chỉ ở lần đầu |
 | HTTPS, tên miền | `DASHBOARD_DOMAIN` và `DASHBOARD_PORT=443` | `https://<tên miền>` | Tên miền phải trỏ về máy chủ, cổng 443 phải trống |
 
-Hai cách sau cho **cả Internet** thấy trang đăng nhập. Tường lửa `ufw` không chặn được cổng do Docker mở; muốn giới hạn người vào thì dùng tường lửa của nhà cung cấp VPS.
+Ba cách sau cho **cả Internet** thấy trang đăng nhập. Tường lửa `ufw` không chặn được cổng do Docker mở; muốn giới hạn người vào thì dùng tường lửa của nhà cung cấp VPS.
 
 **Trên Windows, mở nhanh qua đường hầm SSH:** bấm đúp `scripts\dashboard.cmd`. Script lấy thông tin đăng nhập từ ba biến `STOCK_*`, tự mở trình duyệt, và đóng đường hầm khi bạn bấm Ctrl+C. Cổng 8000 đã có phần mềm khác dùng thì chạy `.\scripts\dashboard.cmd -Port 8001`.
+
+### Dùng chung nginx có sẵn
+
+Cổng 80 và 443 của máy chủ thuộc về nginx của dự án japanese-learning. Nginx đó nhận HTTPS cho cả hai dự án, bằng chứng chỉ Cloudflare Origin của `*.aidd-solution.com`, rồi chọn dịch vụ theo tên miền:
+
+| Tên miền | Trả lời |
+|---|---|
+| `stock.aidd-solution.com` | Các trang của dashboard. `/api` trả 404 |
+| `stock-api.aidd-solution.com` | Chỉ `/api/...` (cần khóa API) và `/healthz`. Đường dẫn khác trả 404 |
+
+Hai dự án gặp nhau ở mạng Docker `edge`; nginx gọi dashboard bằng tên `stock-web`. `deploy.py` tự tạo mạng này. Khai báo hai tên miền nằm ở `frontend/nginx-https.conf` của japanese-learning, nên muốn đổi tên miền thì sửa bên đó.
+
+**Thứ tự cài lần đầu:**
+
+1. Trong cửa sổ PowerShell đã đặt ba biến `STOCK_*` và ba biến đăng nhập ở mục “Bật dashboard”, chạy:
+
+   ```powershell
+   $env:DASHBOARD_NO_LOGIN = '0'   # bắt buộc nếu trước đó đã bật không cần mật khẩu
+   uv run python scripts/deploy.py --dry-run
+   uv run python scripts/deploy.py
+   ```
+
+2. Triển khai japanese-learning bản có hai tên miền trên.
+3. Kiểm tra (`<khóa API>` là khóa gốc, không phải bản băm):
+
+   ```powershell
+   curl.exe -i https://stock.aidd-solution.com/healthz        # 200, {"status":"alive"}
+   curl.exe -i https://stock-api.aidd-solution.com/login      # 404
+   curl.exe -i https://stock-api.aidd-solution.com/api/health # 401
+   curl.exe -i -H "X-API-Key: <khóa API>" https://stock-api.aidd-solution.com/api/health # 200
+   ```
+
+Dashboard chạy không cần mật khẩu thì hai tên miền trả 403, trừ `/healthz`.
 
 ### Đổi mật khẩu, xoay khóa, tắt
 
@@ -332,6 +366,7 @@ Hai cách sau cho **cả Internet** thấy trang đăng nhập. Tường lửa `
 | Đổi mật khẩu | Làm lại bước 1, đặt `DASHBOARD_PASSWORD_HASH`, chạy lại `scripts/deploy.py` |
 | Xoay khóa API | Làm lại bước 2, đặt `API_KEY_HASH`, chạy lại `scripts/deploy.py`. Khóa cũ hết hiệu lực ngay |
 | Đăng xuất mọi thiết bị | Đặt `DASHBOARD_SESSION_SECRET` bằng một chuỗi ngẫu nhiên mới từ 32 ký tự, chạy lại `scripts/deploy.py`. Nên làm cả khi đổi mật khẩu vì lộ |
+| Ngừng mở ra ngoài qua nginx chung | Trên máy chủ: `docker network disconnect edge release-web-1`. Lần cài sau sẽ nối lại; muốn bỏ hẳn thì xóa hai tên miền ở japanese-learning |
 | Đóng cổng ra ngoài | Trên máy chủ: `docker compose stop proxy`, rồi xóa `DASHBOARD_PORT`, `DASHBOARD_DOMAIN` và sửa `COMPOSE_PROFILES='dashboard'` trong `.env` |
 | Tắt hẳn | Trên máy chủ: `docker compose stop web proxy`, rồi xóa các dòng `DASHBOARD_*`, `API_KEY_HASH`, `COMPOSE_PROFILES` trong `.env` |
 
@@ -488,6 +523,8 @@ docker compose exec app sa backup verify    # kiểm kho toàn vẹn và giải 
 | `sa run loop` báo lỗi ở bước `analysis_setup` hoặc `git` | Image dựng thiếu commit; chạy lại `scripts/deploy.py` |
 | Sao lưu báo thiếu `RESTIC_REPOSITORY` hoặc `RESTIC_PASSWORD` | Đặt hai biến rồi chạy lại `scripts/deploy.py` để ghi `.env` |
 | Dashboard báo “đang bị chiếm” cổng khi cài | Phần mềm khác đang dùng cổng đó; chọn `DASHBOARD_PORT` khác |
+| Tên miền hiện trang của japanese-learning | japanese-learning chưa được triển khai bản có hai tên miền của stock |
+| Tên miền báo lỗi 502 | Dashboard đang dừng hoặc chưa vào mạng `edge`: xem `docker compose ps web` và `docker network inspect edge` |
 | Dashboard trả trang lỗi 500 | `docker compose logs web`; thường do cơ sở dữ liệu chưa nâng cấp, chạy `docker compose exec app sa db migrate` |
 | Đăng nhập đúng vẫn bị báo thử quá nhiều lần | Chờ `delivery.dashboard.login_window_minutes` phút (mặc định 10) |
 | Đĩa đầy | `docker system prune -f` (bỏ image cũ), kiểm `data/logs` và `data/artifacts` |

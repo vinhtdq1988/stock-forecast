@@ -407,6 +407,33 @@ def test_the_dashboard_is_on_but_closed_to_the_outside_by_default() -> None:
     assert not remote.ran("--force-recreate")
 
 
+def test_the_shared_network_is_made_before_the_dashboard_starts() -> None:
+    remote = dashboard_server(running="app\nweb\n")
+    remote.prepend("docker network inspect edge", stderr="No such network", exit_code=1)
+
+    install(remote, DASHBOARD)
+
+    created = remote.index_of("docker network create edge")
+    assert 0 <= created < remote.index_of("docker compose up -d")
+
+
+def test_the_shared_network_is_kept_when_it_exists() -> None:
+    remote = dashboard_server(running="app\nweb\n")
+
+    install(remote, DASHBOARD)
+
+    assert remote.ran("docker network inspect edge")
+    assert not remote.ran("docker network create")
+
+
+def test_the_shared_network_is_not_touched_without_the_dashboard() -> None:
+    remote = dashboard_server(running="app\n")
+
+    install(remote, RESTIC)
+
+    assert not remote.ran("docker network")
+
+
 def test_a_port_opens_the_proxy_with_the_new_caddyfile() -> None:
     remote = dashboard_server()
 

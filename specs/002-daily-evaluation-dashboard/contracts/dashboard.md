@@ -114,6 +114,8 @@ Chỉ nằm trong `.env` mode 600 trên máy chủ. Không bao giờ vào mã, c
 | `DASHBOARD_DOMAIN`, `DASHBOARD_PORT` | Tùy chọn. Có `DASHBOARD_PORT` thì service `proxy` mới chạy; `DASHBOARD_DOMAIN` cần `DASHBOARD_PORT=443` |
 | `DASHBOARD_NO_LOGIN` | Tùy chọn, `0` hoặc `1`. `1`: không cần đăng nhập và không cần các biến trên |
 
+Khi nginx của dự án khác trên cùng máy chủ đứng trước dashboard thì không cần đặt thêm biến nào, xem [docs/operations.md](../../../docs/operations.md#dùng-chung-nginx-có-sẵn).
+
 Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
 
 **Chạy không cần đăng nhập** (`DASHBOARD_NO_LOGIN=1`) chỉ dành cho lúc xem qua đường hầm SSH:
