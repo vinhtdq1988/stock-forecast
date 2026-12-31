@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from stock_analysis.backtest.learning import normalized
 from stock_analysis.config.schema import AppConfig
@@ -35,6 +35,7 @@ from stock_analysis.reporting.daily_report import (
     MissingSymbol,
     approve_command,
     build_daily_report,
+    forecast_row,
 )
 from stock_analysis.reporting.disclaimer import add_to_json
 from stock_analysis.reporting.locales import Locales
@@ -69,9 +70,17 @@ def latest_session(repository: ReportRepository) -> date | None:
 # --- tổng quan --------------------------------------------------------------------------------
 
 
+# `good`: có khung tăng và không khung nào giảm; `bad`: ngược lại; `mixed`: các khung trái chiều;
+# `neutral`: chỉ đi ngang; `unknown`: chưa có dự báo nào đủ chắc chắn.
+Outlook = Literal["good", "bad", "mixed", "neutral", "unknown"]
+
+# Số kỳ dự báo trước đó hiện trong mỗi ô của trang tổng quan.
+RECENT_PERIODS = 5
+
+
 @dataclass(frozen=True)
 class OverviewView:
-    """Ô của 5 mã × 2 khung ở phiên `session` (`None` khi chưa có dự báo nào)."""
+    """Ô của mọi mã × khung ở phiên `session` (`None` khi chưa có dự báo nào)."""
 
     session: date | None
     model_spec_version: str | None
@@ -83,6 +92,56 @@ class OverviewView:
     calibrated: bool
     # Tên công ty trong cấu hình; mã chưa khai báo tên thì không có mặt ở đây.
     names: Mapping[str, str] = field(default_factory=dict)
+    # Ô (mã, khung) lấy từ dự báo của phiên trước, kèm ngày của dự báo đó.
+    inherited: Mapping[tuple[str, str], date] = field(default_factory=dict)
+    # Hướng của từng phương pháp trong mỗi ô, theo thứ tự đã lưu cùng dự báo.
+    methods: Mapping[tuple[str, str], tuple[tuple[str, int], ...]] = field(default_factory=dict)
+    # Các kỳ trước dự báo đang hiện trong ô, mới nhất trước, tối đa `RECENT_PERIODS`.
+    recent: Mapping[tuple[str, str], tuple[Forecast, ...]] = field(default_factory=dict)
+
+    def outlook(self, symbol: str, *, with_uncertain: bool = False) -> Outlook:
+        """Đánh giá mã theo xu thế của các khung. Mặc định không tính dự báo bất định;
+        `with_uncertain` tính cả, chỉ để nói mã chưa rõ đang nghiêng về phía nào."""
+        labels = {
+            cell.label
+            for cell in self.cells
+            if cell.symbol == symbol and (with_uncertain or not cell.uncertain)
+        }
+        if {"UP", "DOWN"} <= labels:
+            return "mixed"
+        if "UP" in labels:
+            return "good"
+        if "DOWN" in labels:
+            return "bad"
+        return "neutral" if labels else "unknown"
+
+
+def _still_open(
+    forecasts: Sequence[Forecast], day: date, calendar: TradingCalendar
+) -> dict[tuple[str, str], Forecast]:
+    """Dự báo mới nhất trước `day` của mỗi (mã, khung), chỉ giữ dự báo **chưa đáo hạn** ở `day`."""
+    latest: dict[tuple[str, str], Forecast] = {}
+    for item in sorted(forecasts, key=lambda found: found.as_of_date):
+        if item.as_of_date < day:
+            latest[item.symbol, item.horizon] = item
+    return {
+        key: item
+        for key, item in latest.items()
+        if len(calendar.trading_days(item.as_of_date, day)) - 1 < item.label_rule.horizon_sessions
+    }
+
+
+def _recent(
+    forecasts: Sequence[Forecast], shown: Mapping[tuple[str, str], Forecast], day: date
+) -> dict[tuple[str, str], tuple[Forecast, ...]]:
+    """Các kỳ trước dự báo đang hiện ở `shown`; ô không có dự báo thì lấy các kỳ trước `day`."""
+    found: dict[tuple[str, str], list[Forecast]] = {}
+    for item in sorted(forecasts, key=lambda found: found.as_of_date, reverse=True):
+        key = (item.symbol, item.horizon)
+        before = shown[key].as_of_date if key in shown else day
+        if item.as_of_date < before and len(found.get(key, [])) < RECENT_PERIODS:
+            found.setdefault(key, []).append(item)
+    return {key: tuple(items) for key, items in found.items()}
 
 
 def _report(
@@ -95,9 +154,12 @@ def overview_view(
     *,
     repository: ReportRepository,
     config: AppConfig,
+    calendar: TradingCalendar,
     now: datetime,
     session: date | None = None,
 ) -> OverviewView:
+    """Ô thiếu ở phiên đang xem được lấp bằng dự báo gần nhất của cùng model spec, nếu dự báo đó
+    chưa đáo hạn. Ô như vậy có mặt trong `inherited` để trang ghi rõ ngày."""
     day = session or latest_session(repository)
     horizons = tuple(config.labels.horizons)
     symbols = configured_symbols(config)
@@ -105,15 +167,29 @@ def overview_view(
     if day is None:
         return OverviewView(None, None, horizons, symbols, (), (), False, names)
     data = _report(repository, config, day, now)
+    spec = data.model_spec_version
+    stored = repository.scoring_forecasts(model_spec_version=spec) if spec else []
+    used = {(item.symbol, item.horizon): item for item in stored if item.as_of_date == day}
+    inherited = {
+        key: item
+        for key, item in _still_open(stored, day, calendar).items()
+        if key not in used and key[0] in symbols and key[1] in horizons
+    }
     return OverviewView(
         session=day,
         model_spec_version=data.model_spec_version,
         horizons=data.horizons,
         symbols=symbols,
-        cells=data.overview,
+        cells=(*data.overview, *(forecast_row(item, None, {}) for item in inherited.values())),
         missing=data.missing,
         calibrated=bool(data.overview) and all(row.calibrated for row in data.overview),
         names=names,
+        inherited={key: item.as_of_date for key, item in inherited.items()},
+        methods={
+            key: tuple((share.analyzer_id, int(share.direction)) for share in item.contributions)
+            for key, item in (used | inherited).items()
+        },
+        recent=_recent(stored, used | inherited, day),
     )
 
 

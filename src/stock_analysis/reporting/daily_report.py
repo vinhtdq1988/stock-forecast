@@ -192,7 +192,7 @@ def _reason(repository: ReportRepository, symbol: str, session: date) -> str | N
     return rows[-1].message if rows else None
 
 
-def _row(
+def forecast_row(
     forecast: Forecast,
     previous: Forecast | None,
     explanations: Mapping[str, Mapping[str, str]],
@@ -268,7 +268,7 @@ def build_daily_report(
             missing.append(MissingSymbol(symbol, _reason(repository, symbol, session), status))
             continue
         rows = tuple(
-            _row(item, previous.get((symbol, item.horizon)), explanations) for item in found
+            forecast_row(item, previous.get((symbol, item.horizon)), explanations) for item in found
         )
         overview.extend(rows)
         sections.append(SymbolSection(symbol, rows, status))

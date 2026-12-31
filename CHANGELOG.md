@@ -15,7 +15,7 @@ Số phiên bản theo `version` trong `pyproject.toml`.
 - **Cảnh báo mô hình kém dần:** đang bật, nhưng chỉ có tác dụng sau `sa backtest` và `sa monitor calibrate`.
 - **Thông báo qua Telegram và email (đang tắt):** chỉ `sa run loop` gửi; mỗi cảnh báo gửi một lần cho mỗi kênh.
 - **Dashboard:** thêm trang lịch sử, so sánh mô hình, trọng số, báo cáo tuần và tháng, kết quả backtest. Vẫn chỉ đọc.
-- **Trang tổng quan:** lọc theo mã hoặc tên và theo trạng thái dự báo, ghim mã lên đầu bảng (lưu trong trình duyệt). Trên mọi trang, danh sách cảnh báo có thể mở ra và thu gọn.
+- **Trang tổng quan:** lọc theo mã hoặc tên và theo trạng thái dự báo, ghim mã lên đầu bảng (lưu trong trình duyệt). Mỗi mã có đánh giá xu hướng (tốt, xấu…), mỗi khung có hướng của từng phương pháp. Khung thiếu dự báo được lấp bằng dự báo gần nhất chưa đáo hạn, có ghi ngày. Mỗi khung còn hiện 5 kỳ dự báo trước đó. Trên mọi trang, danh sách cảnh báo có thể mở ra và thu gọn.
 - **`sa health`** hiện tỷ lệ phiên chạy thành công.
 - **Backtest `--overlay`** đo cả champion lẫn ứng viên bằng tham số đã học khi cách tổng hợp phải học. Cảnh báo suy giảm và dải kỳ vọng cũng dùng dự báo đã học.
 - **Safe mode** không làm mất dự báo của `meta_model` khi chưa có bản dự phòng: hệ thống bỏ phiếu bằng trọng số khởi tạo.

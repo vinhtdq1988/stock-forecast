@@ -28,14 +28,16 @@ from tests.helpers.backtest_frames import forecasts as scoring_frame
 from tests.helpers.clock import FakeClock
 from tests.helpers.report_world import (
     GENERATED_AT,
+    PREVIOUS,
     SESSION,
     config,
     default_forecasts,
+    forecast,
     open_repository,
     store,
 )
 from tests.helpers.scorecard_rows import scored_rows, stable_forecasts, store_scored
-from tests.unit.test_web_views import SIGNALS, approvals, detailed_forecasts, store_states
+from tests.unit.test_web_views import CALENDAR, SIGNALS, approvals, detailed_forecasts, store_states
 
 LOCALES = load_locales()
 RENDERER = Renderer(LOCALES)
@@ -66,7 +68,9 @@ def repository(tmp_path: Path) -> Iterator[SqliteRepository]:
 
 
 def overview_page(repository: SqliteRepository, lang: Any = "vi", **changes: Any) -> str:
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT)
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
     return RENDERER.overview(lang, view, banner(**changes))
 
 
@@ -239,6 +243,42 @@ def test_a_missing_symbol_shows_its_reason_in_the_overview(repository: SqliteRep
 
     assert 'href="/symbols/VNM?lang=vi"' in page
     assert '<td class="muted">' in page  # ô trống có chữ, không để trắng
+
+
+def test_the_overview_rates_each_symbol_and_shows_the_direction_of_each_method(
+    repository: SqliteRepository,
+) -> None:
+    store(repository, detailed_forecasts(), signals=SIGNALS)
+
+    page = overview_page(repository)
+
+    assert '<strong class="up">Tốt</strong>' in page  # SSI: hai khung đều tăng
+    assert "<td>Trái chiều</td>" in page  # MBB: h5 tăng, h20 giảm
+    assert "Chưa rõ<br>nghiêng về tốt" in page  # VNM: chỉ có dự báo bất định
+    assert 'momentum: <span class="down">giảm</span> · trend: <span class="up">tăng</span>' in page
+    assert "không phải lời khuyên mua bán" in page
+
+
+def test_the_overview_shows_earlier_periods_with_a_link_to_the_history(
+    repository: SqliteRepository,
+) -> None:
+    old = forecast("VNM", date(2024, 5, 2), "h5", "DOWN", uncertain=True)
+    store(repository, [*default_forecasts(skip=["VNM"]), old])
+
+    page = overview_page(repository)
+
+    assert page.count('27/06 <span class="up">tăng</span>') == 2  # MBB: h5 và h20
+    assert '02/05 <span class="down">giảm?</span>' in page  # đã đáo hạn nhưng vẫn là kỳ trước
+    assert 'href="/history?symbol=VNM&amp;lang=vi"' in page
+
+
+def test_an_inherited_cell_names_the_session_it_comes_from(repository: SqliteRepository) -> None:
+    store(repository, [*default_forecasts(skip=["VNM"]), forecast("VNM", PREVIOUS, "h5", "DOWN")])
+
+    page = overview_page(repository)
+
+    assert page.count("Kế thừa từ phiên 2024-06-27, chưa đáo hạn.") == 1
+    assert '<strong class="down">Xấu</strong>' in page
 
 
 def test_an_empty_database_gives_an_empty_overview_page(repository: SqliteRepository) -> None:

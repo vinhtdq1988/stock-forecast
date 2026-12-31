@@ -131,7 +131,7 @@ Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
 | Trang | Quy tắc hiển thị |
 |---|---|
 | Mọi trang | Banner sức khỏe tính **lúc xem** (không đọc cảnh báo đã lưu để biết dữ liệu cũ); nút chuyển `vi`/`en` bằng `?lang=`; chân trang miễn trừ song ngữ. Đang ở safe mode thì banner luôn có cảnh báo `safe_mode` và `healthy` là sai, kể cả khi bước `monitor` chưa ghi cảnh báo. Danh sách cảnh báo thu gọn sẵn, bấm để mở; dòng thu gọn luôn hiện số lượng và loại cảnh báo |
-| Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất. Mã ghim đứng đầu bảng. Lọc theo trạng thái giữ lại mã có **ít nhất một khung** khớp |
+| Tổng quan | Điểm chưa hiệu chỉnh gọi là “điểm tin cậy” / “confidence score”, không gọi là xác suất. Mã ghim đứng đầu bảng. Lọc theo trạng thái giữ lại mã có **ít nhất một khung** khớp. Có thêm đánh giá xu hướng và dự báo kế thừa, xem bên dưới |
 | Chi tiết mã | Thiếu hình thì ghi “chưa có biểu đồ”, trang vẫn hiện |
 | Hiệu quả thực tế | Ô chưa đủ mẫu vẫn hiện giá trị và khoảng tin cậy, **không có lớp CSS tốt hay xấu** |
 | Chờ duyệt | Mỗi bản chờ: mốc `T`, số phiên đã chờ, thay đổi trọng số, kết quả rào chắn và lệnh duyệt. Không có bản nào thì ghi rõ. Luôn nhắc duyệt bằng dòng lệnh. Challenger đã đạt ba điều kiện (a), (b), (c) của cổng promotion thì hiện kèm lệnh `sa promote` để chép |
@@ -141,6 +141,32 @@ Thiếu biến thì `sa serve` dừng và chỉ nêu **tên** biến.
 | Chi tiết backtest | Báo cáo đã lưu hiện nguyên văn tiếng Việt, ở mọi ngôn ngữ. Chỉ đọc được `report.md` của mã có trong sổ backtest |
 
 Tham số sai trên trang trả trang lỗi 422; mã hoặc `run_id` lạ trả 404.
+
+### Đánh giá xu hướng ở trang tổng quan
+
+Đánh giá tóm tắt xu thế của các khung, **không phải lời khuyên mua bán**. Dự báo bất định không được tính.
+
+| Đánh giá | Khi nào |
+|---|---|
+| Tốt | Có khung tăng, không khung nào giảm |
+| Xấu | Có khung giảm, không khung nào tăng |
+| Trái chiều | Có cả khung tăng và khung giảm |
+| Trung tính | Chỉ có khung đi ngang |
+| Chưa rõ | Mọi dự báo đều bất định, hoặc chưa có dự báo. Có ghi thêm “nghiêng về tốt” hay “nghiêng về xấu” nếu các dự báo bất định cùng phía |
+
+### Các kỳ dự báo trước ở trang tổng quan
+
+Mỗi ô h5, h20 hiện thêm tối đa 5 kỳ dự báo trước đó của cùng `model_spec_version`, mới nhất trước, và liên kết sang trang Lịch sử. Dấu `?` là dự báo bất định. Các kỳ này không được tính vào đánh giá xu hướng. Ô chưa có dự báo vẫn hiện các kỳ cũ.
+
+### Dự báo kế thừa ở trang tổng quan
+
+Mỗi ô h5, h20 hiện dự báo và hướng của từng phương pháp đã góp vào dự báo đó. Phiên đang xem thiếu dự báo cho một ô thì trang dùng dự báo gần nhất trước đó, với ba điều kiện:
+
+- Cùng `model_spec_version`.
+- **Chưa đáo hạn.** Ví dụ dự báo h5 chỉ được kế thừa trong 4 phiên tiếp theo.
+- Ô ghi rõ ngày của dự báo gốc.
+
+Không có dự báo nào đạt thì ô vẫn ghi “chưa có dự báo” hoặc lý do. Việc kế thừa chỉ để hiển thị: không tạo dự báo mới, không ảnh hưởng chấm điểm.
 
 ## Khung `payload` của snapshot bảng điểm
 

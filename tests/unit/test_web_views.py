@@ -13,7 +13,7 @@ from stock_analysis.adapters.storage.sqlite.repository import SqliteRepository
 from stock_analysis.core.calendar import TradingCalendar
 from stock_analysis.core.errors import ConfigError
 from stock_analysis.core.learned import GuardResult, SafeModeEvent
-from stock_analysis.core.models import Contribution, KeyLevels, Reason, Signal
+from stock_analysis.core.models import Contribution, KeyLevels, LabelRule, Reason, Signal
 from stock_analysis.pipeline.scorecard import run_scorecard
 from stock_analysis.reporting.disclaimer import ENGLISH, VIETNAMESE
 from stock_analysis.reporting.locales import load_locales
@@ -121,7 +121,9 @@ def test_the_overview_has_ten_cells_with_trend_score_agreement_and_change(
 ) -> None:
     store(repository, default_forecasts())
 
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT)
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
 
     assert view.session == SESSION
     assert view.symbols == tuple(symbols())
@@ -140,7 +142,9 @@ def test_the_change_from_the_previous_session_is_changed_same_or_new(
 ) -> None:
     store(repository, default_forecasts())
 
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT)
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
 
     change = {(cell.symbol, cell.horizon): cell.change for cell in view.cells}
     assert change["MBB", "h5"] == "same"
@@ -155,14 +159,119 @@ def test_a_symbol_without_a_forecast_stays_in_the_overview_with_its_reason(
 ) -> None:
     store(repository, default_forecasts(skip=["VNM"]))
 
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT)
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
 
     assert len(view.cells) == 8
     assert [item.symbol for item in view.missing] == ["VNM"]
 
 
+@pytest.mark.parametrize(
+    ("sessions_ago", "horizon", "kept"),
+    [(4, "h5", True), (5, "h5", False), (19, "h20", True), (20, "h20", False)],
+)
+def test_a_missing_cell_inherits_the_last_forecast_until_it_is_due(
+    repository: SqliteRepository, sessions_ago: int, horizon: str, kept: bool
+) -> None:
+    day = CALENDAR.add_sessions(SESSION, -sessions_ago)
+    rule = LabelRule(method="atr", horizon_sessions=int(horizon[1:]), thr=0.02)
+    old = forecast("VNM", day, horizon, "DOWN").model_copy(update={"label_rule": rule})
+    store(repository, [*default_forecasts(skip=["VNM"]), old])
+
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
+
+    assert view.inherited == ({("VNM", horizon): day} if kept else {})
+    assert len(view.cells) == (9 if kept else 8)
+    assert view.outlook("VNM") == ("bad" if kept else "unknown")
+    assert [item.symbol for item in view.missing] == ["VNM"]
+
+
+def test_a_newer_forecast_is_never_inherited_by_an_older_session(
+    repository: SqliteRepository,
+) -> None:
+    store(repository, default_forecasts())
+
+    view = overview_view(
+        repository=repository,
+        config=config(),
+        calendar=CALENDAR,
+        now=GENERATED_AT,
+        session=PREVIOUS,
+    )
+
+    assert view.inherited == {}
+
+
+@pytest.mark.parametrize(
+    ("h5", "h20", "expected"),
+    [
+        ("UP", "UP", "good"),
+        ("UP", "SIDEWAYS", "good"),
+        ("DOWN", "SIDEWAYS", "bad"),
+        ("UP", "DOWN", "mixed"),
+        ("SIDEWAYS", "SIDEWAYS", "neutral"),
+    ],
+)
+def test_the_outlook_follows_the_trend_of_both_horizons(
+    repository: SqliteRepository, h5: Any, h20: Any, expected: str
+) -> None:
+    store(repository, [forecast("MBB", SESSION, "h5", h5), forecast("MBB", SESSION, "h20", h20)])
+
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
+
+    assert view.outlook("MBB") == expected
+
+
+def test_each_cell_lists_the_five_periods_before_the_forecast_it_shows(
+    repository: SqliteRepository,
+) -> None:
+    days = [CALENDAR.add_sessions(SESSION, -count) for count in range(30)]
+    rows = [forecast("MBB", day, "h5", "UP") for day in days[:8]]
+    rows += [forecast("SSI", day, "h5", "UP") for day in days[2:5]]  # kế thừa từ days[2]
+    rows += [forecast("VNM", days[25], "h5", "DOWN")]  # đã đáo hạn, ô không có dự báo
+    store(repository, rows)
+
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
+
+    listed = {key: [item.as_of_date for item in items] for key, items in view.recent.items()}
+    assert listed == {
+        ("MBB", "h5"): days[1:6],
+        ("SSI", "h5"): days[3:5],
+        ("VNM", "h5"): [days[25]],
+    }
+    assert view.outlook("VNM") == "unknown"
+
+
+def test_uncertain_forecasts_only_show_a_lean(repository: SqliteRepository) -> None:
+    store(
+        repository,
+        [
+            forecast("MBB", SESSION, "h5", "UP", uncertain=True),
+            forecast("MBB", SESSION, "h20", "DOWN"),
+            forecast("SSI", SESSION, "h5", "DOWN", uncertain=True),
+        ],
+    )
+
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
+
+    assert view.outlook("MBB") == "bad"
+    assert view.outlook("SSI") == "unknown"
+    assert view.outlook("SSI", with_uncertain=True) == "bad"
+
+
 def test_an_empty_database_gives_an_empty_overview(repository: SqliteRepository) -> None:
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT)
+    view = overview_view(
+        repository=repository, config=config(), calendar=CALENDAR, now=GENERATED_AT
+    )
 
     assert (view.session, view.cells, view.missing) == (None, (), ())
     assert view.symbols == tuple(symbols())
@@ -171,7 +280,13 @@ def test_an_empty_database_gives_an_empty_overview(repository: SqliteRepository)
 def test_an_older_session_can_be_asked_for(repository: SqliteRepository) -> None:
     store(repository, default_forecasts())
 
-    view = overview_view(repository=repository, config=config(), now=GENERATED_AT, session=PREVIOUS)
+    view = overview_view(
+        repository=repository,
+        config=config(),
+        calendar=CALENDAR,
+        now=GENERATED_AT,
+        session=PREVIOUS,
+    )
 
     assert view.session == PREVIOUS
     assert {cell.symbol for cell in view.cells} == {"MBB"}

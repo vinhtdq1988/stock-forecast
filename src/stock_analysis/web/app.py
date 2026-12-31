@@ -323,7 +323,10 @@ def create_app(context: DashboardContext) -> FastAPI:
             return response
         with context.open_repository() as repository:
             view = views.overview_view(
-                repository=repository, config=context.config, now=context.clock.now()
+                repository=repository,
+                config=context.config,
+                calendar=context.calendar,
+                now=context.clock.now(),
             )
             page = renderer.overview(
                 language(request),

@@ -1,5 +1,10 @@
 {% extends 'base.html.j2' %}
 {% block title %}{{ t('overview.title') }}{% endblock %}
+{% macro periods(symbol, horizon) %}
+{% if view.recent.get((symbol, horizon)) %}
+<br><span class="muted">{{ t('overview.recent') }}: {% for item in view.recent[(symbol, horizon)] %}{{ item.as_of_date.strftime('%d/%m') }} <span class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[item.label] }}">{{ label(item.label) }}{% if item.uncertain %}?{% endif %}</span>{% if not loop.last %} · {% endif %}{% endfor %} · <a href="/history?symbol={{ symbol }}&amp;lang={{ lang }}">{{ t('overview.recent_all') }}</a></span>
+{% endif %}
+{% endmacro %}
 {% block content %}
 <h1>{{ t('overview.title') }}</h1>
 {% if view.session is none %}
@@ -26,17 +31,28 @@
 {% if not shown %}
 <p>{{ t('overview.no_match') }}</p>
 {% else %}
+<p class="muted">{{ t('overview.outlook_note') }} {{ t('overview.recent_note') }}</p>
 <div class="scroll"><table>
-<thead><tr><th>{{ t('overview.symbol') }}</th>{% for horizon in view.horizons %}<th>{{ horizon }}</th>{% endfor %}</tr></thead>
+<thead><tr><th>{{ t('overview.symbol') }}</th><th>{{ t('overview.outlook') }}</th>{% for horizon in view.horizons %}<th>{{ horizon }}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for symbol in shown %}
 <tr><td>{% if symbol in favorites %}<a class="pin on" href="/?{{ query }}unpin={{ symbol }}&amp;lang={{ lang }}" title="{{ t('overview.unpin', symbol=symbol) }}" aria-label="{{ t('overview.unpin', symbol=symbol) }}">★</a>{% else %}<a class="pin" href="/?{{ query }}pin={{ symbol }}&amp;lang={{ lang }}" title="{{ t('overview.pin', symbol=symbol) }}" aria-label="{{ t('overview.pin', symbol=symbol) }}">☆</a>{% endif %}<a href="/symbols/{{ symbol }}?lang={{ lang }}">{{ symbol }}</a>{% if view.names.get(symbol) %}<br><span class="muted">{{ view.names[symbol] }}</span>{% endif %}</td>
+{% set outlook = view.outlook(symbol) %}
+<td>{% if outlook == 'good' %}<strong class="up">{{ t('overview.outlook_good') }}</strong>{% elif outlook == 'bad' %}<strong class="down">{{ t('overview.outlook_bad') }}</strong>{% elif outlook == 'mixed' %}{{ t('overview.outlook_mixed') }}{% elif outlook == 'neutral' %}{{ t('overview.outlook_neutral') }}{% else %}{% set lean = view.outlook(symbol, with_uncertain=true) %}<span class="muted">{{ t('overview.outlook_unknown') }}{% if lean == 'good' %}<br>{{ t('overview.lean_good') }}{% elif lean == 'bad' %}<br>{{ t('overview.lean_bad') }}{% endif %}</span>{% endif %}</td>
 {% for horizon in view.horizons %}
 {% set cell = by_cell.get((symbol, horizon)) %}
 {% if cell is none %}
-<td class="muted">{% if absent.get(symbol) is not none and absent[symbol].reason %}{{ absent[symbol].reason }}{% else %}{{ t('overview.no_forecast') }}{% endif %}</td>
+<td class="muted">{% if absent.get(symbol) is not none and absent[symbol].reason %}{{ absent[symbol].reason }}{% else %}{{ t('overview.no_forecast') }}{% endif %}{{ periods(symbol, horizon) }}</td>
 {% else %}
-<td><span class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[cell.label] }}">{{ label(cell.label) }}</span>{% if cell.uncertain %} <span class="muted">({{ t('overview.uncertain') }})</span>{% endif %}<br><span class="muted">{{ term(calibrated=cell.calibrated) }} {{ cell.score|pct }} · {{ t('overview.agreement') }} {{ cell.agreement|pct }}</span></td>
+<td><span class="{{ {'UP': 'up', 'DOWN': 'down', 'SIDEWAYS': 'side'}[cell.label] }}">{{ label(cell.label) }}</span>{% if cell.uncertain %} <span class="muted">({{ t('overview.uncertain') }})</span>{% endif %}<br><span class="muted">{{ term(calibrated=cell.calibrated) }} {{ cell.score|pct }} · {{ t('overview.agreement') }} {{ cell.agreement|pct }}</span>
+{% if view.methods.get((symbol, horizon)) %}
+<br><span class="muted">{% for name, direction in view.methods[(symbol, horizon)] %}{{ name }}: {% if direction > 0 %}<span class="up">{{ t('symbol.dir_up') }}</span>{% elif direction < 0 %}<span class="down">{{ t('symbol.dir_down') }}</span>{% else %}{{ t('symbol.dir_side') }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+{% endif %}
+{% if (symbol, horizon) in view.inherited %}
+<br><span class="muted">{{ t('overview.inherited', day=view.inherited[(symbol, horizon)]|day) }}{% if absent.get(symbol) is not none and absent[symbol].reason %} {{ absent[symbol].reason }}{% endif %}</span>
+{% endif %}
+{{ periods(symbol, horizon) }}
+</td>
 {% endif %}
 {% endfor %}
 </tr>
